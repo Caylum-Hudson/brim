@@ -104,11 +104,12 @@ export function AppContent({dockPreviewOverride = null} = {}) {
         const translated=active.rect.current.translated;
         const screenX=previewCanvas&&translated?translated.left-previewCanvas.getBoundingClientRect().left:0;
         const x=projection?screenXToLogical(screenX,projection):screenX;
-        const createdElement=createElement(elementType);
+        const template=active.data.current.template;
+        const createdElement=createElement(elementType,template);
         const width=Math.max(itemWidth(createdElement),Math.ceil(contentMinimumWidth(createdElement)/contentScale));
         const placement=snapPosition(layoutItems,null,x,width,undefined,layoutOptions);
         const overrides=positioned?{studioPosition:placement.x,...(spacingGap(items)!==null?{studioGap:spacingGap(items)}:{})}:{};
-        const newItem = addItem(elementType, overrides, positioned?undefined:target?.id);
+        const newItem = addItem(elementType, {...template,...overrides}, positioned?undefined:target?.id);
         if (newItem) {
           selectItem(newItem.id);
         }
@@ -162,7 +163,7 @@ export function AppContent({dockPreviewOverride = null} = {}) {
         {activeType === 'palette' && paletteItemDef && (
           <div className="touchbar-item-overlay">
             <span className="touchbar-item-title">
-              <ControlIcon type={activeId.split(':').at(-1)}/> {paletteItemDef.label}
+              <ControlIcon type={activeId.split(':').at(-1)}/> {activeId.startsWith('palette:custom:')?activeId.slice(15,-12):paletteItemDef.label}
             </span>
           </div>
         )}

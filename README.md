@@ -5,7 +5,7 @@
 
 ![Studio with four widget groups above a Touch Bar containing media buttons, a focus timer, Spotlight and Apple’s Control Strip](docs/screenshots/everyday-arranged.png)
 
-**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.14.1**
+**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.15.0**
 
 Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview, choose **Auto-place evenly**, then **Apply & Save**. The Mac app adds an on/off switch where the screenshots say **Browser preview**.
 
@@ -23,6 +23,12 @@ Start with the clock, playback buttons and brightness and volume sliders. Drag a
 **Keep the familiar arrow.** Click **+ macOS Control Strip** above the preview. Apple’s own controls live on the right across all layouts. Tap the arrow on the physical bar to expand them. [See the expanded preview](docs/screenshots/everyday-expanded.png).
 
 **Make space for what matters.** Star a widget to keep it in Favorites. The eye beside a heading moves the whole pack to More controls. Browse lets you bring packs back without rebuilding your bar.
+
+## Create your own shortcuts
+
+Turn on **Settings → Developer mode** to make a button for a keyboard shortcut. Try Copy, Paste or Undo. Add it from **Studio → My widgets** and choose **Apply & Save**. You can hide Developer mode again and keep your buttons.
+
+[Create a Copy button step by step](FIRST-RUN.md#create-a-custom-widget)
 
 ## Install on your Mac
 

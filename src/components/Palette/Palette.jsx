@@ -1,3 +1,4 @@
+import {library,button,shortcut} from '../../utils/customWidgets';
 import {useEffect, useState} from 'react';
 import {useDraggable} from '@dnd-kit/core';
 import {useApp} from '../../context/AppContext';
@@ -20,6 +21,8 @@ export default function Palette() {
   const filter = packs => packs.map(pack => ({
     ...pack, controls: pack.label.toLowerCase().includes(search) ? pack.controls : pack.controls.filter(matches),
   })).filter(pack => pack.controls.length);
+  const [custom] = useState(library);
+  const mine = custom.enabled ? custom.widgets.filter(w=>('my widgets '+w.name+' '+shortcut(w)).toLowerCase().includes(search)) : [];
   const groups = filter(visibleControlPacks(prefs));
   const hidden = filter(hiddenControlPacks(prefs));
   const favorites = controlPacks.flatMap(pack=>pack.controls).filter(c=>prefs.favorites.includes(c.key) && matches(c));
@@ -39,13 +42,19 @@ export default function Palette() {
       </label>
     </div>
     <div className="palette-content">
+      {mine.length>0 && <section className="widget-group">
+        <div className="group-heading"><strong>My widgets</strong></div>
+        <div className="widget-grid">{mine.map(w=><Widget key={w.name} section="custom"
+          control={{key:'inputsource',label:w.name,tone:'blue',benefit:shortcut(w),status:'Accessibility required'}}
+          template={button(w)} onAdd={()=>addItem('staticButton',button(w))}/>)}</div>
+      </section>}
       {favorites.length>0 && !search && renderGroup({id:'favorites',label:'Favorites',controls:favorites})}
       {groups.map(pack=>renderGroup(pack))}
       {hidden.length>0 && <details className="more-widgets" key={Boolean(search)} open={Boolean(search)}>
         <summary>More controls · {hidden.length} hidden {hidden.length===1?'pack':'packs'}</summary>
         {hidden.map(pack=>renderGroup(pack,true))}
       </details>}
-      {!groups.length && !hidden.length && <p className="empty-state">{search?'No matching widgets. Try another name or check Browse.':'Add a widget pack in Browse to get started.'}</p>}
+      {!mine.length && !groups.length && !hidden.length && <p className="empty-state">{search?'No matching widgets. Try another name or check Browse.':'Add a widget pack in Browse to get started.'}</p>}
     </div>
   </div>;
 }
@@ -70,11 +79,11 @@ function WidgetGroup({pack, hidden, searching, onHide, favorites, onFavorite, on
   </section>;
 }
 
-function Widget({control, section, favorite, onFavorite, onAdd}) {
+function Widget({template,control, section, favorite, onFavorite, onAdd}) {
   const {accessibilityAccess} = useRuntimePermissions();
   const {key,label,benefit,tone} = control;
   const {attributes,listeners,setNodeRef,isDragging} = useDraggable({
-    id: 'palette:'+section+':'+key, data:{type:'palette-item',elementType:key},
+    id: template?'palette:custom:'+label+':inputsource':'palette:'+section+':'+key, data:{type:'palette-item',elementType:template?'staticButton':key,template},
   });
   const starLabel = favorite ? 'Remove '+label+' from favorites' : 'Add '+label+' to favorites';
   return <article data-tone={tone} className={'widget'+(isDragging?' dragging':'')} title={benefit+' '+getControlStatus(control,accessibilityAccess)}>
@@ -83,8 +92,8 @@ function Widget({control, section, favorite, onFavorite, onAdd}) {
       <ControlIcon type={key}/><span>{label}</span>
     </button>
     <button className="plain widget-plus" onClick={onAdd} aria-label={'Add '+label} title={'Add '+label}>+</button>
-    <button className={'plain star'+(favorite?' starred':'')} onClick={onFavorite} aria-pressed={favorite} aria-label={starLabel} title={starLabel}>
+    {!template && <button className={'plain star'+(favorite?' starred':'')} onClick={onFavorite} aria-pressed={favorite} aria-label={starLabel} title={starLabel}>
       <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.8 5.8 6.5.9-4.7 4.6 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.7-4.6 6.5-.9Z"/></svg>
-    </button>
+    </button>}
   </article>;
 }

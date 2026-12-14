@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0 — Developer mode · 15 December 2026
+
+- Create reusable keyboard shortcuts in Settings and place them from My widgets.
+- Hide the creator or remove a template without changing existing layouts.
+- Added an [illustrated tutorial](FIRST-RUN.md#create-a-custom-widget).
+
 ## 0.14.1 — Mac installer · 15 December 2026
 
 - Download one disk image for Intel and Apple silicon MacBook Pro models with a Touch Bar. Drag Studio to Applications.

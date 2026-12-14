@@ -66,6 +66,25 @@ Open **Default bar → + Add app layout…** and select an app. You’ll start w
 
 **Settings → Export workspace** saves your layouts and appearance to a JSON file. **Import workspace** loads a backup for review. Choose **Apply & Save** to activate it. Your current Control Strip preference stays in effect. Favorites and hidden packs stay on this Mac. Keep backups private if they contain personal app links or paths.
 
+## Create a custom widget
+
+Developer mode is optional and starts off. It lets you create buttons that send keyboard shortcuts to the active app. No code or administrator account is needed to create a button.
+
+1. In **Settings**, turn on **Developer mode**.
+2. Enter **Copy** as the button name. Names must be unique and can contain up to 12 characters.
+3. Select **⌘ command** and **C**. Choose **Create widget**. Copy appears in the list below.
+
+![Developer mode with Command and C selected and Copy saved](docs/screenshots/developer-mode.png)
+
+4. Return to **Studio → My widgets**. Click **+** beside Copy or drag the button onto the preview. If needed, choose **Auto-place evenly**.
+5. Choose **Apply & Save**. With the Touch Bar on, select some text in another app, tap Copy and paste into a blank note to test it.
+
+![Copy in the widget library and placed on the preview](docs/screenshots/my-widgets.png)
+
+Try ⌘ V for Paste, ⌘ Z for Undo or ⇧ ⌘ T to reopen a closed browser tab. Select at least one modifier. Shortcuts use US keyboard positions and require Accessibility access. The active app determines what each shortcut does.
+
+Turning off Developer mode hides My widgets. Removing a template from the library leaves existing buttons on your layouts. To remove one from the bar, select it in the preview and choose **Remove widget**, then **Apply & Save**. Templates stay on this Mac. Workspace exports include placed buttons.
+
 ## Troubleshooting
 
 | What you see | What to try |

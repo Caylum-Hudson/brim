@@ -1,3 +1,4 @@
+import DeveloperMode from './components/DeveloperMode';
 import PackBrowser from './components/Palette/PackBrowser';
 import { useState, useEffect, useRef } from 'react';
 import { useApp } from './context/AppContext';
@@ -317,6 +318,7 @@ export default function StudioShell() {
         <button onClick={()=>run(()=>api('keyboard-permission',{}))}>Review Accessibility settings</button>
         <button onClick={recheckAccessibility}>Recheck access</button>
       </section>
+      <DeveloperMode/>
       <section><h2>Workspace backup</h2>
         <p>Save a copy of your layouts and appearance before making changes. Library favorites and hidden packs stay on this Mac.</p>
         <button onClick={exportWorkspace}>Export workspace</button>
