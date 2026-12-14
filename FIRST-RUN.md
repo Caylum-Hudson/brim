@@ -4,7 +4,16 @@
 
 This walkthrough adds a focus timer, a shortcut for finding apps, and Apple’s expandable controls. If you already have a layout you like, choose **Settings → Export workspace** first.
 
-[Install the app](README.md#install-on-your-mac) if you haven’t built it yet. The pictures show the editor with sample data. In the Mac app, the top right has a Touch Bar switch in place of **Browser preview**.
+## Install and open Studio
+
+1. [Download the Mac installer](https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg) on a MacBook Pro with a Touch Bar running macOS 13 or newer. The same file works with Intel and Apple silicon.
+2. Double-click **Touch-Bar-Studio.dmg**. Drag the app to the **Applications** folder in the window. Quit an older copy before replacing it.
+3. Eject the disk image in Finder. Launch Studio from **Applications**.
+4. Choose **Start editing**. To use keyboard and media buttons, select **Open Accessibility settings** and enable the app you just copied. You can do this later in **Settings → Keyboard access**.
+
+This download hasn’t been notarized by Apple. If macOS can’t verify the developer, [read Apple’s first-open instructions](https://support.apple.com/en-us/102445). After attempting to open it, you can choose **System Settings → Privacy & Security → Open Anyway** if you trust this copy. If you see a damage or malware warning, stop.
+
+The pictures show the editor with sample data. In the Mac app, the top right has a Touch Bar switch in place of **Browser preview**.
 
 ## 1. Start with the Default bar
 

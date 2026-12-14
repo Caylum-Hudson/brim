@@ -72,3 +72,9 @@
  [data-motion=subtle] :is(.app,.settings-page,.pack-browser-page) {animation:appear .16s ease-out}
  @keyframes appear {from {opacity:.45}to {opacity:1}}
 }
+
+.welcome-panel {display:flex;align-items:center;justify-content:space-between;gap:22px;padding:16px var(--edge);background:var(--studio-accent-soft);border-bottom:1px solid var(--studio-border)}
+.welcome-panel h2 {font-size:17px;letter-spacing:-.3px;margin:0 0 5px}
+.welcome-panel p {margin:2px 0;max-width:660px}
+.welcome-actions {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0;max-width:340px}
+@media(max-width:1050px) { .welcome-actions {max-width:215px} }

@@ -1,11 +1,11 @@
 <p align="center"><img src="docs/assets/studio.svg" width="64" alt=""></p>
 <h1 align="center">Touch Bar Studio</h1>
 <p align="center">Put your favorite Mac shortcuts on the Touch Bar. Keep Apple’s controls a tap away.</p>
-<p align="center"><a href="#install-on-your-mac">Install</a>　·　<a href="FIRST-RUN.md">Picture tutorial</a>　·　<a href="FIRST-RUN.md#troubleshooting">Troubleshooting</a>　·　<a href="CHANGELOG.md">What’s new</a></p>
+<p align="center"><a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg"><strong>Download for Mac ↓</strong></a>　·　<a href="https://caylum-hudson.github.io/touch-bar-studio/">Website</a>　·　<a href="#install-on-your-mac">Install</a>　·　<a href="FIRST-RUN.md">Picture tutorial</a>　·　<a href="FIRST-RUN.md#troubleshooting">Troubleshooting</a>　·　<a href="CHANGELOG.md">What’s new</a></p>
 
 ![Studio with four widget groups above a Touch Bar containing media buttons, a focus timer, Spotlight and Apple’s Control Strip](docs/screenshots/everyday-arranged.png)
 
-**MacBook Pro with a Touch Bar · macOS 13 or later · v0.14.0 source build**
+**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.14.1**
 
 Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview, choose **Auto-place evenly**, then **Apply & Save**. The Mac app adds an on/off switch where the screenshots say **Browser preview**.
 
@@ -26,19 +26,16 @@ Start with the clock, playback buttons and brightness and volume sliders. Drag a
 
 ## Install on your Mac
 
-This version builds from source. You'll need Apple's Command Line Tools, Python 3, Node.js 22.12 or later and npm. If you already have Studio, export your workspace in Settings and quit the app first.
+1. [Download Touch-Bar-Studio.dmg](https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg) and open it in Finder.
+2. Drag **Touch Bar Studio** onto **Applications**. If you’re updating, quit Studio first.
+3. Eject the disk image. Open **Applications → Touch Bar Studio** and choose **Start editing**.
 
-Open Terminal and run these commands from the folder where you want the app to live.
+You can install the app without Terminal, Node.js or developer tools. One download works on Intel and Apple silicon Macs with a Touch Bar.
 
-```sh
-git clone https://github.com/Caylum-Hudson/touch-bar-studio.git
-cd touch-bar-studio
-npm ci --ignore-scripts
-./build-local.sh
-open "../Touch Bar Studio.app"
-```
+> [!IMPORTANT]
+> This build is ad-hoc signed and hasn’t been notarized by Apple. If macOS says it can’t verify the developer, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only if you trust the download, use **System Settings → Privacy & Security → Open Anyway** after the first launch attempt. Stop if macOS reports damage or malware.
 
-The build runs checks and creates **Touch Bar Studio.app** beside the project folder. It is signed locally and has no Apple notarization. Once built, the app runs on its own.
+[Release notes and checksum](https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest) · [Build from source](#build-from-source)
 
 **Next step → [Build your first bar](FIRST-RUN.md)**
 
@@ -47,6 +44,25 @@ The build runs checks and creates **Touch Bar Studio.app** beside the project fo
 - Keyboard and media shortcuts need Accessibility access. Use **Settings → Review Accessibility settings** and then **Recheck access**. You can build a layout without granting this.
 - The app uses private Mac Touch Bar APIs. macOS updates can change their behavior. Brightness, audio and sensor readings depend on your hardware.
 - Upgrading from an older layout? Your regular app layouts still work. Specialist editing packs and automatic editor page switching have been retired. Older page layouts stay in the workspace as inactive data.
+
+## Build from source
+
+<details>
+<summary>Optional developer instructions</summary>
+
+Install Apple’s Command Line Tools, Python 3 and Node.js 22.12 or later with npm. Quit a running local copy before rebuilding.
+
+```sh
+git clone https://github.com/Caylum-Hudson/touch-bar-studio.git &&
+cd touch-bar-studio &&
+npm ci --ignore-scripts &&
+./build-local.sh &&
+open "../Touch Bar Studio.app"
+```
+
+To produce a universal installer, run `./scripts/package-mac.sh` from the project directory after installing the dependencies. It builds in a temporary directory, verifies the disk image and writes the DMG and SHA-256 checksum to `local-build/release/`. The manual GitHub Actions workflow also produces these files as an artifact.
+
+</details>
 
 ## Project
 

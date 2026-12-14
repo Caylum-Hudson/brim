@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if pgrep -x TouchBarStudio >/dev/null 2>&1; then
+APP="${STUDIO_APP_PATH:-$PWD/../Touch Bar Studio.app}"
+if [[ -z "${STUDIO_APP_PATH:-}" ]] && pgrep -x TouchBarStudio >/dev/null 2>&1; then
  echo 'Close Touch Bar Studio before rebuilding.' >&2
  exit 1
 fi
@@ -18,6 +19,6 @@ fi
 "$NODE_EXECUTABLE" local-build/stage-webapp.test.mjs
 "$NODE_EXECUTABLE" node_modules/vite/bin/vite.js build
 NODE_EXECUTABLE="$NODE_EXECUTABLE" ./local-build/build-native.sh
-"../Touch Bar Studio.app/Contents/MacOS/TouchBarStudio" --self-test
+"$APP/Contents/MacOS/TouchBarStudio" --self-test
 
-"../Touch Bar Studio.app/Contents/MacOS/TouchBarStudio" --control-self-test local-build/control-fixtures.generated.json
+"$APP/Contents/MacOS/TouchBarStudio" --control-self-test local-build/control-fixtures.generated.json

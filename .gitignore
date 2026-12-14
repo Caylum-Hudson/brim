@@ -48,3 +48,6 @@ local-build/AppIcon.iconset/
 
 local-build/export-control-icons
 local-build/*.generated.json
+
+local-build/package.*/
+local-build/release/

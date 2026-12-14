@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1 — Mac installer · 15 December 2026
+
+- Download one disk image for Intel and Apple silicon MacBook Pro models with a Touch Bar. Drag Studio to Applications.
+- Added a first-run guide with optional Accessibility setup.
+- Added installer verification and a checksum to the packaging workflow.
+
 ## 0.14.0 — Everyday widgets · 15 December 2026
 
 - Rebuilt Studio around a searchable widget library, a slim bottom preview, a quick guide and a simpler settings panel for each widget.

@@ -3,13 +3,39 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 OUT="$ROOT/local-build"
-APP="$ROOT/../Touch Bar Studio.app"
-mkdir -p "$OUT/objects" "$OUT/module-cache" "$APP/Contents/MacOS" "$APP/Contents/Resources"
+APP="${STUDIO_APP_PATH:-$ROOT/../Touch Bar Studio.app}"
+mkdir -p "$OUT/module-cache" "$APP/Contents/MacOS" "$APP/Contents/Resources"
 SDK=$(xcrun --show-sdk-path)
-for SRC in mtmr-src/MTMR/CBridge/*.m mtmr-src/MTMR/CBridge/*.c; do
- clang -w -fmodules -fmodules-cache-path="$OUT/module-cache" -isysroot "$SDK" -fobjc-arc -c "$SRC" -o "$OUT/objects/$(basename "$SRC").o"
+architectures=()
+if [[ "${STUDIO_UNIVERSAL:-0}" == 1 ]]; then
+  architectures=(arm64 x86_64)
+else
+  architectures=("$(uname -m)")
+fi
+swift_sources=()
+while IFS= read -r -d '' file; do swift_sources+=("$file"); done < <(find mtmr-src/MTMR -name '*.swift' -not -path '*/WebApp/*' -print0)
+binaries=()
+for arch in "${architectures[@]}"; do
+  echo "Compiling $arch for macOS 13+"
+  target="$arch-apple-macosx13.0"
+  objects=()
+  directory="$OUT/objects/$arch"
+  mkdir -p "$directory"
+  # Only the Objective-C bridges are used. Do not link stale objects from previous builds.
+  for src in mtmr-src/MTMR/CBridge/*.m; do
+    object="$directory/$(basename "$src").o"
+    clang -target "$target" -w -fmodules -fmodules-cache-path="$OUT/module-cache" -isysroot "$SDK" -fobjc-arc -c "$src" -o "$object"
+    objects+=("$object")
+  done
+  swiftc -target "$target" -sdk "$SDK" -swift-version 5 -module-cache-path "$OUT/module-cache" \
+    -import-objc-header mtmr-src/MTMR/CBridge/TouchBarPrivateApi-Bridging.h \
+    -F "$SDK/System/Library/PrivateFrameworks" -framework Cocoa -framework WebKit -framework Carbon \
+    -framework IOKit -framework DFRFoundation -framework MultitouchSupport -framework CoreDisplay \
+    -framework CoreBrightness "${objects[@]}" "${swift_sources[@]}" -o "$directory/TouchBarStudio" \
+    2> "$OUT/compiler.log" || { tail -60 "$OUT/compiler.log" >&2; exit 1; }
+  binaries+=("$directory/TouchBarStudio")
 done
-find mtmr-src/MTMR -name '*.swift' -not -path '*/WebApp/*' -print0 | xargs -0 swiftc -swift-version 5 -module-cache-path "$OUT/module-cache" -import-objc-header mtmr-src/MTMR/CBridge/TouchBarPrivateApi-Bridging.h -F "$SDK/System/Library/PrivateFrameworks" -framework Cocoa -framework WebKit -framework Carbon -framework IOKit -framework DFRFoundation -framework MultitouchSupport -framework CoreDisplay -framework CoreBrightness "$OUT"/objects/*.o -o "$APP/Contents/MacOS/TouchBarStudio" 2> "$OUT/compiler.log"
+lipo -create "${binaries[@]}" -output "$APP/Contents/MacOS/TouchBarStudio"
 "${NODE_EXECUTABLE:-$(command -v node)}" local-build/stage-webapp.mjs dist "$APP/Contents/Resources/WebApp"
 cp mtmr-src/MTMR/defaultPreset.json "$APP/Contents/Resources/"
 find mtmr-src/MTMR/Assets.xcassets -type f \( -name '*.png' -o -name '*.pdf' \) -exec cp {} "$APP/Contents/Resources/" \;
@@ -44,6 +70,7 @@ body=b''.join(chunks)
 (app/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 PY
 cp mtmr-src/LICENSE "$APP/Contents/Resources/MTMR-LICENSE.txt"
+python3 scripts/bundle-notices.py "$APP/Contents/Resources/Third-party notices.txt"
 # A reusable certificate preserves identity across updates; default local builds are ad-hoc.
 codesign --force --deep --sign "${STUDIO_SIGNING_IDENTITY:--}" "$APP"
 echo "$APP"

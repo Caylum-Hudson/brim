@@ -32,6 +32,7 @@
     .actions a { border:1px solid #464d50; border-radius:10px; padding:12px 20px; font-weight:600; text-decoration:none; color:white }
     .actions a:first-child { background:#95ead4; border-color:#95ead4; color:#0c1915 }
     .actions a:hover { box-shadow:0 0 0 2px #71b3a3 }
+    .hero .requirements { font-size:14px; margin-top:16px }
     .preview { display:block; width:100%; height:auto; border:1px solid #454b4e; border-radius:18px; box-shadow:0 22px 60px #0004 }
     section { margin:clamp(50px,7vw,88px) 0 }
     ol { list-style:none; padding:0; display:grid; grid-template-columns:repeat(3,1fr); gap:28px; margin:32px 0 }
@@ -48,7 +49,7 @@
 <body>
   <header>
     <span class="brand"><img src="assets/studio.svg" alt="" width="36" height="36">Touch Bar Studio</span>
-    <nav><a href="#guide">First steps</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio">GitHub ↗</a></nav>
+    <nav><a href="#install">Install</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio">GitHub ↗</a></nav>
   </header>
   <main>
     <div class="hero">
@@ -56,11 +57,21 @@
       <h1>Put your shortcuts<br>under your fingers.</h1>
       <p>Drag a focus timer, your Dock or a screenshot button onto the Touch Bar. Keep Apple’s controls on the right.</p>
       <div class="actions">
-        <a href="https://github.com/Caylum-Hudson/touch-bar-studio#install-on-your-mac">Build for Mac</a>
+        <a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download for Mac ↓</a>
         <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">Follow the tutorial</a>
       </div>
+      <p class="requirements">Free download · Intel and Apple silicon · <a href="#install">First-open instructions</a></p>
     </div>
     <a href="screenshots/everyday-arranged.png"><img class="preview" src="screenshots/everyday-arranged.png" alt="Open the full Studio preview showing 27 widgets and an evenly spaced Touch Bar" width="1280" height="820"></a>
+    <section id="install">
+      <h2>From download to Dock</h2>
+      <ol>
+        <li><b>01</b><h3>Open the disk image</h3><p><a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download the DMG</a> and double-click it in Finder. Everything you need is included.</p></li>
+        <li><b>02</b><h3>Drag into Applications</h3><p>Drop Touch Bar Studio onto the Applications folder. Eject the disk image and open Studio from Applications.</p></li>
+        <li><b>03</b><h3>Start editing</h3><p>Use Studio straight away. For keyboard and media shortcuts, enable Accessibility when you’re ready.</p></li>
+      </ol>
+      <p>This build hasn’t been notarized by Apple. If macOS can’t verify the developer, <a href="https://support.apple.com/en-us/102445">review Apple’s guidance</a>. Only if you trust the download, choose System Settings → Privacy &amp; Security → Open Anyway after the first attempt. Stop if you see a damage or malware warning.</p>
+    </section>
     <section id="guide">
       <h2>Make your first layout</h2>
       <ol>

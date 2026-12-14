@@ -208,6 +208,11 @@ export default function StudioShell() {
   const changeTab=next=>{setTab(next);setProfileOpen(false);};
   const tokens=themeTokens(settings.background,settings.accent);
   const [showHelp,setShowHelp]=useState(false);
+  const [firstRun,setFirstRun]=useState(()=>native && !localStorage.getItem('studio-welcome-seen'));
+  const finishSetup=()=>{
+    localStorage.setItem('studio-welcome-seen','1');
+    setFirstRun(false);
+  };
   return <div className="studio-shell" data-motion={settings.motion}
     style={{...tokens,colorScheme:tokens['--studio-text']==='#000000'?'light':'dark',
       backgroundImage:settings.image?'linear-gradient(var(--studio-bg) 0%,transparent 200%),url('+settings.image+')':undefined}}>
@@ -227,7 +232,18 @@ export default function StudioShell() {
       </div>
     </header>
     {status && <div className="studio-feedback" role="status">{status}<button className="plain" aria-label="Dismiss message" onClick={()=>setStatus('')}>×</button></div>}
-    {native && keyboardAccess===false && tab!=='Settings' && <div className="notice" role="status">
+    {firstRun && enabled!==null && tab==='Studio' && <section className="welcome-panel" aria-label="Welcome to Touch Bar Studio">
+      <div>
+        <h2>Make the Touch Bar yours</h2>
+        <p>Drag a widget to the preview, then choose Apply &amp; Save. Use the Touch Bar switch to return to Apple’s layout at any time.</p>
+        {keyboardAccess===false && <p>Keyboard and media shortcuts need Accessibility access. You can set it up later in Settings.</p>}
+      </div>
+      <div className="welcome-actions">
+        {keyboardAccess===false && <button onClick={()=>run(()=>api('keyboard-permission',{}))}>Open Accessibility settings</button>}
+        <button className="primary" onClick={finishSetup}>Start editing</button>
+      </div>
+    </section>}
+    {!firstRun && native && keyboardAccess===false && tab!=='Settings' && <div className="notice" role="status">
       Keyboard and media shortcuts need Accessibility access.
       <button onClick={()=>changeTab('Settings')}>Review access</button>
     </div>}
