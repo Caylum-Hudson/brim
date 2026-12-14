@@ -22,8 +22,6 @@ source_info=plistlib.loads(Path('mtmr-src/MTMR/Info.plist').read_bytes())
 if source_info['CFBundleShortVersionString'] != version:
  raise SystemExit('Version mismatch. Run npm run version:set -- ' + version)
 info=dict(CFBundleExecutable='TouchBarStudio',CFBundleIdentifier='nz.caylum.touchbarstudio',CFBundleName='Touch Bar Studio',CFBundleVersion=source_info['CFBundleVersion'],CFBundleShortVersionString=version,CFBundlePackageType='APPL',LSMinimumSystemVersion='13.0',NSHighResolutionCapable=True,NSAppleEventsUsageDescription='User-configured controls can send commands to other apps.',NSCalendarsUsageDescription='Optional calendar widget.',NSLocationWhenInUseUsageDescription='Optional weather widget.')
-info['NSServices']=[{'NSMenuItem':{'default':'Open in Photo Workspace'},'NSMessage':'openPhotoWorkspace','NSPortName':'Touch Bar Studio','NSSendTypes':['NSFilenamesPboardType','public.file-url'],'NSRequiredContext':{'NSServiceCategory':'public.image'}}]
-info['CFBundleDocumentTypes']=[{'CFBundleTypeName':'Photo files','CFBundleTypeRole':'Viewer','LSHandlerRank':'Alternate','LSItemContentTypes':['public.image','public.folder']}]
 import shutil
 for folder in Path('mtmr-src/MTMR/Assets.xcassets').glob('*.imageset'):
  for image in folder.iterdir():

@@ -413,56 +413,9 @@ enum StudioControlChecks {
     }
 
     static func runFocusRefreshPolicyChecks() {
-        let pageSnapshots = [
-            ResolvePageCheckboxSnapshot(role:"AXCheckBox",label:"Media",selected:false),
-            ResolvePageCheckboxSnapshot(role:"AXCheckBox",label:"Edit",selected:true),
-            ResolvePageCheckboxSnapshot(role:"AXCheckBox",label:"Color",selected:false),
-            ResolvePageCheckboxSnapshot(role:"AXCheckBox",label:"Timeline",selected:true)
-        ]
-        precondition(ResolvePageDetection.selectedPage(in:pageSnapshots)=="edit", "Resolve detection should use recognized sibling page controls and ignore nested/non-page checkboxes")
-        precondition(ResolvePageDetection.selectedPage(in:Array(pageSnapshots.prefix(2)))==nil, "A single or incomplete page control set must not be treated as detection")
-        var ambiguousPages=pageSnapshots
-        ambiguousPages[2]=ResolvePageCheckboxSnapshot(role:"AXCheckBox",label:"Color",selected:true)
-        precondition(ResolvePageDetection.selectedPage(in:ambiguousPages)==nil, "Multiple selected page controls must fall back as ambiguous")
-        let selectedModes=StudioFocusRefreshPolicy.signature(profileIdentifier:"resolve",items:[],bundleIdentifier:"com.blackmagic-design.DaVinciResolve",selectionContext:"edit|automatic")
-        let manualSamePage=StudioFocusRefreshPolicy.signature(profileIdentifier:"resolve",items:[],bundleIdentifier:"com.blackmagic-design.DaVinciResolve",selectionContext:"edit|manual")
-        precondition(StudioFocusRefreshPolicy.shouldRefresh(previous:selectedModes,next:manualSamePage), "Changing Auto/Manual mode on the same page must rebuild the picker state")
-        let detectedColorOverManualCut=StudioFocusRefreshPolicy.signature(profileIdentifier:"resolve",items:[],bundleIdentifier:"com.blackmagic-design.DaVinciResolve",selectionContext:"cut|manual|detected:color|native:true")
-        let detectedEditOverManualCut=StudioFocusRefreshPolicy.signature(profileIdentifier:"resolve",items:[],bundleIdentifier:"com.blackmagic-design.DaVinciResolve",selectionContext:"cut|manual|detected:edit|native:true")
-        let nativeColorTurnedOff=StudioFocusRefreshPolicy.signature(profileIdentifier:"resolve",items:[],bundleIdentifier:"com.blackmagic-design.DaVinciResolve",selectionContext:"cut|manual|detected:color|native:false")
-        precondition(StudioFocusRefreshPolicy.shouldRefresh(previous:detectedEditOverManualCut,next:detectedColorOverManualCut), "Actual Color detection must refresh presentation even when a manual Cut override keeps the same layout")
-        precondition(StudioFocusRefreshPolicy.shouldRefresh(previous:detectedColorOverManualCut,next:nativeColorTurnedOff), "Turning native Color off must restore the custom bar without a focus change")
-        precondition(!ResolvePageDetection.shouldResetManualOverride(previousProcess:nil,currentProcess:101), "A manual page chosen in Studio should survive the first Resolve activation")
-        precondition(!ResolvePageDetection.shouldResetManualOverride(previousProcess:101,currentProcess:101), "Changing frontmost apps must not clear the Resolve process override")
-        precondition(ResolvePageDetection.shouldResetManualOverride(previousProcess:101,currentProcess:202), "Launching a different Resolve process should clear the old page override")
-        let ordinaryAppAuto=StudioFocusRefreshPolicy.signature(profileIdentifier:"default",items:[],bundleIdentifier:"com.example.editor",selectionContext:nil)
-        let ordinaryAppManual=StudioFocusRefreshPolicy.signature(profileIdentifier:"default",items:[],bundleIdentifier:"com.example.editor",selectionContext:nil)
-        precondition(ordinaryAppAuto == ordinaryAppManual, "Resolve page mode changes must not alter other apps' focus signature")
         let flags=GenericKeyPress.eventFlags(for:["option","shift"])
         precondition(flags.contains(.maskAlternate) && flags.contains(.maskShift) && !flags.contains(.maskCommand), "Shortcut modifiers should be combined as simultaneous event flags")
         let controller=TouchBarController.shared
-        let oldOverride=controller.resolvePageOverride
-        controller.resolvePageOverride="fairlight"
-        let manualPicker=controller.resolvePagePicker(currentPage:"fairlight")
-        guard case let .group(items:pageChoices)=manualPicker.type,
-              case let .title(manualTitle)?=manualPicker.additionalParameters[.title] else { fatalError("Resolve page picker definition is missing") }
-        precondition(manualPicker.isStudioResolvePagePicker, "The generated Manual selector should carry the internal picker marker")
-        precondition(manualTitle=="Manual", "Touch Bar page picker title should stay compact while mode remains clear")
-        let scale:CGFloat=760/StudioLayout.width
-        let manualWidth=(manualTitle as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:15)]).width
-        let manualFrame=controller.preciseFrames([manualPicker])[0]
-        precondition((manualWidth+12)*scale <= manualFrame.width*scale, "Manual picker title should fit at a 760-unit Touch Bar width")
-        let fairlightChoice=pageChoices.first { if case let .staticButton(title)=$0.type { return title=="✓ Fairlight" }; return false }
-        guard let fairlightChoice,
-              case let .width(choiceWidth)?=fairlightChoice.additionalParameters[.width],
-              case let .staticButton(fairlightTitle)=fairlightChoice.type else { fatalError("Selected Fairlight option is missing") }
-        let fairlightWidth=(fairlightTitle as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:15)]).width
-        precondition((fairlightWidth+12)*scale <= choiceWidth*scale, "Full page option names should fit the Touch Bar picker at 760 units")
-        controller.resolvePageOverride=nil
-        let autoPicker=controller.resolvePagePicker(currentPage:"edit")
-        if case let .title(autoTitle)?=autoPicker.additionalParameters[.title] { precondition(autoTitle=="Auto", "Automatic mode should have a compact, clear picker title") } else { fatalError("Automatic picker title is missing") }
-        precondition(autoPicker.isStudioResolvePagePicker, "The generated Auto selector should carry the internal picker marker")
-
         for title in ["Auto", "Manual"] {
             let userGroup=BarItemDefinition(
                 type:.group(items:[]),actions:[],action:.none,legacyLongAction:.none,
@@ -477,7 +430,6 @@ enum StudioControlChecks {
             precondition(frames[0].minX==200 && frames[0].width==64 && frames[1].minX==300,
                          "A precise layout beginning with a user group titled \(title) must preserve its saved positions")
         }
-        controller.resolvePageOverride=oldOverride
 
         let base: [[String: Any]] = [["type": "staticButton", "title": "Default"]]
         let same = StudioFocusRefreshPolicy.signature(profileIdentifier: "default", items: base, bundleIdentifier: "com.example.one")
@@ -754,6 +706,14 @@ enum StudioControlChecks {
             let definitions = encoded.barItemDefinitions()
             precondition(definitions?.count == 1,"Could not decode \(key)")
             if case let .staticButton(title) = definitions![0].type { precondition(title != "unknown","Unknown control: \(key)") }
+            let shortcuts: [String:(Int,[String])] = ["spotlight":(49,["command"]),"captureArea":(21,["command","shift"]),
+                                                      "missionControl":(126,["control"]),"appWindows":(125,["control"])]
+            if let expected = shortcuts[key] {
+                guard let button = definitions?.first, let action = button.actions.first,
+                      case let .modifiedKeyPress(code, modifiers) = action.value,
+                      case let .image(source)? = button.additionalParameters[.image] else { fatalError("Missing shortcut action or image: \(key)") }
+                precondition(code == expected.0 && modifiers == expected.1 && source.image != nil)
+            }
             if key == "systemMonitor" {
                 guard case let .systemMonitor(metrics) = definitions![0].type else { preconditionFailure("System Monitor should decode to its native type") }
                 precondition(metrics == ["cpu","gpu","memory","temperature"], "System Monitor defaults should retain fixed metric order")
@@ -765,7 +725,7 @@ enum StudioControlChecks {
         let custom = Data("[{\"type\":\"volumeUp\",\"title\":\"Louder\",\"align\":\"right\"}]".utf8).barItemDefinitions()![0]
         precondition(custom.align == .right)
         runSystemMetricsChecks()
-        print("PASS: \(fixtures.count) palette defaults audited; \(activeCount) retained controls decode, 5 export-only controls are filtered.")
+        print("PASS: \(fixtures.count) palette defaults audited; \(activeCount) retained controls decode, all offered controls are supported.")
         guard CommandLine.arguments.contains("--include-widgets") else { return }
         _ = NSApplication.shared
         let time = TimeTouchBarItem(identifier:.init("test.time"),formatTemplate:"HH:mm")
@@ -818,6 +778,17 @@ enum StudioControlChecks {
     }
 
     private static func runSystemMetricsChecks() {
+        let cleaned = StudioStore.shared.safeItems([
+            ["type":"resolveNumericDial"], ["type":"lightroomDial"],
+            ["type":"group", "items":[
+                ["type":"staticButton","matchAppId":"com.blackmagic-design.DaVinciResolve"],
+                ["type":"staticButton","matchAppId":"com.adobe.LightroomClassicCC7"],
+                ["type":"play"]
+            ]]
+        ])
+        precondition(cleaned.count == 1)
+        let retained = cleaned.first?["items"] as? [[String:Any]]
+        precondition(retained?.count == 1 && retained?.first?["type"] as? String == "play")
         let legacy = Data("[{\"type\":\"cpu\"},{\"type\":\"ramUsage\"},{\"type\":\"gpuUsage\"},{\"type\":\"cpuTemperature\"}]".utf8).barItemDefinitions()
         precondition(legacy?.count == 4)
         if let legacy {

@@ -1,67 +1,71 @@
-# Touch Bar Studio — first-run guide
+[← Touch Bar Studio](README.md)　/　Getting started
 
-Open **Touch Bar Studio.app** in the folder above this repository. It is built locally from source and contains the web editor and native MTMR runtime; no browser server is required.
+# Build your first bar
 
-## Use it
+This walkthrough adds a focus timer, a shortcut for finding apps, and Apple’s expandable controls. If you already have a layout you like, choose **Settings → Export workspace** first.
 
-Version 0.5.0 adds a **Keep macOS Control Strip** option under **Appearance**. It applies immediately and survived an app restart while the custom Touch Bar remained On. Expanded Studio sliders temporarily use the full bar; Back returns to the prior presentation. The system's physical Control Strip expansion still needs confirmation on the Mac. The existing Dock behavior is retained. See [the 0.5.0 release notes](docs/releases/0.5.0.md).
+[Install the app](README.md#install-on-your-mac) if you haven’t built it yet. The pictures show the editor with sample data. In the Mac app, the top right has a Touch Bar switch in place of **Browser preview**.
 
-- **On/off:** click **Touch Bar: On/Off** beside Apply & Save, or choose **Turn Custom Touch Bar Off/On** from the app menu or menu bar icon. Off dismisses the custom bar and restores macOS controls. The choice takes effect immediately and survives restart; saving layouts does not turn it back on. The launcher and editor remain available.
+## 1. Start with the Default bar
 
-- **Exact placement:** choose **Precise placement**, drag controls horizontally or type **X position** and **Width** in Properties. The 1085-unit canvas scales to the available bar width, with Back reserved on submenu screens. Set the spacing option to choose an edge gap; placement within 10 design units of a neighboring gap can snap locally, while farther placement remains free. The editor warns about overlaps. Apply & Save activates the placement; automatic alignment remains available.
-- **Studio:** drag or click controls from the palette. Choose **Apply & Save** to activate the full workspace on the Touch Bar.
-- **App profiles:** expand **Add an app profile**, choose an installed app, then **Duplicate Default**. Select the new profile from the Editing picker. Its layout completely replaces Default while that bundle ID is frontmost. Disabled and unmatched apps fall back to Default.
-- **Submenus:** add a Group and give it a title. Use **Open [name]** to edit its children. Groups can contain more groups. Drag onto a group to move a control into it; the move selector can move selected controls back to the root. The physical runtime adds **‹ Back** at every depth. Editing the preview does not change the physical layout until Apply & Save.
-- **Launcher:** add apps and folders, then edit names, colors, visibility and order under **Edit tiles**. Apply & Save keeps the launcher across restarts.
-- **Compact launcher:** use the menu bar Launcher item or Control + Option + Space. Appearance offers Command + Shift + Space as an alternative; Apply & Save activates the choice. Other apps or system shortcuts can conflict.
-- **Photos:** choose a folder, adjust thumbnail size, filter by filename, extension, orientation, minimum dimensions and modification date, and click an image to inspect dimensions. Folder browsing is one level deep. Original images are never written or deleted.
-- **Finder:** the app declares **Open in Photo Workspace** as a macOS Service, and accepts photos/folders through Finder's Open With menu. macOS may require enabling the Service in Keyboard → Keyboard Shortcuts → Services. A dedicated Finder Quick Action extension and resize-copy action are future work.
-- **Appearance:** preview colors, a still background image and optional subtle motion. **Keep macOS Control Strip** applies immediately and is saved with the workspace. The system Reduced Motion setting overrides decorative animation. No video backgrounds or system appearance patches.
+Open **Studio**. The button at the top left tells you which layout you're editing. Choose **Default bar**. The thin black strip along the bottom is your preview. It stays in view as you scroll.
 
-The editor keeps local drafts. Apply & Save writes the actual runtime workspace. The native save is atomic and keeps the previous successful workspace as a backup. Script controls remain in imported/exported JSON, but custom AppleScript, shell and swipe scripts are disabled in this build. Unknown JSON fields and unknown item types survive editor import/export; native Apply reports an error for types it cannot decode.
+Find **Focus timer** under **Time & status**. Click **+** or drag the icon down into the preview. Set **Work Time** to **25** and **Rest Time** to **5**. Both fields use minutes. Click **Done**.
 
-Synthetic keyboard/media controls require macOS access. Touch Bar Studio checks quietly and does not request it on launch. Use **Review Accessibility settings** in the app or **Keyboard Control Permission…** in its menu to open Privacy & Security → Device Control and Data Access (called Accessibility on earlier macOS versions). The control library reports the status available to the running app when known; hardware and Automation requirements are separate. On this Mac, the permission row was On for an earlier ad-hoc build, while the current build correctly reports that its process is not trusted. After rebuilding, remove the old Touch Bar Studio entry, add the current app, grant access, and quit and reopen it. Until then, keyboard/media delivery from the current build is not available. See the [0.5.0 release notes](docs/releases/0.5.0.md) and [verification record](VERIFICATION.md).
+![Focus timer settings with a 25 minute work period and 5 minute rest period](docs/screenshots/everyday-timer.png)
 
-![Quiet permission notice in version 0.1.1](docs/screenshots/permission-notice.png)
+## 2. Add a shortcut and arrange the buttons
 
-Local ad-hoc signatures identify a specific build; rebuilding can invalidate the old grant. To retain an identity across updates, supply an existing signing certificate using `STUDIO_SIGNING_IDENTITY='certificate name' ./build-local.sh`. The build does not create certificates, change certificate trust or modify macOS permission records. No Full Disk Access or changes to system protections are required. Touch Bar presentation retains the upstream private framework APIs, which Apple can change; physical display/navigation must still be checked on the Mac's actual Touch Bar.
+Type **Spotlight** into **Search widgets**. Drag the magnifying glass down next to the timer. Clear the search field to see all your packs again.
 
-## Storage and reset
+Click **Auto-place evenly**. The first and last widgets meet the edges of the available space. Studio divides the remaining space between them. If they won't fit, select a widget in the preview and click **Remove widget**, then try again. **Undo** restores your previous placement.
 
-Saved workspace: `~/Library/Application Support/TouchBarStudio/workspace.json`.
-Backup: `workspace.previous.json` in the same folder.
+![Nine widgets arranged across the bar with the native strip reserved on the right](docs/screenshots/everyday-arranged.png)
 
-Export the workspace before experimenting. To reset layouts, edit an exported workspace so each profile has an empty `items` array, import it with **Import workspace**, remove extra profiles and launcher tiles, then choose **Apply & Save**. For a complete storage reset, quit and rename both the TouchBarStudio support folder and `~/Library/WebKit/nz.caylum.touchbarstudio` (the app's web editor drafts), then restart. Photos and legacy MTMR presets are separate and remain untouched. Login at start is optional in the upstream menu; it is not enabled by this build.
+## 3. Keep Apple’s controls
 
-## Build and check
+Click **+ macOS Control Strip** above the preview or drag it to the far right. A check mark means it’s already on. This takes effect immediately for every layout. You can also change it in **Settings**.
 
-The native build uses the macOS Command Line Tools, so full Xcode is not required. JavaScript dependencies are pinned by package-lock.json; install with `npm ci --ignore-scripts` if needed. Node can come from PATH or the bundled Codex runtime.
+Click the preview arrow to see the expanded layout and **×** to return. This is a visual example. The physical Touch Bar uses your Mac’s own controls. To change which Apple buttons appear, use **Settings → Open Apple Keyboard settings…** and look for Touch Bar customization.
 
-From this directory, after closing the app:
+![Expanded Control Strip example with brightness, playback and volume buttons](docs/screenshots/everyday-expanded.png)
 
-```sh
-./build-local.sh
-./../'Touch Bar Studio.app'/Contents/MacOS/TouchBarStudio --self-test
-```
+## 4. Try it on your Mac
 
-With Node on PATH:
+Choose **Apply & Save**. If the switch reads **Touch Bar off**, click it once to turn it on. On the physical Touch Bar, try these actions.
 
-```sh
-node local-build/check-state.mjs
-```
+- Tap **Focus** to start work. Tap again to reset. Press and hold while idle to start a break. The timer keeps counting across app changes and sleep.
+- Tap **Spotlight** and type an app name. Press Escape to close the search.
+- Tap the arrow on the right to expand Apple’s controls. Close them to return to your widgets.
+- Tap a volume or brightness slider icon for a larger adjustment, then **Back**.
 
-Generated app: `../Touch Bar Studio.app`. Compiler diagnostics: `local-build/compiler.log`. Upstream code produces deprecation warnings against the macOS 27 SDK.
+Click **Touch Bar on** in Studio whenever you want macOS to take over again. Your saved layouts stay in place.
 
-## Upstream and source review
+## 5. Make the library yours
 
-Based on https://github.com/josmanvis/mtmr-designer and its bundled MTMR runtime. The original editor, palette, property controls, presets, JSON panel and undo/redo are retained. Upstream's source commit is recorded by this checkout's Git history. No upstream DMG, bundled Sparkle binary or downloaded application executable is used. Automatic upstream binary updates are disabled.
+Hover over a widget and click the star to pin it to **Favorites**. Click the eye beside a group to send it to **More controls**. Open that section and click the eye again to bring it back.
 
-Preserve the original source notices: `mtmr-src/LICENSE` contains the MTMR MIT license; individual bridge files also contain other notices, including GPL and LaunchAtLogin licensing. This is a local development build, not a reviewed redistribution package.
+**Browse** searches pack names and the widgets inside them. Sort by name, when you added the pack, or widget count. Removing a pack from the library leaves widgets already on your bar in place.
 
-## Verification
+![Browse showing the four included widget packs and their icons](docs/screenshots/everyday-browse.png)
 
-Automated checks cover recursive editing, moves and cycle prevention, undo/redo, full profile replacement, native app matching and disabled/unmatched fallback, recursive runtime decoding, script filtering, unknown-field round trips and JSON parsing. Native UI checks are recorded in `VERIFICATION.md`. A successful build or native decode is not proof of physical Touch Bar behavior.
+### Give one app its own layout
 
-## Control library in 0.3.0
+Open **Default bar → + Add app layout…** and select an app. You’ll start with a copy of your default widgets. Edit it, choose **Apply & Save**, then switch to that app. The top-left picker shows what you’re editing. **Active now** appears if the physical bar is using a different layout.
 
-Use Add controls → +, or drag the grip. Search can find entries in Advanced & legacy too. Read the status before adding: keyboard buttons need Accessibility, sliders depend on hardware, connected widgets need their own setup. CPU display works locally; its tap action needs Automation. Script and swipe controls remain export-only, and Sleep controls have no active action. The editor preview does not show live system readings.
+### Back up or restore
+
+**Settings → Export workspace** saves your layouts and appearance to a JSON file. **Import workspace** loads a backup for review. Choose **Apply & Save** to activate it. Your current Control Strip preference stays in effect. Favorites and hidden packs stay on this Mac. Keep backups private if they contain personal app links or paths.
+
+## Troubleshooting
+
+| What you see | What to try |
+| --- | --- |
+| Shortcuts do nothing | In Settings, check **Keyboard access**. Select **Review Accessibility settings**, enable the copy you’re running, then **Recheck access**. After a rebuild, macOS may require removing the old app entry and adding the current copy again. Full Disk Access doesn't grant keyboard control. |
+| A shortcut opens something else | Try the key combination below on your keyboard. If it behaves differently there too, check your Mac’s Keyboard Shortcuts settings. |
+| A widget is missing | Clear search, expand the pack heading, check **More controls**, then check **Browse**. |
+| A widget is cut off | Try **Auto-place evenly**. Remove a widget or put several in a Group if you need more space. The native strip reserves the right edge. |
+| A reading is unavailable | In System Monitor, uncheck readings your Mac doesn't expose. Some Macs lack a supported GPU or temperature sensor. |
+| The bar looks unchanged | Check **Touch Bar on**, the selected app layout and **Apply & Save**. Browser preview cannot drive hardware. |
+
+The four new widgets send fixed keyboard shortcuts. **Spotlight** sends ⌘ Space, **Capture area** sends ⇧ ⌘ 4, **Mission Control** sends ⌃ ↑ and **App windows** sends ⌃ ↓. See Apple’s [Mac keyboard shortcuts](https://support.apple.com/en-us/102650) and [screenshot guide](https://support.apple.com/en-ie/102646).

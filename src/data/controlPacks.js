@@ -1,6 +1,6 @@
-import { controlCatalog, advancedControlCatalog } from './controlCatalog.js';
+import { controlCatalog } from './controlCatalog.js';
 
-export const controlPacks = [...controlCatalog, ...advancedControlCatalog];
+export const controlPacks = controlCatalog;
 export const defaultControlPackPreferences = {
   installed: controlPacks.map(({ id }) => id),
   hidden: [],

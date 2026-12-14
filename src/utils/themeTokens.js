@@ -34,17 +34,17 @@ export function themeTokens(background, accent) {
   const bg = /^#(?:[0-9a-f]{6})$/i.test(background || '') ? background : '#14151d';
   const primary = /^#(?:[0-9a-f]{6})$/i.test(accent || '') ? accent : '#a78bfa';
   const textColor = foreground(bg);
-  const light = textColor === '#171820';
+  const light = textColor === '#000000';
   const target = light ? [0, 0, 0] : [255, 255, 255];
   const accentText = foreground(primary);
   return {
     '--studio-bg': bg,
-    '--studio-surface': mix(bg, target, light ? 0.045 : 0.11),
-    '--studio-surface-raised': mix(bg, target, light ? 0.085 : 0.17),
+    '--studio-surface': mix(bg, [255,255,255], light ? 0.82 : 0.055),
+    '--studio-surface-raised': mix(bg, target, light ? 0.055 : 0.105),
     '--studio-input': mix(bg, target, light ? 0.025 : 0.07),
     '--studio-text': textColor,
     '--studio-muted': contrastColor(light ? '#626572' : '#b9bac4', bg),
-    '--studio-border': light ? '#17182030' : '#ffffff24',
+    '--studio-border': light ? '#1924391b' : '#ffffff21',
     '--studio-accent': primary,
     '--studio-accent-text-color': readableAccent(primary,bg),
     '--studio-accent-soft': `${primary}24`,

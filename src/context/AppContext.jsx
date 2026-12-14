@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useReducer, useCallback, useEffect, useState } from 'react';
+import { createContext, useContext, useReducer, useCallback, useEffect, useState, useMemo } from 'react';
 import { createElement, getElementDefinition } from '../data/elementDefinitions';
 import { generateJSON, parseJSON } from '../utils/jsonGenerator';
 import { restoreWorkspaceProfiles } from '../utils/workspaceValidation';
@@ -15,27 +15,19 @@ const findItem = (items, id) => {
   return null;
 };
 const mapTree = (items, fn) => items.map(item => fn(item.items ? {...item, items: mapTree(item.items, fn)} : item)).filter(Boolean);
-const resolveBundleId = 'com.blackmagic-design.DaVinciResolve';
+import { everydayProfiles } from '../utils/everydayWorkspace.js';
 const loadAutoLoadPreference = () => {
   try { return JSON.parse(localStorage.getItem('mtmr-auto-load') ?? 'true'); }
   catch { return true; }
 };
-const commitProfileItems = (profiles, profileId, pageId, items) => {
-  const profile = profiles[profileId];
-  if (!profile) return profiles;
-  const updated = {...profile};
-  if (profile.bundleId === resolveBundleId && pageId !== 'fallback') {
-    updated.resolvePageLayouts = {...(profile.resolvePageLayouts || {}), [pageId]: items};
-  } else {
-    updated.items = items;
-  }
-  return {...profiles, [profileId]: updated};
-};
-const editorItems = (profile, pageId) => {
-  if (profile?.bundleId !== resolveBundleId || pageId === 'fallback') return profile?.items || [];
-  return profile.resolvePageLayouts?.[pageId] || null;
-};
-const seed = [createElement('escape'), createElement('timeButton'), createElement('group', {title: 'Apps', items: [createElement('staticButton', {title: 'Safari', actions: [{trigger:'singleTap', action:'openUrl', url:'https://www.apple.com'}]})]}), createElement('volumeDown'), createElement('volumeUp')];
+const commitProfileItems = (profiles, id, items) =>
+  profiles[id] ? {...profiles, [id]: {...profiles[id], items}} : profiles;
+
+const seed = [
+  createElement('timeButton', {align:'left'}),
+  createElement('previous'), createElement('play'), createElement('next'),
+  createElement('brightness', {align:'right'}), createElement('volume', {align:'right'}),
+];
 // Initial state
 const initialState = {
   items: seed,
@@ -88,35 +80,16 @@ const ActionTypes = {
 // Reducer
 function appReducer(state, action) {
   if (action.type === 'PROFILE_SWITCH') {
-    const profiles = state.resolvePageReady
-      ? commitProfileItems(state.profiles, state.profileId, state.resolvePageId, state.items)
-      : state.profiles;
+    const profiles = commitProfileItems(state.profiles, state.profileId, state.items);
     const profile = profiles[action.payload];
-    const pageId = profile.bundleId===resolveBundleId&&profile.resolvePageLayouts?.edit?'edit':'fallback';
-    const items = editorItems(profile,pageId);
-    return {...state, profiles, profileId: action.payload, resolvePageId:pageId, resolvePageReady:items!==null, items:items||[], selectedItemId:null, history:{past:[],future:[]}};
-  }
-  if (action.type === 'RESOLVE_PAGE_SWITCH') {
-    if (state.profiles[state.profileId]?.bundleId !== resolveBundleId) return state;
-    const profiles = state.resolvePageReady ? commitProfileItems(state.profiles, state.profileId, state.resolvePageId, state.items) : state.profiles;
-    const pageId = action.payload;
-    const items = editorItems(profiles[state.profileId], pageId);
-    return {...state, profiles, resolvePageId:pageId, resolvePageReady:items !== null, items:items || [], selectedItemId:null, history:{past:[],future:[]}};
-  }
-  if (action.type === 'RESOLVE_PAGE_CREATE') {
-    if (state.profiles[state.profileId]?.bundleId !== resolveBundleId) return state;
-    const profiles = state.resolvePageReady ? commitProfileItems(state.profiles, state.profileId, state.resolvePageId, state.items) : state.profiles;
-    const profile = profiles[state.profileId];
-    const pages = {...(profile.resolvePageLayouts || {})};
-    if (!pages[action.payload.pageId]) pages[action.payload.pageId] = action.payload.items;
-    const updated = {...profiles, [state.profileId]: {...profile, resolvePageLayouts:pages}};
-    const next = updated[state.profileId].resolvePageLayouts[action.payload.pageId];
-    return {...state, profiles:updated, resolvePageId:action.payload.pageId, resolvePageReady:true, items:next, selectedItemId:null, history:{past:[],future:[]}, isDirty:true};
+    if (!profile) return state;
+    return {...state, profiles, profileId: action.payload, items:profile.items, selectedItemId:null, history:{past:[],future:[]}};
   }
   if (action.type === 'PROFILE_SET') return {...state, profiles:action.payload};
   if (action.type === 'WORKSPACE_LOAD') {
-    const profiles = restoreWorkspaceProfiles(action.payload);
-    if (!profiles) return state;
+    const restored = restoreWorkspaceProfiles(action.payload);
+    if (!restored) return state;
+    const profiles = everydayProfiles(restored);
     return {...state, profiles, profileId:'default', resolvePageId:'fallback', resolvePageReady:true, items: profiles.default.items, selectedItemId:null, history:{past:[],future:[]}};
   }
   if (['ADD_ITEM', 'REMOVE_ITEM', 'UPDATE_ITEM', 'ADD_ITEM_TO_GROUP', 'REMOVE_ITEM_FROM_GROUP', 'REORDER_GROUP_ITEMS', 'UPDATE_GROUP_ITEM', 'COMBINE_SYSTEM_MONITOR'].includes(action.type)) {
@@ -131,7 +104,7 @@ function appReducer(state, action) {
       ? mapTree(items, i => i.id === p.parentId ? {...i, items:p.items} : i)
       : p.items;
     if (action.type === 'MOVE_ITEM') return state;
-    return {...state, items, isDirty:true, selectedItemId:action.type === 'ADD_ITEM' ? p.item.id : action.type === 'COMBINE_SYSTEM_MONITOR' ? p.selectedId : state.selectedItemId, history:{past:[...state.history.past,state.items],future:[]}};
+    return {...state, items, isDirty:true, selectedItemId:action.type === 'REMOVE_ITEM' ? null : action.type === 'ADD_ITEM' ? p.item.id : action.type === 'COMBINE_SYSTEM_MONITOR' ? p.selectedId : state.selectedItemId, history:{past:[...state.history.past,state.items],future:[]}};
   }
   if (action.type === 'MOVE_ITEM') {
     const item = findItem(state.items, action.payload.id);
@@ -444,22 +417,21 @@ export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(appReducer, initialState, base => {
     try {
       const saved = JSON.parse(localStorage.getItem('touchbar-studio-profiles'));
-      if (saved?.default?.items) return {...base, profiles:saved, items:saved.default.items, autoLoad:false};
+      if (saved?.default?.items) {
+        const profiles = everydayProfiles(saved);
+        return {...base, profiles, items:profiles.default.items, autoLoad:false};
+      }
     } catch { /* Start from defaults if storage is damaged. */ }
     return {...base, autoLoad:false};
   });
   const [groupPath, setGroupPath] = useState([]);
   const parentId = groupPath.at(-1);
-  const currentItems = parentId ? (findItem(state.items,parentId)?.items || []) : state.items;
-  const profiles = state.resolvePageReady
-    ? commitProfileItems(state.profiles, state.profileId, state.resolvePageId, state.items)
-    : state.profiles;
+  const currentItems = useMemo(()=>parentId ? (findItem(state.items,parentId)?.items || []) : state.items,[parentId,state.items]);
+  const restoreWorkspace = useCallback(data => {setGroupPath([]); dispatch({type:'WORKSPACE_LOAD',payload:data});},[]);
+  const profiles = commitProfileItems(state.profiles, state.profileId, state.items);
   useEffect(() => {
-    const savedProfiles = state.resolvePageReady
-      ? commitProfileItems(state.profiles, state.profileId, state.resolvePageId, state.items)
-      : state.profiles;
-    localStorage.setItem('touchbar-studio-profiles',JSON.stringify(savedProfiles));
-  }, [state.items, state.profiles, state.profileId, state.resolvePageId, state.resolvePageReady]);
+    localStorage.setItem('touchbar-studio-profiles',JSON.stringify(commitProfileItems(state.profiles,state.profileId,state.items)));
+  }, [state.items, state.profiles, state.profileId]);
 
   // Load items on mount: from MTMR (if autoLoad) or localStorage
   useEffect(() => {
@@ -490,7 +462,7 @@ export function AppProvider({ children }) {
         try {
           const { items } = parseJSON(saved);
           if (items.length > 0) {
-            dispatch({ type: ActionTypes.LOAD_ITEMS, payload: items });
+            dispatch({ type: ActionTypes.LOAD_ITEMS, payload: everydayProfiles({default:{items}}).default.items });
           }
         } catch (e) {
           console.error('Failed to load saved items:', e);
@@ -570,7 +542,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const loadItems = useCallback((items) => {
-    dispatch({ type: ActionTypes.LOAD_ITEMS, payload: items });
+    dispatch({ type: ActionTypes.LOAD_ITEMS, payload: everydayProfiles({default:{items}}).default.items });
   }, []);
 
   const undo = useCallback(() => {
@@ -594,7 +566,7 @@ export function AppProvider({ children }) {
     if (error) {
       return { success: false, error };
     }
-    dispatch({ type: ActionTypes.LOAD_ITEMS, payload: items });
+    dispatch({ type: ActionTypes.LOAD_ITEMS, payload: everydayProfiles({default:{items}}).default.items });
     return { success: true };
   }, []);
 
@@ -645,31 +617,6 @@ export function AppProvider({ children }) {
     dispatch({ type: ActionTypes.TOGGLE_AUTO_LOAD });
   }, []);
 
-  const loadFromMTMR = useCallback(async () => {
-    try {
-      // Check if server is running
-      const serverRunning = await isServerRunning();
-      if (!serverRunning) {
-        return {
-          success: false,
-          error: 'MTMR Designer Server is not running. Please start the server and try again.'
-        };
-      }
-
-      const result = await loadFromMTMRFile();
-      if (result.success) {
-        // Convert items to full items with IDs, handling nested structures safely
-        const items = processMTMRItems(result.data);
-        dispatch({ type: ActionTypes.LOAD_FROM_MTM, payload: items });
-        return { success: true };
-      } else {
-        return { success: false, error: result.error };
-      }
-    } catch (error) {
-      return { success: false, error: error.message };
-    }
-  }, []);
-
   // Helper function to safely process MTMR items without recursion
   const processMTMRItems = useCallback((items, processedIds = new Set()) => {
     return items.map((item) => {
@@ -712,6 +659,31 @@ export function AppProvider({ children }) {
     }).filter(Boolean);
   }, []);
 
+  const loadFromMTMR = useCallback(async () => {
+    try {
+      // Check if server is running
+      const serverRunning = await isServerRunning();
+      if (!serverRunning) {
+        return {
+          success: false,
+          error: 'MTMR Designer Server is not running. Please start the server and try again.'
+        };
+      }
+
+      const result = await loadFromMTMRFile();
+      if (result.success) {
+        // Convert items to full items with IDs, handling nested structures safely
+        const items = processMTMRItems(result.data);
+        dispatch({ type: ActionTypes.LOAD_FROM_MTM, payload: items });
+        return { success: true };
+      } else {
+        return { success: false, error: result.error };
+      }
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  }, [processMTMRItems]);
+
   const saveToMTMR = useCallback(async () => {
     try {
       const jsonContent = generateJSON(state.items);
@@ -746,15 +718,12 @@ export function AppProvider({ children }) {
     profiles,
     profileId: state.profileId,
     resolvePageId: state.resolvePageId,
-    resolvePageReady: state.resolvePageReady,
     switchProfile: id => {setGroupPath([]); dispatch({type:'PROFILE_SWITCH',payload:id});},
-    switchResolvePage: id => {setGroupPath([]); dispatch({type:'RESOLVE_PAGE_SWITCH',payload:id});},
-    createResolvePage: (pageId, items) => {setGroupPath([]); dispatch({type:'RESOLVE_PAGE_CREATE',payload:{pageId,items}});},
     setProfiles: profiles => dispatch({type:'PROFILE_SET',payload:profiles}),
-    restoreWorkspace: data => {setGroupPath([]); dispatch({type:'WORKSPACE_LOAD',payload:data});},
+    restoreWorkspace,
     groupPath,
-    enterGroup: id => setGroupPath([...groupPath,id]),
-    leaveGroup: () => setGroupPath(groupPath.slice(0,-1)),
+    enterGroup: id => { deselectItem(); setGroupPath([...groupPath,id]); },
+    leaveGroup: () => { deselectItem(); setGroupPath(groupPath.slice(0,-1)); },
     groupNames: groupPath.map(id => findItem(state.items,id)?.title || 'Submenu'),
     moveItem: (id,target) => dispatch({type:'MOVE_ITEM',payload:{id,target}}),
     selectedItemId: state.selectedItemId,

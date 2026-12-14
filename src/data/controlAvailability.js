@@ -2,10 +2,6 @@ const ACCESSIBILITY_CONTROLS = new Set([
   'volumeUp', 'volumeDown', 'mute', 'previous', 'play', 'next',
   'brightnessUp', 'brightnessDown', 'illuminationUp', 'illuminationDown',
   'escape', 'delete',
-  'resolvePlayReverse', 'resolveStop', 'resolvePlayForward', 'resolveFrameBack',
-  'resolveFrameForward', 'resolvePreviousEdit', 'resolveNextEdit', 'resolveTimelineStart',
-  'resolveTimelineEnd', 'resolveMarkIn', 'resolveMarkOut', 'resolveToggleSnapping',
-  'resolveColorDial', 'resolveNumericDial', 'resolveTimelineJog',
 ]);
 
 

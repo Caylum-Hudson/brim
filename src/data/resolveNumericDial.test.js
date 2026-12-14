@@ -8,14 +8,14 @@ import {isCurrentResolveNumericResponse,resolveNumericBindingError} from '../uti
 
 const binding={version:1,zone:'Shadow',readout:'Exp',panelWidth:800,panelHeight:400,anchorX:0.4,anchorY:0.5,fingerprint:['Black','Dark','Shadow','Light','Highlight']};
 
-test('Resolve Adjustment Dial is available with HDR defaults and native-sized width',()=>{
+test('Resolve Adjustment Dial stays decodable but is absent from the library',()=>{
   const definition=elementTypes.resolveNumericDial;
   assert.equal(definition.type,'resolveNumericDial');
   assert.equal(definition.defaultProps.title,'HDR');
   assert.equal(definition.defaultProps.step,0.01);
   assert.equal(definition.defaultProps.width,110);
   assert.match(definition.defaultProps.matchAppId,/DaVinciResolve/);
-  assert.ok(controlCatalog.some(group=>group.controls.some(control=>control.type==='resolveNumericDial')));
+  assert.ok(!controlCatalog.some(group=>group.controls.some(control=>control.type==='resolveNumericDial')));
 });
 
 test('captured HDR binding and custom label survive config generation and parsing',()=>{

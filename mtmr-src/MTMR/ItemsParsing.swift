@@ -799,11 +799,13 @@ protocol SourceProtocol {
 struct Source: Decodable, SourceProtocol {
     let filePath: String?
     let base64: String?
+    let studioSymbol: String?
     let inline: String?
 
     private enum CodingKeys: String, CodingKey {
         case filePath
         case base64
+        case studioSymbol
         case inline
     }
 
@@ -816,6 +818,7 @@ struct Source: Decodable, SourceProtocol {
     }
 
     var image: NSImage? {
+        if let key = studioSymbol { return StudioControlStyle.image(key) }
         return data?.image
     }
 
@@ -825,6 +828,7 @@ struct Source: Decodable, SourceProtocol {
 
     private init(filePath: String?, base64: String?, inline: String?) {
         self.filePath = filePath
+        self.studioSymbol = nil
         self.base64 = base64
         self.inline = inline
     }

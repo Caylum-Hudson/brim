@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -11,17 +11,14 @@ import {
 } from '@dnd-kit/core';
 import {
   arrayMove,
-  SortableContext,
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { AppProvider, useApp } from './context/AppContext';
 import TouchBar from './components/TouchBar/TouchBar';
-import TouchBarItem from './components/TouchBar/TouchBarItem';
 import Palette from './components/Palette/Palette';
 import ControlIcon from './components/ControlIcon/ControlIcon';
 import PropertiesPanel from './components/Properties/PropertiesPanel';
 import { getElementDefinition, createElement } from './data/elementDefinitions';
-import { getPreset, getPresetList, communityPresets, fetchCommunityPreset } from './data/presets';
 import './App.css';
 import {BAR_WIDTH, isPrecise, layoutFrames, snapPosition, spacingGap, contentMinimumWidth, itemWidth} from './utils/positionLayout';
 import { isPointerWithinViewport } from './utils/dragViewport';
@@ -33,196 +30,17 @@ import {matchSystemMonitorRuntimePreviews} from './utils/systemMonitorRuntimePre
 export function AppContent({dockPreviewOverride = null} = {}) {
   const { updateKeepControlStrip, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const {
-    addItem, selectItem, items, reorderItems, moveItem, updateItem, selectedItemId, removeItem, loadItems, clearAll,
-    activePreset, setActivePreset, myPresets, saveMyPreset, overwriteMyPreset, deleteMyPreset,
-    loadFromMTMR, saveToMTMR, isDirty, shouldEnableSave, autoLoad, toggleAutoLoad, profiles, profileId, resolvePageId, groupPath
+    addItem, selectItem, items, reorderItems, moveItem, updateItem, selectedItemId,
+    profiles, profileId, resolvePageId, groupPath
   } = useApp();
   const matchedMonitorPreviews = matchSystemMonitorRuntimePreviews({rows:systemMonitorPreviews,profiles,profileId,resolvePageId,groupPath,activeProfile:activeRuntimeProfile,activeResolvePage:activeRuntimeResolvePage,activeGroupPath:activeStudioGroupPath,runtimeEnabled:activeRuntimeEnabled});
   const layoutItems = items.map(item => item.type === 'systemMonitor' && item.autoFitContent && matchedMonitorPreviews.has(item.id)
     ? {...item,runtimePreview:matchedMonitorPreviews.get(item.id)} : item);
   const dockForPreview = items.find(item => item.type === 'dock');
-  const liveDockPreview = useDockPreview(dockForPreview ? (dockForPreview.filter ?? '') : undefined, !dockPreviewOverride);
+  const liveDockPreview = useDockPreview(dockForPreview ? (dockForPreview.filter ?? '') : undefined, Boolean(dockForPreview) && !dockPreviewOverride);
   const dockPreview = dockPreviewOverride || liveDockPreview;
   const [activeId, setActiveId] = useState(null);
   const [activeType, setActiveType] = useState(null);
-  const [openMenu, setOpenMenu] = useState(null);
-  const [showCommunitySubmenu, setShowCommunitySubmenu] = useState(false);
-  const [showMyPresetsSubmenu, setShowMyPresetsSubmenu] = useState(false);
-  const [loadingCommunityPreset, setLoadingCommunityPreset] = useState(null);
-  const [showSaveModal, setShowSaveModal] = useState(false);
-  const [presetName, setPresetName] = useState('');
-  const [saveMode, setSaveMode] = useState('new'); // 'new' or 'override'
-  const [selectedPresetToOverride, setSelectedPresetToOverride] = useState('');
-  const [errorToast, setErrorToast] = useState(null);
-  const presetList = getPresetList();
-
-  // Keyboard shortcut for Save to MTMR (Cmd+S / Ctrl+S)
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
-        e.preventDefault();
-        if (shouldEnableSave) {
-          handleUpdateMTMR();
-        }
-      }
-    };
-    
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [shouldEnableSave]);
-
-  const toggleMenu = (menu) => {
-    setOpenMenu((prev) => (prev === menu ? null : menu));
-    if (menu !== 'presets') {
-      setShowCommunitySubmenu(false);
-      setShowMyPresetsSubmenu(false);
-    }
-  };
-
-  const handleMenuHover = (menu) => {
-    if (openMenu !== null) {
-      setOpenMenu(menu);
-      if (menu !== 'presets') {
-        setShowCommunitySubmenu(false);
-        setShowMyPresetsSubmenu(false);
-      }
-    }
-  };
-
-  const closeMenus = () => {
-    setOpenMenu(null);
-    setShowCommunitySubmenu(false);
-    setShowMyPresetsSubmenu(false);
-  };
-
-  const handlePresetSelect = (presetKey, presetType = 'built-in') => {
-    const preset = getPreset(presetKey);
-    if (!preset) return;
-    const newItems = preset.items
-      .map((item) => createElement(item.type, item))
-      .filter(Boolean);
-    loadItems(newItems);
-    setActivePreset({ key: presetKey, type: presetType, name: preset.name });
-    closeMenus();
-  };
-
-  const handleMyPresetSelect = (preset) => {
-    const newItems = preset.items
-      .map((item) => createElement(item.type, item))
-      .filter(Boolean);
-    loadItems(newItems);
-    setActivePreset({ key: preset.key, type: 'my-preset', name: preset.name });
-    closeMenus();
-  };
-
-  const handleCommunityPresetSelect = async (communityName) => {
-    setLoadingCommunityPreset(communityName);
-    try {
-      const preset = await fetchCommunityPreset(communityName);
-      if (preset && preset.items && preset.items.length > 0) {
-        const newItems = preset.items
-          .map((item) => createElement(item.type, item))
-          .filter(Boolean);
-        loadItems(newItems);
-        setActivePreset({ key: communityName, type: 'community', name: communityName });
-      } else {
-        setErrorToast(`Preset "${communityName}" not found or is empty`);
-        setTimeout(() => setErrorToast(null), 3000);
-      }
-    } catch (error) {
-      console.error('Failed to load community preset:', error);
-      setErrorToast(`Failed to load preset "${communityName}"`);
-      setTimeout(() => setErrorToast(null), 3000);
-    } finally {
-      setLoadingCommunityPreset(null);
-      closeMenus();
-    }
-  };
-
-  const handleSave = () => {
-    closeMenus();
-    if (activePreset?.type === 'my-preset') {
-      overwriteMyPreset(activePreset.key);
-    } else {
-      setShowSaveModal(true);
-    }
-  };
-
-  const handleSavePreset = () => {
-    if (saveMode === 'new' && presetName.trim()) {
-      saveMyPreset(presetName.trim());
-      setPresetName('');
-      setShowSaveModal(false);
-      setSaveMode('new');
-    } else if (saveMode === 'override' && selectedPresetToOverride) {
-      overwriteMyPreset(selectedPresetToOverride);
-      setSelectedPresetToOverride('');
-      setShowSaveModal(false);
-      setSaveMode('new');
-    }
-  };
-
-  const canSave = (saveMode === 'new' && presetName.trim()) || 
-                  (saveMode === 'override' && selectedPresetToOverride);
-
-  const handleDeleteMyPreset = (e, key) => {
-    e.stopPropagation();
-    deleteMyPreset(key);
-  };
-
-  const handleRestartMTMR = async () => {
-    closeMenus();
-    try {
-      const response = await fetch('/api/launch-mtmr', { method: 'POST' });
-      const result = await response.json();
-      if (result.success) {
-        setErrorToast('✅ MTMR launched successfully');
-        setTimeout(() => setErrorToast(null), 3000);
-      } else {
-        setErrorToast(`❌ Failed to launch MTMR: ${result.error}`);
-        setTimeout(() => setErrorToast(null), 5000);
-      }
-    } catch (error) {
-      setErrorToast(`❌ Error launching MTMR: ${error.message}`);
-      setTimeout(() => setErrorToast(null), 5000);
-    }
-  };
-
-  const handleLoadFromMTMR = async () => {
-    closeMenus();
-    try {
-      const result = await loadFromMTMR();
-      if (result.success) {
-        setErrorToast('✅ Successfully loaded configuration from MTMR');
-        setTimeout(() => setErrorToast(null), 3000);
-      } else {
-        setErrorToast(`❌ Failed to load from MTMR: ${result.error}`);
-        setTimeout(() => setErrorToast(null), 5000);
-      }
-    } catch (error) {
-      setErrorToast(`❌ Error loading from MTMR: ${error.message}`);
-      setTimeout(() => setErrorToast(null), 5000);
-    }
-  };
-
-  const handleUpdateMTMR = async () => {
-    if (location.protocol === 'mtmr-app:') {closeMenus();window.dispatchEvent(new Event('studio-save'));return;}
-    closeMenus();
-    try {
-      const result = await saveToMTMR();
-      if (result.success) {
-        setErrorToast('✅ Successfully updated MTMR configuration');
-        setTimeout(() => setErrorToast(null), 3000);
-      } else {
-        setErrorToast(`❌ Failed to update MTMR: ${result.error}`);
-        setTimeout(() => setErrorToast(null), 5000);
-      }
-    } catch (error) {
-      setErrorToast(`❌ Error updating MTMR: ${error.message}`);
-      setTimeout(() => setErrorToast(null), 5000);
-    }
-  };
-
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -311,7 +129,7 @@ export function AppContent({dockPreviewOverride = null} = {}) {
   const activeItem = activeType === 'touchbar' ? items.find((item) => item.id === activeId) : null;
   const activeItemDef = activeItem ? getElementDefinition(activeItem.type) : null;
   const paletteItemDef = activeType === 'palette' && activeId ?
-    getElementDefinition(activeId.replace('palette-', '')) : null;
+    getElementDefinition(activeId.split(':').at(-1)) : null;
 
   return (
     <DndContext
@@ -319,250 +137,20 @@ export function AppContent({dockPreviewOverride = null} = {}) {
       collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
+      onDragCancel={()=>{setActiveId(null);setActiveType(null);}}
     >
       <div className="app">
 
 
         <main className="app-main">
-          <section className="content-center">
-            <div className="control-library"><Palette /></div>
-            <div className="touchbar-wrapper">
-              <TouchBar dockPreview={dockPreview} />
-            </div>
-          </section>
-
-          {selectedItemId && (
-            <aside className="sidebar-right">
-              <PropertiesPanel />
-            </aside>
-          )}
+          <div className="control-library"><Palette /></div>
+          {selectedItemId && items.some(item => item.id === selectedItemId) &&
+            <aside className="sidebar-right"><PropertiesPanel key={selectedItemId}/></aside>}
         </main>
-        <details className="studio-menu-options"><summary>Menus and Auto Load</summary><header className="app-menubar">
-          {openMenu && <div className="menu-backdrop" onClick={closeMenus} />}
-          <div className="menubar-menus">
-            {/* File Menu */}
-            <div className="menu-wrapper">
-              <button
-                type="button"
-                className={`menu-trigger ${openMenu === 'file' ? 'open' : ''}`}
-                onClick={() => toggleMenu('file')}
-                onMouseEnter={() => handleMenuHover('file')}
-              >
-                File
-              </button>
-              {openMenu === 'file' && (
-                <div className="menu-dropdown">
-                  <button type="button" className="menu-dropdown-item" onClick={() => { clearAll(); closeMenus(); }}>
-                    New
-                  </button>
-                  <div className="menu-separator" />
-                  <button type="button" className="menu-dropdown-item" onClick={handleLoadFromMTMR}>
-                    Load from MTMR
-                  </button>
-                  <button type="button" className="menu-dropdown-item" onClick={handleUpdateMTMR} disabled={!shouldEnableSave}>
-                    Save to MTMR
-                  </button>
-                  <div className="menu-separator" />
-                  <button type="button" className="menu-dropdown-item" onClick={handleSave} disabled={!isDirty}>
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="menu-dropdown-item"
-                    onClick={() => { setShowSaveModal(true); closeMenus(); }}
-                  >
-                    Save as Preset...
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Edit Menu */}
-            <div className="menu-wrapper">
-              <button
-                type="button"
-                className={`menu-trigger ${openMenu === 'edit' ? 'open' : ''}`}
-                onClick={() => toggleMenu('edit')}
-                onMouseEnter={() => handleMenuHover('edit')}
-              >
-                Edit
-              </button>
-              {openMenu === 'edit' && (
-                <div className="menu-dropdown">
-                  <button
-                    type="button"
-                    className="menu-dropdown-item"
-                    onClick={() => { if (selectedItemId) removeItem(selectedItemId); closeMenus(); }}
-                    disabled={!selectedItemId}
-                  >
-                    Delete
-                  </button>
-                  <div className="menu-separator" />
-                  <button type="button" className="menu-dropdown-item" onClick={() => { clearAll(); closeMenus(); }}>
-                    Clear All
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Presets Menu */}
-            <div className="menu-wrapper">
-              <button
-                type="button"
-                className={`menu-trigger ${openMenu === 'presets' ? 'open' : ''}`}
-                onClick={() => toggleMenu('presets')}
-                onMouseEnter={() => handleMenuHover('presets')}
-              >
-                Presets
-              </button>
-              {openMenu === 'presets' && (
-                <div className="menu-dropdown">
-                  {myPresets.length > 0 && (
-                    <>
-                      <div
-                        className="menu-submenu-wrapper"
-                        onMouseEnter={() => setShowMyPresetsSubmenu(true)}
-                        onMouseLeave={() => setShowMyPresetsSubmenu(false)}
-                      >
-                        <button className="menu-dropdown-item menu-has-submenu">
-                          My Presets
-                          <span className="menu-submenu-arrow">&#9654;</span>
-                        </button>
-                        {showMyPresetsSubmenu && (
-                          <div className="menu-submenu">
-                            {myPresets.map((preset) => (
-                              <div
-                                key={preset.key}
-                                className={`menu-dropdown-item menu-submenu-entry ${activePreset?.key === preset.key ? 'active' : ''}`}
-                                onClick={() => handleMyPresetSelect(preset)}
-                              >
-                                <span className="menu-item-label">
-                                  {activePreset?.key === preset.key && <span className="menu-check">&#10003;</span>}
-                                  {preset.name}
-                                </span>
-                                <button
-                                  type="button"
-                                  className="menu-delete-btn"
-                                  onClick={(e) => handleDeleteMyPreset(e, preset.key)}
-                                  title="Delete preset"
-                                >
-                                  &#10005;
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      <div className="menu-separator" />
-                    </>
-                  )}
-
-                  {presetList.map((preset) => (
-                    <button
-                      type="button"
-                      key={preset.key}
-                      className={`menu-dropdown-item ${activePreset?.key === preset.key && activePreset?.type === 'built-in' ? 'active' : ''}`}
-                      onClick={() => handlePresetSelect(preset.key)}
-                    >
-                      {activePreset?.key === preset.key && activePreset?.type === 'built-in' && <span className="menu-check">&#10003;</span>}
-                      {preset.name}
-                    </button>
-                  ))}
-
-                  <div className="menu-separator" />
-
-                  <div
-                    className="menu-submenu-wrapper"
-                    onMouseEnter={() => setShowCommunitySubmenu(true)}
-                    onMouseLeave={() => setShowCommunitySubmenu(false)}
-                  >
-                    <button className="menu-dropdown-item menu-has-submenu">
-                      Community Presets
-                      <span className="menu-submenu-arrow">&#9654;</span>
-                    </button>
-                    {showCommunitySubmenu && (
-                      <div className="menu-submenu">
-                        {communityPresets.map((name) => (
-                          <button
-                            type="button"
-                            key={name}
-                            className={`menu-dropdown-item ${activePreset?.key === name && activePreset?.type === 'community' ? 'active' : ''}`}
-                            onClick={() => handleCommunityPresetSelect(name)}
-                            disabled={loadingCommunityPreset === name}
-                          >
-                            {loadingCommunityPreset === name ? (
-                              'Loading...'
-                            ) : (
-                              <>
-                                {activePreset?.key === name && activePreset?.type === 'community' && <span className="menu-check">&#10003;</span>}
-                                {name}
-                              </>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Help Menu */}
-            <div className="menu-wrapper">
-              <button
-                type="button"
-                className={`menu-trigger ${openMenu === 'help' ? 'open' : ''}`}
-                onClick={() => toggleMenu('help')}
-                onMouseEnter={() => handleMenuHover('help')}
-              >
-                Help
-              </button>
-              {openMenu === 'help' && (
-                <div className="menu-dropdown">
-                  <button
-                    type="button"
-                    className="menu-dropdown-item"
-                    onClick={handleRestartMTMR}
-                  >
-                    Restart MTMR
-                  </button>
-                  <div className="menu-separator" />
-                  <a
-                    className="menu-dropdown-item"
-                    href="https://github.com/Toxblh/MTMR"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={closeMenus}
-                  >
-                    MTMR Documentation
-                  </a>
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="menubar-right">
-            {activePreset && (
-              <span className="menubar-status">{activePreset.name}</span>
-            )}
-            <label className="ios-toggle-label">
-              Auto Load
-              <input
-                type="checkbox"
-                className="ios-toggle-input"
-                checked={autoLoad}
-                onChange={toggleAutoLoad}
-              />
-              <span className="ios-toggle-switch"></span>
-            </label>
-          </div>
-        </header></details>
-
-        <footer className="app-footer">
-          <span className="app-footer-hint">Drag elements to the touch bar • Click to select • Right-click for options</span>
-          <span className="app-footer-credits">MTMR Designer — Based on <a href="https://github.com/Toxblh/MTMR" target="_blank" rel="noopener noreferrer">MTMR</a> by Anton Palgunov</span>
-        </footer>
+        <div className="touchbar-wrapper">
+          <TouchBar key={JSON.stringify([profileId,...groupPath])} dockPreview={dockPreview} />
+        </div>
       </div>
-
       <DragOverlay>
         {activeType === 'touchbar' && activeItem && activeItemDef && (
           <div className="touchbar-item-overlay">
@@ -574,7 +162,7 @@ export function AppContent({dockPreviewOverride = null} = {}) {
         {activeType === 'palette' && paletteItemDef && (
           <div className="touchbar-item-overlay">
             <span className="touchbar-item-title">
-              {paletteItemDef.icon} {paletteItemDef.label}
+              <ControlIcon type={activeId.split(':').at(-1)}/> {paletteItemDef.label}
             </span>
           </div>
         )}
@@ -587,78 +175,6 @@ export function AppContent({dockPreviewOverride = null} = {}) {
         )}
       </DragOverlay>
 
-      {errorToast && (
-        <div className="error-toast">
-          <span className="error-toast-message">{errorToast}</span>
-        </div>
-      )}
-
-      {showSaveModal && (
-        <button
-          className="modal-backdrop"
-          onClick={() => setShowSaveModal(false)}
-          onKeyDown={(e) => e.key === 'Escape' && setShowSaveModal(false)}
-          type="button"
-        >
-          <div
-            className="modal"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-            role="dialog"
-          >
-            <h3 className="modal-title">Save as Preset</h3>
-            <div className="modal-tabs">
-              <button
-                type="button"
-                className={`modal-tab ${saveMode === 'new' ? 'active' : ''}`}
-                onClick={() => setSaveMode('new')}
-              >
-                Save as New
-              </button>
-              {myPresets.length > 0 && (
-                <button
-                  type="button"
-                  className={`modal-tab ${saveMode === 'override' ? 'active' : ''}`}
-                  onClick={() => setSaveMode('override')}
-                >
-                  Override Existing
-                </button>
-              )}
-            </div>
-            {saveMode === 'new' ? (
-              <input
-                type="text"
-                className="modal-input"
-                placeholder="Enter preset name..."
-                value={presetName}
-                onChange={(e) => setPresetName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && canSave && handleSavePreset()}
-              />
-            ) : (
-              <div className="modal-preset-list">
-                {myPresets.map((preset) => (
-                  <button
-                    type="button"
-                    key={preset.key}
-                    className={`modal-preset-item ${selectedPresetToOverride === preset.key ? 'selected' : ''}`}
-                    onClick={() => setSelectedPresetToOverride(preset.key)}
-                  >
-                    {preset.name}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="modal-actions">
-              <button type="button" className="modal-btn modal-btn-cancel" onClick={() => setShowSaveModal(false)}>
-                Cancel
-              </button>
-              <button type="button" className="modal-btn modal-btn-save" onClick={handleSavePreset} disabled={!canSave}>
-                {saveMode === 'new' ? 'Save' : 'Override'}
-              </button>
-            </div>
-          </div>
-        </button>
-      )}
     </DndContext>
   );
 }

@@ -136,60 +136,6 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* Resolve controls are shown as compact, explicitly illustrative inline widgets. */
-.touchbar-item.type-resolveColorDial {
-  width: 90px;
-  min-width: 90px;
-  padding: 3px 5px;
-}
-.touchbar-item.type-resolveNumericDial {
-  width: 110px;
-  min-width: 110px;
-  padding: 3px 5px;
-}
-.resolve-numeric-actions { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
-
-.resolve-dial-preview {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  color: #f4f4f4;
-}
-
-.resolve-dial-ring {
-  width: 20px;
-  height: 20px;
-  flex: 0 0 20px;
-  overflow: visible;
-}
-
-.resolve-dial-ring > circle:first-child { fill: #343638; stroke: #8b8d90; stroke-width: 1; }
-.resolve-dial-track { fill: none; stroke: #6da9ff; stroke-width: 1.4; stroke-dasharray: 38 22; transform: rotate(-125deg); transform-origin: center; }
-.resolve-dial-ring line { stroke: #fff; stroke-width: 1.8; stroke-linecap: round; }
-.resolve-dial-center { fill: #d9dadd; }
-.resolve-dial-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; line-height: 1.05; }
-.resolve-dial-copy strong { font-size: 9px; font-weight: 650; letter-spacing: .02em; }
-.resolve-dial-copy small { color: #aeb2b8; font-size: 9px; }
-
-.touchbar-item.type-resolveTimelineJog {
-  width: 140px;
-  min-width: 140px;
-  padding: 3px 8px;
-}
-
-.resolve-jog-preview { display: flex; width: 100%; flex-direction: column; gap: 3px; color: #f4f4f4; line-height: 1; }
-.resolve-jog-label { font-size: 8px; font-weight: 650; letter-spacing: .04em; }
-.resolve-jog-track { position: relative; height: 9px; margin: 0 4px; border-top: 1px solid #79818d; }
-.resolve-jog-track::before, .resolve-jog-track::after { position: absolute; top: -3px; width: 1px; height: 6px; background: #79818d; content: ''; }
-.resolve-jog-track::before { left: 0; }
-.resolve-jog-track::after { right: 0; }
-.resolve-jog-track i { position: absolute; top: -2px; left: 50%; width: 1px; height: 7px; background: #6da9ff; }
-.resolve-jog-track b { position: absolute; top: -4px; left: calc(50% - 4px); width: 9px; height: 9px; border-radius: 50%; background: #d9e8ff; box-shadow: 0 0 3px #6da9ff; }
-.resolve-jog-caption { color: #aeb2b8; font-size: 7px; }
-
 .touchbar-item:hover {
   background: linear-gradient(180deg, #3a3a3a 0%, #303030 50%, #262626 100%);
 }
@@ -499,7 +445,6 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
 
 .control-strip-expanded-stage {
   width: 100%;
-  max-width: 1085px;
 }
 
 .control-strip-full-screen {
@@ -840,7 +785,7 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   background: rgba(255, 255, 255, 0.3);
 }
 
-.auto-place-button { margin-left: auto; white-space: nowrap; }
+.auto-place-button { white-space: nowrap; }
 .auto-place-feedback { margin: 0 0 10px; font-size: 12px; color: #aaa; }
 .auto-place-feedback.layout-warning { color: #f4be79; }
 .touchbar-container{padding:8px 20px}.control-strip-widget-slot{padding:0 3px}.control-strip-widget-slot .control-strip-compact{height:30px;min-height:30px;padding:0;gap:0;background:#55575d;border-radius:5px;box-shadow:none}.control-strip-compact>span,.control-strip-compact>.control-strip-expand{height:30px;flex:1;display:flex;align-items:center;justify-content:center;border-radius:0;border-right:1px solid #ffffff12}.control-strip-compact>span:last-child{border-right:0}.control-strip-remove{opacity:0}.control-strip-widget-slot:hover .control-strip-remove,.control-strip-remove:focus-visible{opacity:1}

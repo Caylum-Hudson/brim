@@ -10,6 +10,7 @@ import TouchBarItem from './TouchBarItem';
 import './TouchBar.css';
 import {BAR_WIDTH,isPrecise,layoutFrames,overlappingItems,spacingGap,setConsistentSpacing,autoDockDisplayWidth,contentFitWidth,distributeItemsEvenly,layoutContentScale,saveLayoutPositions} from '../../utils/positionLayout';
 import ControlIcon from '../ControlIcon/ControlIcon';
+import StripButton from './StripButton';
 import ControlStripPreview from './ControlStripPreview';
 import { useRuntimePermissions } from '../../context/useRuntimePermissions';
 import {previewProjection, projectFrame} from '../../utils/previewProjection.js';
@@ -19,7 +20,7 @@ import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntim
 const NATIVE_PREVIEW_HEIGHT = 30;
 
 export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}}) {
-  const { items, selectItem, selectedItemId, removeItem, addItem, reorderItems, profiles, profileId, resolvePageId, groupPath } = useApp();
+  const { undo, redo, canUndo, canRedo, items, selectItem, selectedItemId, removeItem, addItem, reorderItems, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { keepControlStrip, updateKeepControlStrip, native, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled, previewScalePercent = 100, updatePreviewScalePercent } = useRuntimePermissions();
   const { active: draggedThing } = useDndContext();
   const draggingControlStrip = draggedThing?.data.current?.type === 'native-control-strip';
@@ -63,7 +64,6 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   };
   const contentScale = layoutContentScale(layoutCapacity, {
     submenu: groupPath.length > 0,
-    resolveProfile: profiles[profileId]?.bundleId === 'com.blackmagic-design.DaVinciResolve',
   });
   const placementUnavailable = native && (!contentScale || layoutCapacity.keepControlStrip !== keepControlStrip);
   const autoPlaceItems = () => {
@@ -111,7 +111,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
     ? {...item,runtimePreview:matchedMonitorPreviews.get(item.id)} : item);
   const layoutOptions={dockPreferredWidth:dockPreview.preferredWidth,visibleRightEdge,contentScale:contentScale || 1};
   const frames=layoutFrames(renderItems,layoutOptions);
-  const reservedWidth = groupPath.length ? 62 : profiles[profileId]?.bundleId === 'com.blackmagic-design.DaVinciResolve' ? 94 : 0;
+  const reservedWidth = groupPath.length ? 62 : 0;
   const physicalWidth = layoutCapacity?.physicalWidth > 0 ? layoutCapacity.physicalWidth : BAR_WIDTH;
   const projection = previewProjection(physicalWidth, {reserved:reservedWidth, availableWidth:containerWidth, extraWidth:(showControlStrip?176:0)+2, calibration:previewScalePercent/100});
   const projectedFrames = new Map([...frames].map(([id, frame]) => [id, projectFrame(frame, projection)]));
@@ -169,6 +169,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   // Handle keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (e.defaultPrevented || e.target.closest?.('input,textarea,select,[contenteditable=true]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedItemId && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
           removeItem(selectedItemId);
@@ -176,6 +177,8 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
       }
       if (e.key === 'Escape') {
         selectItem(null);
+        setPreviewId(null);
+        setControlStripExpanded(false);
         setContextMenu(null);
       }
     };
@@ -186,7 +189,12 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
 
   return (
     <div className="touchbar-container" ref={containerRef}>
-      <div className="layout-heading"><strong>Touch Bar layout</strong><button type="button" onClick={async()=>{try {const response=await fetch("/api/control-strip-settings",{method:"POST"}).then(result=>result.json()); if(!response.success) setPlacementError(response.error || "Could not open Keyboard settings.");} catch {setPlacementError("Open System Settings → Keyboard → Touch Bar Settings to customise the Control Strip.");}}} title="Open macOS Keyboard settings to customise Apple’s Control Strip">Apple settings</button><button type="button" className="auto-place-button" disabled={!items.length} onClick={autoPlaceItems} title="Align the edge items with the usable bar edges and divide remaining space into equal interior gaps. Keeps item sizes and can be undone.">Auto-place evenly</button><details className="layout-settings"><summary>Layout settings <span>{precise?'Precise':'Automatic'}</span></summary><div className="layout-settings-content">
+      <div className="layout-heading"><strong>Touch Bar preview</strong>
+        <span className="item-count">{items.length} {items.length===1?'widget':'widgets'}</span>
+        <StripButton/>
+        <button type="button" disabled={!canUndo} onClick={undo}>Undo</button>
+        <button type="button" disabled={!canRedo} onClick={redo}>Redo</button>
+        <button type="button" className="auto-place-button" disabled={!items.length} onClick={autoPlaceItems} title="Align the edge items with the usable bar edges and divide remaining space into equal interior gaps. Keeps item sizes and can be undone.">Auto-place evenly</button><details className="layout-settings"><summary>Layout settings <span>{precise?'Precise':'Automatic'}</span></summary><div className="layout-settings-content">
       <div className="layout-toolbar"><div><strong>Placement</strong><span>{precise?'Drag freely or set X in Properties':'Automatic left, centre and right alignment'}</span></div><button aria-pressed={precise} onClick={()=>reorderItems(items.map(item=>{if(precise){const rest={...item};delete rest.studioPosition;delete rest.studioGap;return rest;}return {...item,studioPosition:frames.get(item.id).x};}))}>{precise?'Use automatic alignment':'Precise placement'}</button></div>
       <div className="spacing-toolbar">
         <label><input type="checkbox" checked={gap !== null} disabled={!items.length} onChange={event => event.target.checked ? applySpacing(12) : disableSpacing()}/>Consistent spacing</label>
@@ -197,6 +205,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
 
       {spacingError && <p className="layout-warning" role="alert">{spacingError}</p>}
       </div></details></div>
+      {!precise && overlappingItems(items,layoutOptions) && <p role="alert" className="layout-warning">Widgets overlap. Use Auto-place evenly or remove a widget.</p>}
       {placementError && <p className="layout-warning auto-place-feedback" role="alert">{placementError}</p>}
       {placementStatus && <p className="auto-place-feedback" role="status">{placementStatus}</p>}
       {expanded && <div className="expanded-slider-preview">
@@ -214,7 +223,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
           <div className="preview-scale-stage precise-scale-stage" style={{...previewScaleStyle,width:previewOuterWidth}}>
             <div className={`touchbar-frame preview-projected ${showControlStrip?'with-control-strip':''} ${isOver?'drag-over':''}`} style={{width:previewWidth}}>
               <div className={`touchbar-screen preview-projected precise-preview ${showControlStrip?'with-control-strip':''}`} style={{width:previewWidth,height:NATIVE_PREVIEW_HEIGHT}}>
-                <div className="precise-scroll" ref={attachViewport} style={{width:physicalWidth,flex:`0 0 ${physicalWidth}px`}}><div id="precise-touchbar-canvas" className="precise-canvas" data-base-scale={projection.baseScale} data-child-scale={projection.childScale} data-fit-scale={projection.fitScale} data-reserved={reservedWidth} style={{width:physicalWidth,height:NATIVE_PREVIEW_HEIGHT}}>{reservedWidth>0&&<div className="preview-native-navigation" style={{width:reservedWidth*projection.baseScale}} aria-label={groupPath.length?'Back to parent group':'Resolve page picker'}><span style={{width:(groupPath.length?54:94)*projection.baseScale}}>{groupPath.length?'‹ Back':'‹ Page'}</span></div>}<SortableContext items={items.map(i=>i.id)} strategy={horizontalListSortingStrategy}>{projectedItems}</SortableContext></div></div>
+                <div className="precise-scroll" ref={attachViewport} style={{width:physicalWidth,flex:`0 0 ${physicalWidth}px`}}><div id="precise-touchbar-canvas" className="precise-canvas" data-base-scale={projection.baseScale} data-child-scale={projection.childScale} data-fit-scale={projection.fitScale} data-reserved={reservedWidth} style={{width:physicalWidth,height:NATIVE_PREVIEW_HEIGHT}}>{reservedWidth>0&&<div className="preview-native-navigation" style={{width:reservedWidth*projection.baseScale}} aria-label="Back to parent group"><span style={{width:54*projection.baseScale}}>‹ Back</span></div>}<SortableContext items={items.map(i=>i.id)} strategy={horizontalListSortingStrategy}>{projectedItems}</SortableContext></div></div>
               {showControlStrip&&<div className="control-strip-widget-slot" ref={setControlStripSlotRef}><button type="button" className="control-strip-remove" onClick={()=>updateKeepControlStrip?.(false)} aria-label="Remove macOS Control Strip" title="Remove Control Strip">×</button><ControlStripPreview expanded={false} onExpand={()=>setControlStripExpanded(true)}/></div>}
               {controlStripDropTarget}
             </div>
@@ -225,9 +234,9 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
       ) : <div className={`touchbar-frame preview-projected ${showControlStrip?'with-control-strip':''} ${isOver ? 'drag-over' : ''}`} style={previewScaleStyle}>
         <div className={`touchbar-screen preview-projected ${showControlStrip?'with-control-strip':''}`} style={{width:previewWidth,height:previewContentHeight}}>
           <div className="touchbar-custom-region" ref={attachViewport} id="precise-touchbar-canvas" data-base-scale={projection.baseScale} data-child-scale={projection.childScale} data-fit-scale={projection.fitScale} data-reserved={reservedWidth} style={{width:physicalWidth,flex:`0 0 ${physicalWidth}px`,height:NATIVE_PREVIEW_HEIGHT,position:'relative',overflow:'hidden'}}>
-          {reservedWidth>0&&<div className="preview-native-navigation" style={{width:reservedWidth*projection.baseScale}} aria-label={groupPath.length?'Back to parent group':'Resolve page picker'}><span style={{width:(groupPath.length?54:94)*projection.baseScale}}>{groupPath.length?'‹ Back':'‹ Page'}</span></div>}
+          {reservedWidth>0&&<div className="preview-native-navigation" style={{width:reservedWidth*projection.baseScale}} aria-label="Back to parent group"><span style={{width:54*projection.baseScale}}>‹ Back</span></div>}
           <SortableContext items={items.map((i) => i.id)} strategy={horizontalListSortingStrategy}>{projectedItems}</SortableContext>
-          {items.length===0&&<div className="touchbar-empty" style={{width:physicalWidth}}>Drag elements here or click from the palette</div>}
+          {items.length===0&&<div className="touchbar-empty" style={{width:physicalWidth}}>Drag widgets here or use + above</div>}
           </div>
           {showControlStrip&&<div className="control-strip-widget-slot" ref={setControlStripSlotRef}><button type="button" className="control-strip-remove" onClick={()=>updateKeepControlStrip?.(false)} aria-label="Remove macOS Control Strip" title="Remove Control Strip">×</button><ControlStripPreview expanded={false} onExpand={()=>setControlStripExpanded(true)}/></div>}
           {controlStripDropTarget}
@@ -242,8 +251,8 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
           className="context-menu"
           style={{
             position: 'fixed',
-            left: contextMenu.x,
-            top: contextMenu.y,
+            left: Math.min(contextMenu.x,window.innerWidth-170),
+            top: Math.min(contextMenu.y,window.innerHeight-145),
             zIndex: 1000,
           }}
           onClick={(e) => e.stopPropagation()}

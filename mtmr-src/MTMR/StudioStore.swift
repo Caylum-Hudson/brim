@@ -10,14 +10,11 @@ final class StudioStore {
     var photoFiles: [String: URL] = [:]
     var pendingPhotoFiles: [String] = []
     var activeProfile = "default"
-    var activeResolvePage: String?
-    var resolvePageDetectionStatus = "inactive"
     var keepControlStrip: Bool { AppSettings.showControlStripState }
     var apiWorkspace: [String:Any] {
         var result = workspace
         var settings = result["settings"] as? [String:Any] ?? [:]
         settings["keepControlStrip"] = AppSettings.showControlStripState
-        settings["useResolveNativeColorPage"] = AppSettings.useResolveNativeColorPage
         result["settings"] = settings
         return result
     }
@@ -33,9 +30,6 @@ final class StudioStore {
             workspace = json
             if let keepControlStrip = (json["settings"] as? [String:Any])?["keepControlStrip"] as? Bool {
                 AppSettings.showControlStripState = keepControlStrip
-            }
-            if let useNativeColor = (json["settings"] as? [String:Any])?["useResolveNativeColorPage"] as? Bool {
-                AppSettings.useResolveNativeColorPage = useNativeColor
             }
         } catch {
             workspaceLoadError = "The saved workspace could not be read: \(error.localizedDescription)"
@@ -104,8 +98,6 @@ final class StudioStore {
         // the workspace is saved.
         let keepControlStrip = settings["keepControlStrip"] as? Bool ?? AppSettings.showControlStripState
         settings["keepControlStrip"] = keepControlStrip
-        let useNativeColor = settings["useResolveNativeColorPage"] as? Bool ?? AppSettings.useResolveNativeColorPage
-        settings["useResolveNativeColorPage"] = useNativeColor
         workspaceToSave["settings"] = settings
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         let encoded = try JSONSerialization.data(withJSONObject:workspaceToSave,options:[.prettyPrinted,.sortedKeys])
@@ -114,8 +106,6 @@ final class StudioStore {
         workspace = workspaceToSave
         workspaceLoadError = nil
         AppSettings.showControlStripState = keepControlStrip
-        AppSettings.useResolveNativeColorPage = useNativeColor
-        StudioLauncher.shared.configure()
         TouchBarController.shared.resetStudioNavigation()
         TouchBarController.shared.reloadStandardConfig()
     }
@@ -140,7 +130,10 @@ final class StudioStore {
         items.compactMap { original in
             var item = original
             let type = item["type"] as? String ?? ""
-            if type.lowercased().contains("script") || type == "swipe" { return nil }
+            let target = (item["matchAppId"] as? String ?? "").lowercased()
+            let key = type.lowercased()
+            if key.contains("script") || key == "swipe" || key.hasPrefix("resolve") ||
+                key.hasPrefix("lightroom") || target.contains("davinciresolve") || target.contains("lightroom") { return nil }
             for key in ["action", "longAction"] {
                 if let value = item[key] as? String, !["hidKey","keyPress","openUrl","none"].contains(value) { item.removeValue(forKey:key) }
             }
@@ -150,10 +143,14 @@ final class StudioStore {
             return item
         }
     }
-    func selectedItems(bundle: String?, resolvePage: String? = nil) -> [BarItemDefinition]? {
-        activeResolvePage = nil
+    func selectedItems(bundle: String?) -> [BarItemDefinition]? {
         guard let profiles = workspace["profiles"] as? [String:[String:Any]] else {
-            let starter: [[String:Any]] = [["type":"escape"],["type":"timeButton","formatTemplate":"HH:mm"],["type":"group","title":"Audio","items":[["type":"volumeDown"],["type":"volumeUp"],["type":"mute"]]],["type":"volumeDown"],["type":"volumeUp"]]
+            let starter: [[String:Any]] = [
+                ["type":"timeButton","formatTemplate":"HH:mm","align":"left"],
+                ["type":"previous"],["type":"play"],["type":"next"],
+                ["type":"brightness","align":"right","width":40],
+                ["type":"volume","align":"right","width":40]
+            ]
             return (try? JSONSerialization.data(withJSONObject:starter))?.barItemDefinitions()
         }
         let matching = bundle.flatMap { bundleIdentifier in
@@ -162,15 +159,9 @@ final class StudioStore {
         activeProfile = matching?.key ?? "default"
         let matchingProfile = matching?.value
         let selectedProfile = matchingProfile ?? profiles["default"]
-        var sourceItems = selectedProfile?["items"] as? [[String:Any]]
-        if bundle == "com.blackmagic-design.DaVinciResolve", matchingProfile?["bundleId"] as? String == "com.blackmagic-design.DaVinciResolve" {
-            if let resolvePage, ResolvePageDetection.labels[resolvePage] != nil {
-                activeResolvePage = resolvePage
-                let pageLayouts = matchingProfile?["resolvePageLayouts"] as? [String:[[String:Any]]]
-                sourceItems = pageLayouts?[resolvePage] ?? sourceItems
-            }
-        }
-        guard let items = sourceItems, let data = try? JSONSerialization.data(withJSONObject:safeItems(items)) else { return nil }
+        // Page layouts stay in the file for older versions, but never become active.
+        guard let items = selectedProfile?["items"] as? [[String:Any]],
+              let data = try? JSONSerialization.data(withJSONObject:safeItems(items)) else { return nil }
         return data.barItemDefinitions()
     }
     func choose(kind: String) -> [String:Any] {

@@ -57,7 +57,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
         createMenu()
-        StudioLauncher.shared.configure()
         NSLog("MTMR 2026: Menu Created.")
 
         // Permission status is checked silently; never prompt on launch.
@@ -91,18 +90,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         DesignerWindowController.shared.showWindow()
         return true
-    }
-
-    func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        StudioStore.shared.pendingPhotoFiles = filenames
-        DesignerWindowController.shared.showWindow()
-        sender.reply(toOpenOrPrint:.success)
-    }
-
-    @objc func openPhotoWorkspace(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>) {
-        let paths = (pasteboard.readObjects(forClasses:[NSURL.self], options:nil) as? [URL])?.map { $0.path } ?? pasteboard.propertyList(forType:NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] ?? []
-        StudioStore.shared.pendingPhotoFiles = paths
-        DesignerWindowController.shared.showWindow()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -140,7 +127,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return image
     }
 
-    @objc func openLauncher(_: Any?) { StudioLauncher.shared.open() }
 
     @objc func openDesigner(_: Any?) {
         DesignerWindowController.shared.showWindow()
@@ -192,7 +178,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let options: [NSApplication.AboutPanelOptionKey: Any] = [
             .credits: credits,
-            .applicationVersion: "2026.1",
+            .applicationVersion: Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "",
         ]
         NSApp.orderFrontStandardAboutPanel(options: options)
         NSApp.activate(ignoringOtherApps: true)
@@ -219,11 +205,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggleControlStrip(_ item: NSMenuItem) {
         item.state = item.state == .on ? .off : .on
         do {
-            try StudioStore.shared.setKeepControlStrip(item.state == .off)
+            try StudioStore.shared.setKeepControlStrip(item.state == .on)
             TouchBarController.shared.resetControlStrip()
         } catch {
             NSLog("Could not save Control Strip preference: %@", error.localizedDescription)
-            item.state = AppSettings.showControlStripState ? .off : .on
+            item.state = AppSettings.showControlStripState ? .on : .off
         }
     }
 
@@ -292,11 +278,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let startAtLogin = NSMenuItem(title: "Start at login", action: #selector(toggleStartAtLogin(_:)), keyEquivalent: "L")
         startAtLogin.state = LaunchAtLoginController().launchAtLogin ? .on : .off
 
-        let toggleBlackList = NSMenuItem(title: "Toggle current app in blacklist", action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
+        let toggleBlackList = NSMenuItem(title: "Use native bar in current app", action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
         toggleBlackList.state = isBlockedApp ? .on : .off
 
-        let hideControlStrip = NSMenuItem(title: "Hide Control Strip", action: #selector(toggleControlStrip(_:)), keyEquivalent: "T")
-        hideControlStrip.state = AppSettings.showControlStripState ? .off : .on
+        let keepControlStrip = NSMenuItem(title: "Keep macOS Control Strip", action: #selector(toggleControlStrip(_:)), keyEquivalent: "T")
+        keepControlStrip.state = AppSettings.showControlStripState ? .on : .off
 
         let hapticFeedback = NSMenuItem(title: "Haptic Feedback", action: #selector(toggleHapticFeedback(_:)), keyEquivalent: "H")
         hapticFeedback.state = AppSettings.hapticFeedbackState ? .on : .off
@@ -307,21 +293,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let settingSeparator = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
         settingSeparator.isEnabled = false
 
-        menu.addItem(withTitle: "Launcher", action: #selector(openLauncher(_:)), keyEquivalent: " ")
-        menu.addItem(withTitle: "Open Designer", action: #selector(openDesigner(_:)), keyEquivalent: "D")
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "Preferences", action: #selector(openPreferences(_:)), keyEquivalent: ",")
-        menu.addItem(withTitle: "Open preset", action: #selector(openPreset(_:)), keyEquivalent: "O")
-
+        menu.addItem(withTitle: "Open Studio", action: #selector(openDesigner(_:)), keyEquivalent: "D")
         menu.addItem(NSMenuItem.separator())
         menu.addItem(settingSeparator)
         menu.addItem(hapticFeedback)
-        menu.addItem(hideControlStrip)
+        menu.addItem(keepControlStrip)
         menu.addItem(toggleBlackList)
         menu.addItem(startAtLogin)
         menu.addItem(multitouchGestures)
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "About MTMR Designer", action: #selector(showAbout(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "About Touch Bar Studio", action: #selector(showAbout(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }

@@ -94,12 +94,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     fileprivate var lastPresetPath = ""
     private var lastFocusConfigurationSignature: String?
-    var detectedResolvePage: String?
-    var resolvePageOverride: String?
-    private var nativeColorYieldActive = false
-    private var pageDetectionInFlightPID: pid_t?
-    private var resolvePagePollTimer: Timer?
-    private var lastResolveProcessIdentifier: pid_t?
     var jsonItems: [BarItemDefinition] = []
     struct StudioNavigationSnapshot {
         let items: [BarItemDefinition]
@@ -155,7 +149,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeApplicationChanged), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeApplicationChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
 
-        if let application=NSWorkspace.shared.frontmostApplication,application.bundleIdentifier=="com.blackmagic-design.DaVinciResolve" { beginResolvePagePolling(for:application) }
         reloadStandardConfig()
     }
 
@@ -288,15 +281,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func preciseFrames(_ definitions:[BarItemDefinition], preferredContentWidths: [Int: CGFloat] = [:]) -> [CGRect] {
-        if let picker=definitions.first, isResolvePagePicker(picker) {
-            let pickerWidth:CGFloat=94
-            let contentScale=(StudioLayout.width-pickerWidth)/StudioLayout.width
-            let childWidths=Dictionary(uniqueKeysWithValues:preferredContentWidths.compactMap { index,width in index>0 ? (index-1,width/contentScale) : nil })
-            let content=StudioLayout.frames(Array(definitions.dropFirst()),preferredContentWidths:childWidths).map { frame in
-                CGRect(x:pickerWidth+frame.minX*contentScale,y:0,width:frame.width*contentScale,height:frame.height)
-            }
-            return [CGRect(x:0,y:0,width:pickerWidth,height:30)]+content
-        }
         if !navigationStack.isEmpty && !definitions.isEmpty {
             let scale = (StudioLayout.width-62)/StudioLayout.width
             let childWidths = Dictionary(uniqueKeysWithValues: preferredContentWidths.compactMap { index, width in index > 0 ? (index - 1, width / scale) : nil })
@@ -308,75 +292,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         return StudioLayout.frames(definitions,preferredContentWidths:preferredContentWidths)
     }
 
-    private func isResolvePagePicker(_ definition:BarItemDefinition) -> Bool {
-        definition.isStudioResolvePagePicker
-    }
-
     @objc func activeApplicationChanged(_: Notification) {
-        let application=NSWorkspace.shared.frontmostApplication
-        if application?.bundleIdentifier == "com.blackmagic-design.DaVinciResolve" {
-            if let processIdentifier=application?.processIdentifier,
-               lastResolveProcessIdentifier != processIdentifier {
-                if ResolvePageDetection.shouldResetManualOverride(previousProcess:lastResolveProcessIdentifier,currentProcess:processIdentifier) { resolvePageOverride=nil }
-                detectedResolvePage=nil
-                lastResolveProcessIdentifier=processIdentifier
-            }
-            requestResolvePageDetection(for:application!)
-            beginResolvePagePolling(for:application!)
-        } else {
-            resolvePagePollTimer?.invalidate()
-            resolvePagePollTimer=nil
-            detectedResolvePage=nil
-            StudioStore.shared.resolvePageDetectionStatus="inactive"
-        }
         refreshFrontmostLayout()
-    }
-
-    var effectiveResolvePage: String? { resolvePageOverride ?? detectedResolvePage }
-    var nativeResolveColorPageActive: Bool {
-        AppSettings.shouldYieldToResolveNativeColor(frontmostBundleIdentifier:frontmostApplicationIdentifier, detectedPage:detectedResolvePage, enabled:AppSettings.touchBarEnabled)
-    }
-
-    private func beginResolvePagePolling(for application: NSRunningApplication) {
-        guard resolvePagePollTimer == nil else { return }
-        let processIdentifier=application.processIdentifier
-        resolvePagePollTimer=Timer.scheduledTimer(withTimeInterval:0.8,repeats:true) { [weak self] _ in
-            guard let self,
-                  let frontmost=NSWorkspace.shared.frontmostApplication,
-                  frontmost.bundleIdentifier=="com.blackmagic-design.DaVinciResolve",
-                  frontmost.processIdentifier==processIdentifier else { return }
-            self.requestResolvePageDetection(for:frontmost)
-        }
-    }
-
-    private func requestResolvePageDetection(for application: NSRunningApplication) {
-        guard application.bundleIdentifier == "com.blackmagic-design.DaVinciResolve" else { return }
-        let pid=application.processIdentifier
-        guard pageDetectionInFlightPID != pid else { return }
-        pageDetectionInFlightPID=pid
-        DispatchQueue.global(qos:.utility).async { [weak self] in
-            let result=ResolvePageDetection.detect(processIdentifier:pid)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if self.pageDetectionInFlightPID == pid { self.pageDetectionInFlightPID=nil }
-                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                      self.frontmostApplicationIdentifier == "com.blackmagic-design.DaVinciResolve" else { return }
-                let changed=self.detectedResolvePage != result.page
-                self.detectedResolvePage=result.page
-                StudioStore.shared.resolvePageDetectionStatus=result.status
-                if changed { self.refreshFrontmostLayout() }
-            }
-        }
-    }
-
-    func setResolvePageOverride(_ page: String?) {
-        if let page, ResolvePageDetection.labels[page] == nil { return }
-        if resolvePageOverride == page {
-            if frontmostApplicationIdentifier == "com.blackmagic-design.DaVinciResolve" && !navigationStack.isEmpty { leaveSubmenu() }
-            return
-        }
-        resolvePageOverride=page
-        if frontmostApplicationIdentifier == "com.blackmagic-design.DaVinciResolve" { refreshFrontmostLayout() }
     }
 
     private func refreshFrontmostLayout() {
@@ -389,8 +306,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         guard StudioFocusRefreshPolicy.shouldRefresh(previous: lastFocusConfigurationSignature, next: signature) else {
             // Dock items observe workspace activation themselves, so a focus
             // change with the same visible profile does not need a bar rebuild.
-            // Re-evaluate presentation too: actual Resolve page detection can
-            // change while a manual page override keeps the same layout.
             updateActiveApp()
             return
         }
@@ -401,39 +316,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func selectedRuntimeItems(bundleIdentifier: String?) -> [BarItemDefinition]? {
-        guard let items=StudioStore.shared.selectedItems(bundle:bundleIdentifier,resolvePage:bundleIdentifier == "com.blackmagic-design.DaVinciResolve" ? effectiveResolvePage : nil) else { return nil }
-        guard isResolveProfileActive(bundleIdentifier:bundleIdentifier) else { return items }
-        var result=items
-        result.insert(resolvePagePicker(currentPage:StudioStore.shared.activeResolvePage),at:0)
-        return result
-    }
-
-    private func isResolveProfileActive(bundleIdentifier: String?) -> Bool {
-        guard bundleIdentifier == "com.blackmagic-design.DaVinciResolve",
-              let profiles=StudioStore.shared.workspace["profiles"] as? [String:[String:Any]],
-              let profile=profiles[StudioStore.shared.activeProfile] else { return false }
-        return profile["bundleId"] as? String == "com.blackmagic-design.DaVinciResolve"
-    }
-
-    func resolvePagePicker(currentPage: String?) -> BarItemDefinition {
-        let options: [(String,String?)] = [("Auto",nil)] + ResolvePageDetection.labels.map { ($0.value,$0.key) }.sorted { $0.1! < $1.1! }
-        let mode=resolvePageOverride == nil ? "Auto" : "Manual"
-        let selectedPage=resolvePageOverride ?? currentPage
-        let children=options.map { (title,page) in
-            let selected = page == nil ? resolvePageOverride == nil : page == selectedPage && resolvePageOverride != nil
-            return BarItemDefinition(
-                type:.staticButton(title:selected ? "✓ \(title)" : title),
-                actions:[Action(trigger:.singleTap,value:.custom(closure:{ [weak self] in self?.setResolvePageOverride(page) }))],
-                action:.none,
-                legacyLongAction:.none,
-                additionalParameters:[.align:.align(.left),.width:.width(100)]
-            )
-        }
-        return BarItemDefinition(
-            type:.group(items:children),actions:[],action:.none,legacyLongAction:.none,
-            additionalParameters:[.align:.align(.left),.width:.width(94),.title:.title(mode)],
-            isStudioResolvePagePicker:true
-        )
+        StudioStore.shared.selectedItems(bundle: bundleIdentifier)
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -451,24 +334,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func updateActiveApp() {
-        if nativeResolveColorPageActive {
-            if !nativeColorYieldActive {
-                nativeColorYieldActive = true
-                for item in items.values {
-                    (item as? ResolveColorDialTouchBarItem)?.cancelStudioInteraction()
-                    (item as? ResolveNumericDialTouchBarItem)?.cancelStudioInteraction()
-                    (item as? ResolveTimelineJogTouchBarItem)?.cancelStudioInteraction()
-                }
-                ResolveColorDialReader.shared.cancelAllWrites()
-                ResolveNumericDialReader.shared.cancelAllForNativeColor()
-            }
-            cancelExpandedNativeSlider(restorePreviousBar:false)
-            if let bar = touchBar { dismissSystemModal(bar) }
-            DFRSystemModalShowsCloseBoxWhenFrontMost(true)
-            DFRElementSetControlStripPresenceForIdentifier(.controlStripItem, false)
-            return
-        }
-        nativeColorYieldActive = false
         DFRSystemModalShowsCloseBoxWhenFrontMost(!AppSettings.touchBarEnabled)
         guard AppSettings.touchBarEnabled else {
             if let bar = touchBar { dismissSystemModal(bar) }
@@ -487,7 +352,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
     }
     
-    // Bounds assigned by AppKit, before submenu/Resolve child reservations.
+    // Bounds assigned by AppKit, before submenu reservations.
     // The Control Strip is a separate native region outside this view.
     var studioLayoutCapacity: [String: Any]? {
         guard AppSettings.touchBarEnabled, expandedNativeSliderItem == nil,
@@ -522,15 +387,13 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     private func focusConfigurationSignature(bundleIdentifier: String?) -> String? {
         let store = StudioStore.shared
         let profile = (store.workspace["profiles"] as? [String: [String: Any]])?[store.activeProfile]
-        let pageLayouts=profile?["resolvePageLayouts"] as? [String:[[String:Any]]]
-        let sourceItems = store.activeResolvePage.flatMap { pageLayouts?[$0] } ?? profile?["items"] as? [[String: Any]] ?? []
+        let sourceItems = profile?["items"] as? [[String:Any]] ?? []
         let isBlacklisted = bundleIdentifier.map { blacklistAppIdentifiers.contains($0) } ?? false
         return StudioFocusRefreshPolicy.signature(
             profileIdentifier: store.activeProfile,
             items: store.safeItems(sourceItems),
             bundleIdentifier: bundleIdentifier,
-            blacklisted: isBlacklisted,
-            selectionContext:bundleIdentifier == "com.blackmagic-design.DaVinciResolve" ? "\(store.activeResolvePage ?? "unknown")|\(resolvePageOverride == nil ? "automatic" : "manual")|detected:\(detectedResolvePage ?? "unknown")|native:\(AppSettings.useResolveNativeColorPage)" : nil
+            blacklisted: isBlacklisted
         )
     }
 
@@ -596,10 +459,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func updateControlStripPresence() {
-        if nativeResolveColorPageActive {
-            DFRElementSetControlStripPresenceForIdentifier(.controlStripItem, false)
-            return
-        }
         let showMtmrButtonOnControlStrip = AppSettings.touchBarEnabled && touchBarContainsAnyItems()
         DFRElementSetControlStripPresenceForIdentifier(.controlStripItem, showMtmrButtonOnControlStrip)
     }

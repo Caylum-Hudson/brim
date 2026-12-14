@@ -59,20 +59,6 @@ enum StudioMain {
             precondition(AppSettings.shouldUseCompactControlStripPresentation(keepControlStrip: true, sliderExpanded: false) == true)
             precondition(AppSettings.shouldUseCompactControlStripPresentation(keepControlStrip: true, sliderExpanded: true) == false)
             print("PASS: Control Strip preference selects compact presentation, while an expanded slider temporarily uses the full bar.")
-            let oldNativeColorPreference=AppSettings.useResolveNativeColorPage
-            AppSettings.useResolveNativeColorPage=true
-            precondition(AppSettings.shouldYieldToResolveNativeColor(frontmostBundleIdentifier:"com.blackmagic-design.DaVinciResolve",detectedPage:"color",enabled:true))
-            // The policy deliberately keys actual detection, so a manual Cut
-            // override cannot keep Studio controls in front of native Color.
-            precondition(!AppSettings.shouldYieldToResolveNativeColor(frontmostBundleIdentifier:"com.blackmagic-design.DaVinciResolve",detectedPage:"edit",enabled:true))
-            precondition(!AppSettings.shouldYieldToResolveNativeColor(frontmostBundleIdentifier:"com.example.editor",detectedPage:"color",enabled:true))
-            precondition(!AppSettings.shouldYieldToResolveNativeColor(frontmostBundleIdentifier:"com.blackmagic-design.DaVinciResolve",detectedPage:nil,enabled:true))
-            AppSettings.useResolveNativeColorPage=false
-            precondition(!AppSettings.shouldYieldToResolveNativeColor(frontmostBundleIdentifier:"com.blackmagic-design.DaVinciResolve",detectedPage:"color",enabled:true))
-            AppSettings.useResolveNativeColorPage=true
-            precondition(!AppSettings.shouldYieldToResolveNativeColor(frontmostBundleIdentifier:"com.blackmagic-design.DaVinciResolve",detectedPage:"color",enabled:false))
-            AppSettings.useResolveNativeColorPage=oldNativeColorPreference
-            print("PASS: native Color yields only for enabled Studio, detected Resolve Color, and the preference; manual page override does not mask detection.")
             let workspaceTestDirectory=FileManager.default.temporaryDirectory.appendingPathComponent("TouchBarStudio-workspace-selftest-\(UUID().uuidString)")
             try! FileManager.default.createDirectory(at:workspaceTestDirectory,withIntermediateDirectories:true)
             defer { try? FileManager.default.removeItem(at:workspaceTestDirectory) }
@@ -156,20 +142,15 @@ enum StudioMain {
                                 "color":[["type":"staticButton","title":"Color layout"],["type":"shellScriptTitledButton","source":["inline":"touch /tmp/never"]]]
                             ]]
             ]]
-            let editPage=store.selectedItems(bundle:"com.blackmagic-design.DaVinciResolve",resolvePage:"edit")!
-            precondition(store.activeProfile=="resolve" && store.activeResolvePage=="edit" && editPage.count==1)
-            if case let .staticButton(title) = editPage[0].type { precondition(title=="Edit layout") } else { fatalError("Edit page layout was not selected") }
-            let colorPage=store.selectedItems(bundle:"com.blackmagic-design.DaVinciResolve",resolvePage:"color")!
-            precondition(store.activeResolvePage=="color" && colorPage.count==1)
-            if case let .staticButton(title) = colorPage[0].type { precondition(title=="Color layout") } else { fatalError("Color page layout was not selected") }
-            let missingPage=store.selectedItems(bundle:"com.blackmagic-design.DaVinciResolve",resolvePage:"fusion")!
-            precondition(store.activeResolvePage=="fusion" && missingPage.count==1)
-            if case let .staticButton(title) = missingPage[0].type { precondition(title=="Resolve fallback") } else { fatalError("Missing page did not use profile fallback") }
-            let unknownPage=store.selectedItems(bundle:"com.blackmagic-design.DaVinciResolve",resolvePage:"not-a-page")!
-            precondition(store.activeResolvePage==nil && unknownPage.count==1)
-            let otherApp=store.selectedItems(bundle:"com.example.editor")!
-            precondition(store.activeProfile=="default" && store.activeResolvePage==nil && otherApp.count==1)
-            if case let .staticButton(title) = otherApp[0].type { precondition(title=="Default fallback") } else { fatalError("Non-Resolve app did not use Default") }
+            let general = store.selectedItems(bundle:"com.blackmagic-design.DaVinciResolve")!
+            precondition(store.activeProfile == "resolve" && general.count == 1)
+            if case let .staticButton(title) = general[0].type { precondition(title == "Resolve fallback") }
+            else { fatalError("Expected the general layout") }
+            let filtered = store.safeItems([["type":"resolveTimelineJog"],["type":"staticButton","matchAppId":"com.adobe.LightroomClassic"],
+                                           ["type":"group","items":[["type":"resolveColorDial"],["type":"battery"]]]])
+            precondition(filtered.count == 1 && (filtered.first?["items"] as? [[String:Any]])?.count == 1)
+            precondition(store.selectedItems(bundle:"com.example.editor")!.count == 1 && store.activeProfile == "default")
+            print("PASS: legacy editing pages stay inactive and nested specialist widgets are excluded.")
             let sanitized = store.safeItems([["type":"shellScriptTitledButton","source":["inline":"touch /tmp/never"]],["type":"staticButton","action":"shellScript","actions":[["action":"shellScript"],["action":"openUrl","url":"https://example.com"]]]])
             precondition(sanitized.count == 1 && sanitized[0]["action"] == nil && (sanitized[0]["actions"] as! [[String:Any]]).count == 1)
             let layoutData = "[{\"type\":\"staticButton\",\"title\":\"One\",\"width\":50,\"studioPosition\":120},{\"type\":\"staticButton\",\"title\":\"Two\",\"width\":100,\"studioPosition\":1080}]".data(using:.utf8)!
@@ -184,7 +165,7 @@ enum StudioMain {
             precondition(StudioPermissions.performKeyboardAction(isTrusted:{true}) { sent = true })
             precondition(sent)
             print("PASS: missing permission blocks input; granted permission allows the action, without prompting.")
-            print("PASS: native profile replacement, app and page selection, missing/unknown page fallback, recursive decoding, script filtering.")
+            print("PASS: native profile replacement, app selection, general layout fallback, recursive decoding, script filtering.")
             return
         }
         let app = NSApplication.shared

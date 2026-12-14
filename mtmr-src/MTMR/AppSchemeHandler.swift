@@ -51,14 +51,6 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         photoQueue.cancelAllOperations()
     }
 
-    /// Called only by an explicit Learn/Test action in Studio, never by background polling.
-    private func activateResolveForNumericControl() {
-        let activate = {
-            NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.blackmagic-design.DaVinciResolve" }?.activate(options:.activateIgnoringOtherApps)
-        }
-        if Thread.isMainThread { _=activate() } else { DispatchQueue.main.sync { _=activate() } }
-    }
-
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let url = urlSchemeTask.request.url else {
             urlSchemeTask.didFailWithError(URLError(.badURL))
@@ -121,11 +113,9 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 let store=StudioStore.shared
                 let controller=TouchBarController.shared
-                let runtimeProfile=(store.workspace["profiles"] as? [String:[String:Any]])?[store.activeProfile]
-                let runtimeLayouts=runtimeProfile?["resolvePageLayouts"] as? [String:[[String:Any]]]
                 let query=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
                 let statusOnly=query.contains { $0.name == "statusOnly" && $0.value == "1" }
-                var response: [String: Any] = ["success": true,"workspaceLoadError":store.workspaceLoadError.map { $0 as Any } ?? NSNull(),"activeProfile":store.activeProfile,"enabled":AppSettings.touchBarEnabled,"keepControlStrip":AppSettings.showControlStripState,"useResolveNativeColorPage":AppSettings.useResolveNativeColorPage,"nativeResolveColorPageActive":controller.nativeResolveColorPageActive,"frontmostBundleId":controller.frontmostApplicationIdentifier.map { $0 as Any } ?? NSNull(),"activeResolvePage":store.activeResolvePage.map { $0 as Any } ?? NSNull(),"resolvePageOverride":controller.resolvePageOverride.map { $0 as Any } ?? NSNull(),"resolvePageMode":controller.resolvePageOverride == nil ? "automatic" : "manual","resolvePageDetection":store.resolvePageDetectionStatus,"activeResolvePageFallback":store.activeResolvePage.map { runtimeLayouts?[$0] == nil } ?? false]
+                var response: [String: Any] = ["success": true,"workspaceLoadError":store.workspaceLoadError.map { $0 as Any } ?? NSNull(),"activeProfile":store.activeProfile,"enabled":AppSettings.touchBarEnabled,"keepControlStrip":AppSettings.showControlStripState]
                 if StudioWorkspaceResponsePolicy.includesWorkspace(method:taskMethod(urlSchemeTask),statusOnly:statusOnly) {
                     response["workspace"] = store.apiWorkspace
                 }
@@ -153,48 +143,20 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             } catch { respondJSON(urlSchemeTask,dict:["success":false,"error":error.localizedDescription],statusCode:400) }
             return
         }
-        if path == "/api/resolve-numeric-learn" {
-            let reader=ResolveNumericDialReader.shared
-            if taskMethod(urlSchemeTask) == "POST" {
-                guard let data=urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
-                      let json=try? JSONSerialization.jsonObject(with:data) as? [String:Any],
-                      let action=json["action"] as? String else {
-                    respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected a learning action."],statusCode:400); return
+        if path == "/api/export-workspace", taskMethod(urlSchemeTask) == "POST" {
+            do {
+                guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
+                      let object = try JSONSerialization.jsonObject(with:data) as? [String:Any],
+                      object["version"] as? Int == 1, object["profiles"] is [String:Any] else { throw URLError(.badServerResponse) }
+                let panel = NSSavePanel()
+                panel.nameFieldStringValue = "Touch Bar Studio.json"
+                panel.allowedFileTypes = ["json"]
+                guard panel.runModal() == .OK, let url = panel.url else {
+                    respondJSON(urlSchemeTask,dict:["success":true,"cancelled":true]); return
                 }
-                let id=json["id"] as? String ?? ""
-                if TouchBarController.shared.nativeResolveColorPageActive && ["start","test"].contains(action) {
-                    respondJSON(urlSchemeTask,dict:["success":false,"error":"Use the custom Color bar to learn or test this control."],statusCode:409); return
-                }
-                if action == "start", !id.isEmpty, id.count <= 200 {
-                    activateResolveForNumericControl()
-                    reader.startLearning(id:id)
-                } else if action == "test", !id.isEmpty, id.count <= 200,
-                          let object=json["binding"] as? [String:Any], let bytes=try? JSONSerialization.data(withJSONObject:object),
-                          let binding=try? JSONDecoder().decode(ResolveNumericBinding.self,from:bytes), binding.isValid,
-                          let step=json["step"] as? Double, step.isFinite, step >= 0.0001, step <= 1,
-                          let direction=json["direction"] as? Int, [-1,1].contains(direction) {
-                    activateResolveForNumericControl()
-                    reader.test(id:id,binding:binding,step:step,direction:direction)
-                } else if action == "cancel" { reader.cancelLearning() }
-                else { respondJSON(urlSchemeTask,dict:["success":false,"error":"Invalid learning action, control id or numeric binding."],statusCode:400); return }
-                respondJSON(urlSchemeTask,dict:["success":true,"state":"starting","id":id]); return
-            }
-            respondJSON(urlSchemeTask,dict:reader.learnResponse())
-            return
-        }
-        if path == "/api/resolve-page" {
-            guard taskMethod(urlSchemeTask)=="POST",
-                  let data=urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
-                  let json=try? JSONSerialization.jsonObject(with:data) as? [String:Any] else {
-                respondJSON(urlSchemeTask,dict:["success":false,"error":"A Resolve page selection is required."],statusCode:400); return
-            }
-            let selected=json["page"] as? String ?? "auto"
-            let page=selected=="auto" ? nil : selected
-            if let page,ResolvePageDetection.labels[page]==nil {
-                respondJSON(urlSchemeTask,dict:["success":false,"error":"Unknown Resolve page."],statusCode:400); return
-            }
-            TouchBarController.shared.setResolvePageOverride(page)
-            respondJSON(urlSchemeTask,dict:["success":true,"resolvePageOverride":page.map { $0 as Any } ?? NSNull(),"resolvePageMode":page == nil ? "automatic" : "manual"])
+                try JSONSerialization.data(withJSONObject:object,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
+                respondJSON(urlSchemeTask,dict:["success":true])
+            } catch { respondJSON(urlSchemeTask,dict:["success":false,"error":error.localizedDescription],statusCode:400) }
             return
         }
         let query = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
@@ -217,7 +179,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         if path == "/api/dock-preview" {
             let bundle=NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            let definitions = StudioStore.shared.selectedItems(bundle:bundle,resolvePage:bundle=="com.blackmagic-design.DaVinciResolve" ? TouchBarController.shared.effectiveResolvePage : nil) ?? []
+            let definitions = StudioStore.shared.selectedItems(bundle:bundle) ?? []
             let dockDefinition = definitions.first { if case .dock = $0.type { return true }; return false }
             var filterPattern: String?
             if let dockDefinition, case let .dock(autoResize: _, filter: filter) = dockDefinition.type { filterPattern = filter }

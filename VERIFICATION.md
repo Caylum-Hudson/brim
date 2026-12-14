@@ -1,4 +1,13 @@
-# Verification — 24 October 2026
+# Verification
+
+## 0.14.0 — 15 December 2026
+
+- Passed all 73 JavaScript tests, including nested specialist filtering, archive retention, keyboard shortcut round trips and pack preference migration. ESLint passed on the editor source and Vite configuration.
+- Passed the editor state, catalog and web bundle staging checks, the production build, native self-tests, all 27 control fixture decodes and strict local signature verification.
+- In an isolated browser workspace, checked search, adding by click and drag, undo and redo, right-edge Control Strip drop, preview expansion and collapse, and automatic placement. Tested at 1280 × 820 and 900 × 600. The tutorial pictures use this workspace.
+- Opened the installed app and checked version, saved widget count, favorites and Control Strip state. macOS reported missing Accessibility and keyboard event access after the rebuild. The new shortcuts send fixed key combinations. Physical taps, shortcut delivery and expansion on hardware remain unverified for this build.
+
+## Historical checks from 24 October 2026
 
 ## 0.9.3 — Live System Monitor sizing
 

@@ -11,7 +11,9 @@ export function formatTimePreview(format = 'HH:mm', timeZone) {
   const prefix = quotedMatch?.[1] || '';
   const actualFormat = quotedMatch?.[2] || format;
   let now;
-  if (timeZone && timeZone.trim()) {
+  if (timeZone && typeof timeZone === 'string' && timeZone.trim()) {
+    try { new Intl.DateTimeFormat('en-US',{timeZone}); }
+    catch { return formatTimePreview(format); }
     const parts = new Intl.DateTimeFormat('en-US', {timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).formatToParts(new Date());
     const values = Object.fromEntries(parts.filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));
     now = new Date(`${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}:${values.second}`);
@@ -63,7 +65,7 @@ export function widgetContentWidth(item) {
   if (item.type === 'systemMonitor' && item.autoFitContent && Number.isFinite(item.runtimePreview?.contentWidth)) {
     return Math.max(24, Math.ceil(item.runtimePreview.contentWidth));
   }
-  if (item.image?.base64) return null;
+  if (item.image?.base64 || item.image?.studioSymbol) return null;
   if (item.type === 'resolveNumericDial') return Math.max(110, item.title?.trim() ? textWidth(item.title) : 0);
   if (item.title?.trim()) return textWidth(item.title);
   switch (item.type) {

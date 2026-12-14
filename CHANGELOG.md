@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0 — Everyday widgets · 15 December 2026
+
+- Rebuilt Studio around a searchable widget library, a slim bottom preview, a quick guide and a simpler settings panel for each widget.
+- Added Spotlight, Capture area, Mission Control and App windows. The library now contains 27 widgets in four packs.
+- Added a dedicated macOS Control Strip button above the preview. Click it or drag it to the right edge. The Mac menu and Settings use the same preference.
+- Retired specialist editor controls, page detection and the advanced packs. Previously saved editor pages remain inactive in workspace files. General app layouts still switch when you change apps.
+- Updated the project page and [first-run tutorial](FIRST-RUN.md).
+
 ## 0.12.2 — Separate pack browser
 
 - Move Browse to its own page with pack search and alphabetical, recently added and widget-count sorting. Existing packs without an add date sort after dated additions.
