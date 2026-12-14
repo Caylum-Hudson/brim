@@ -44,6 +44,11 @@
     .strip p { max-width:650px; margin-bottom:20px }
     footer { border-top:1px solid #363c3e; color:#bfc3c7; font-size:14px }
     @media(max-width:720px) { ol { grid-template-columns:1fr } .preview { border-radius:8px } nav { gap:10px } .brand { font-size:16px; gap:8px } }
+    .first-open { padding:clamp(20px,4vw,36px); background:#202527; border:1px solid #464d50; border-radius:18px }
+    .first-open h3 { margin:0 0 10px; font-size:clamp(21px,3vw,28px) }
+    .first-open ol { display:block; list-style:decimal; padding-left:25px; margin:18px 0 }
+    .first-open li { border:0; padding:5px 0 5px 5px }
+    .first-open li::marker { color:#95ead4; font-weight:600 }
   </style>
 </head>
 <body>
@@ -60,7 +65,7 @@
         <a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download for Mac ↓</a>
         <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">Follow the tutorial</a>
       </div>
-      <p class="requirements">Free download · Intel and Apple silicon · <a href="#install">First-open instructions</a></p>
+      <p class="requirements">Free download · Intel and Apple silicon · <a href="#first-open">First-open instructions</a></p>
     </div>
     <a href="screenshots/everyday-arranged.png"><img class="preview" src="screenshots/everyday-arranged.png" alt="Open the full Studio preview showing 27 widgets and an evenly spaced Touch Bar" width="1280" height="820"></a>
     <section id="install">
@@ -70,7 +75,18 @@
         <li><b>02</b><h3>Drag into Applications</h3><p>Drop Touch Bar Studio onto the Applications folder. Eject the disk image and open Studio from Applications.</p></li>
         <li><b>03</b><h3>Start editing</h3><p>Use Studio straight away. For keyboard and media shortcuts, enable Accessibility when you’re ready.</p></li>
       </ol>
-      <p>This build hasn’t been notarized by Apple. If macOS can’t verify the developer, <a href="https://support.apple.com/en-us/102445">review Apple’s guidance</a>. Only if you trust the download, choose System Settings → Privacy &amp; Security → Open Anyway after the first attempt. Stop if you see a damage or malware warning.</p>
+      <aside id="first-open" class="first-open">
+        <h3>Apple could not verify Touch Bar Studio?</h3>
+        <p>This version hasn’t been notarized by Apple. If you see “Touch Bar Studio” Not Opened, continue only if you trust the download and got it from <a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest">our GitHub release</a>.</p>
+        <ol>
+          <li>Click <strong>Done</strong>. Leave <strong>Move to Bin</strong> alone.</li>
+          <li>Open <strong>System Settings → Privacy &amp; Security</strong>.</li>
+          <li>Scroll down to <strong>Security</strong>.</li>
+          <li>Find Touch Bar Studio and click <strong>Open Anyway</strong>.</li>
+          <li>Authenticate with Touch ID or your password and confirm <strong>Open</strong>.</li>
+        </ol>
+        <p>If macOS reports damage or malware, stop. <a href="https://support.apple.com/en-us/102445">Read Apple’s guidance on opening apps safely ↗</a></p>
+      </aside>
     </section>
     <section id="guide">
       <h2>Make your first layout</h2>
