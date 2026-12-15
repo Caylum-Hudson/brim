@@ -56,3 +56,59 @@
 .studio-shell .touchbar-item-overlay .touchbar-item-title {display:flex;align-items:center;gap:8px}
 .studio-shell .touchbar-item-overlay img {height:25px;width:25px;padding:3px}
 @media(max-width:980px){.layout-heading .item-count {font-size:0}.layout-heading{gap:6px}}
+
+/* Native button geometry lives inside the existing 30 pt projection. */
+.studio-shell .touchbar-frame {
+  --key-face: #393939;
+  --bar-black: #000;
+  background:var(--bar-black);
+  border-color:var(--bar-black);
+  box-shadow:0 0 0 4px var(--bar-black),0 0 0 5px #ffffff12;
+}
+.studio-shell .touchbar-frame :is(.touchbar-screen,.precise-canvas,.preview-native-navigation) {
+  background:var(--bar-black);
+}
+.studio-shell .touchbar-frame .touchbar-item {
+  background:var(--key-face);
+  border:0;
+  border-radius:5px;
+  box-shadow:none;
+  color:white;
+  gap:4px;
+  transition:filter .1s;
+}
+.studio-shell .touchbar-frame .touchbar-item:is(.no-border,.type-dock) {background:transparent}
+.studio-shell .touchbar-frame .touchbar-item.selected {box-shadow:inset 0 0 0 1.5px var(--studio-accent)}
+.studio-shell .touchbar-frame .touchbar-item:hover {filter:brightness(1.18)}
+.studio-shell .touchbar-frame .touchbar-item-title {
+  color:white;
+  font:400 15px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:0;
+}
+.studio-shell .touchbar-frame .touchbar-icon.control-icon {
+  width:20px;height:20px;max-width:100%;flex-shrink:1;filter:none;color:white;
+}
+.studio-shell .preview-projected .positioned-control .touchbar-item.type-dock {padding:0}
+.studio-shell .touchbar-frame .control-strip-compact {
+  padding:0;gap:0;overflow:hidden;background:#414141;
+}
+.studio-shell .touchbar-frame .control-strip-compact>span {
+  flex:1 1 0;min-width:0;border:0;border-left:1px solid #0003;border-radius:0;
+}
+.studio-shell .touchbar-frame .control-strip-expand {flex:0 0 15%;border-radius:0}
+.studio-shell .touchbar-frame .control-strip-icon {padding:0!important}
+.studio-shell .touchbar-frame .control-strip-siri::after {
+  box-sizing:border-box;
+  border:1.5px solid #fff;
+  background:radial-gradient(ellipse at center,#fff9,transparent 48%),conic-gradient(#f251ad,#792bd2,#25baff,#4bf1db,#f251ad);
+  box-shadow:none;
+}
+.studio-shell .touchbar-frame .control-strip-expanded-controls {gap:5px}
+.studio-shell .touchbar-frame .control-strip-static-button {
+  flex:1 1 0;min-width:0;background:var(--key-face);height:30px;
+}
+.studio-shell .touchbar-frame .control-strip-collapse {
+  border-radius:50%;width:20px;height:20px;flex-basis:20px;
+  background:#ddd;color:#222;font:500 17px/1 -apple-system,sans-serif;
+}

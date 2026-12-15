@@ -61,7 +61,7 @@ function getItemDisplay(item, definition) {
     case 'next':
       return { type: 'icon', controlType: type };
     case 'battery':
-      return { type: 'sample', controlType: type, content: 'Battery' };
+      return { type: 'text', content: '—%' };
     case 'timeButton':
       return { type: 'text', content: formatTimePreview(item.formatTemplate || 'HH:mm', item.timeZone) };
     case 'weather':
@@ -166,7 +166,7 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
     `type-${item.type}`,
     isSelected ? 'selected' : '',
     isDragging ? 'dragging' : '',
-    item.bordered === false ? 'no-border' : '',
+    (item.bordered ?? (item.type !== 'timeButton')) === false ? 'no-border' : '',
     item.align ? `align-${item.align}` : '',
     isSlider ? 'slider' : '',
     isGroup ? 'group' : '',
@@ -238,7 +238,12 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
       );
       return (
         <div className="dock-preview" style={{gap: fittedItemSpacing}}>
-          {apps.map(app => <img key={app.bundleId} className={`dock-app${app.running ? ' active' : ''}`} src={app.iconData} alt="" title={app.name} style={{width: fittedIconSize, height: fittedIconSize}} />)}
+          {apps.map(app => (
+            <span key={app.bundleId} className={`dock-app${app.running ? ' active' : ''}`}
+              title={app.name} style={{width: fittedIconSize}}>
+              <img src={app.iconData} alt={app.name}/>
+            </span>
+          ))}
         </div>
       );
     }
@@ -261,7 +266,7 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
       onContextMenu={onContextMenu}
       title={item.type === 'systemMonitor'
         ? `${item.runtimePreview ? 'Live readings from the current Touch Bar' : 'Illustrative preview only'}; selected readings: ${selectedSystemMonitorMetrics(item).map(metric => ({cpu:'CPU usage',gpu:'GPU usage',memory:'Memory usage',temperature:'CPU temperature'})[metric]).join(', ') || 'none'}`
-        : ['cpu', 'ramUsage', 'gpuUsage', 'boardTemperature', 'cpuTemperature'].includes(item.type) ? 'Illustrative preview only' : undefined}
+        : item.type === 'battery' ? 'Battery percentage appears on the physical Touch Bar' : ['cpu', 'ramUsage', 'gpuUsage', 'boardTemperature', 'cpuTemperature'].includes(item.type) ? 'Illustrative preview only' : undefined}
       {...attributes}
       {...listeners}
       aria-label={`${getControlInfo(item.type,item)?.label || definition.label}${item.title ? `: ${item.title}` : item.type === 'systemMonitor' ? `: ${selectedSystemMonitorMetrics(item).join(', ') || 'icon only'}` : ''} — ${item.type === 'systemMonitor' && item.runtimePreview ? 'live readings from the current Touch Bar' : 'editor preview'}`}

@@ -1,0 +1,49 @@
+.glass-choice {border:0;padding:0;margin:0;flex:none}
+.glass-choice legend {padding:0;font-size:14px;font-weight:600}
+.glass-choice div {display:flex;margin:5px 0;padding:3px;border-radius:12px;background:var(--studio-bg)}
+.glass-choice button {flex:1;padding:5px 14px;border:none;background:transparent}
+.studio-shell .glass-choice button[aria-pressed=true] {background:var(--studio-accent);color:var(--studio-primary-text);box-shadow:0 2px 6px #0002}
+@media(max-width:900px){
+  .welcome-panel {gap:12px;flex-wrap:wrap;max-height:32vh;overflow:auto}
+  .welcome-panel>div:first-child {flex:1 1 280px}
+  .welcome-panel .welcome-actions {max-width:none}
+}
+
+.studio-shell[data-glass=on] {
+  --glass-edge:color-mix(in srgb,var(--studio-border),white 9%);
+  --glass-pane:color-mix(in srgb,var(--studio-surface) 67%,transparent);
+  --glass-shine:linear-gradient(155deg,#fff1,transparent 55%);
+  --glass-depth:inset 0 1px 0 #ffffff22,inset 0 -1px 0 #0001,0 5px 16px #0000000a;
+  background-image:
+    radial-gradient(ellipse 67% 90% at -8% 8%,color-mix(in srgb,var(--studio-accent) 28%,transparent),transparent),
+    radial-gradient(ellipse 54% 95% at 96% 88%,color-mix(in srgb,var(--studio-accent) 18%,transparent),transparent),
+    radial-gradient(ellipse 60% 72% at 83% -20%,#8484f533,transparent);
+}
+[data-glass=on] :is(.studio-header,.welcome-panel,.pack-card,.settings-page>section,.touchbar-container,.properties-panel) {
+  background:var(--glass-shine),var(--glass-pane);
+  border-color:var(--glass-edge);
+  box-shadow:var(--glass-depth);
+  -webkit-backdrop-filter:blur(20px) saturate(145%);
+  backdrop-filter:blur(20px) saturate(145%);
+}
+[data-glass=on] .welcome-panel {background-color:var(--studio-accent-soft)}
+[data-glass=on] .widget {
+  background:var(--glass-shine),var(--glass-pane);
+  border-color:var(--glass-edge);
+  box-shadow:var(--glass-depth);
+  border-radius:18px;
+}
+[data-glass=on] .widget:is(:hover,:focus-within) {border-color:var(--studio-accent-border);background-color:var(--studio-accent-soft)}
+[data-glass=on] .studio-header nav {background:color-mix(in srgb,var(--studio-bg) 60%,transparent);border-radius:20px}
+[data-glass=on] .studio-header nav button {border-radius:16px}
+[data-glass=on] .studio-header nav button[aria-current] {
+  background:var(--glass-shine),var(--studio-accent-soft);
+  box-shadow:inset 0 0 0 1px var(--glass-edge),inset 0 1px #ffffff30;
+}
+[data-glass=on] .studio-header button.primary {border-radius:22px;background-image:linear-gradient(#ffffff38,transparent);box-shadow:inset 0 1px #ffffff66,0 3px 14px var(--studio-accent-soft)}
+@media (prefers-reduced-transparency:reduce) {
+  .studio-shell[data-glass=on] {--glass-pane:var(--studio-surface)}
+  [data-glass=on] :is(.studio-header,.welcome-panel,.pack-card,.settings-page>section,.touchbar-container,.properties-panel) {
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+}

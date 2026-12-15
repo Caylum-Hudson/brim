@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · 15 December 2026
+
+- Choose Glass or Solid during setup or in Appearance. Glass is the default.
+- Search with ⌘F and manage pack visibility in Browse.
+- Match native symbol sizing, clock borders and Dock indicators more closely in the editor.
+
 ## 0.15.0 — Developer mode · 15 December 2026
 
 - Create reusable keyboard shortcuts in Settings and place them from My widgets.

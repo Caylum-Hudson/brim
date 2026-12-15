@@ -1,3 +1,4 @@
+import LibrarySearch from './LibrarySearch';
 import {library,button,shortcut} from '../../utils/customWidgets';
 import {useEffect, useState} from 'react';
 import {useDraggable} from '@dnd-kit/core';
@@ -36,10 +37,7 @@ export default function Palette() {
   return <div className="palette">
     <div className="palette-header">
       <div><h1>Widgets</h1><p>Drag an icon down to the preview, or click + to add it.</p></div>
-      <label className="widget-search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        <input type="search" aria-label="Search widgets" placeholder="Search widgets" value={query} onChange={e=>setQuery(e.target.value)}/>
-      </label>
+      <LibrarySearch label="Search widgets" query={query} setQuery={setQuery}/>
     </div>
     <div className="palette-content">
       {mine.length>0 && <section className="widget-group">
@@ -54,7 +52,7 @@ export default function Palette() {
         <summary>More controls · {hidden.length} hidden {hidden.length===1?'pack':'packs'}</summary>
         {hidden.map(pack=>renderGroup(pack,true))}
       </details>}
-      {!mine.length && !groups.length && !hidden.length && <p className="empty-state">{search?'No matching widgets. Try another name or check Browse.':'Add a widget pack in Browse to get started.'}</p>}
+      {!mine.length && !groups.length && !hidden.length && (search || !favorites.length) && <p role="status" className="empty-state">{search?'No matching widgets. Try another name or check Browse.':'Add a widget pack in Browse to get started.'} {search && <button onClick={()=>setQuery('')}>Clear search</button>}</p>}
     </div>
   </div>;
 }
@@ -67,7 +65,7 @@ function WidgetGroup({pack, hidden, searching, onHide, favorites, onFavorite, on
     <div className="group-heading">
       <button className="plain" onClick={()=>setExpanded(!expanded)} aria-expanded={open} disabled={searching}>
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d={open?'M3 6l5 5 5-5':'M6 3l5 5-5 5'}/></svg>
-        {pack.label}
+        {pack.label} <span className="group-total">{pack.controls.length}</span>
       </button>
       {onHide && <button className="plain eye" onClick={onHide} aria-label={label} title={label}>
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hidden && <path d="M4 4l16 16"/>}</svg>

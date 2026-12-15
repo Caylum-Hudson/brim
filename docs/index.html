@@ -49,12 +49,18 @@
     .first-open ol { display:block; list-style:decimal; padding-left:25px; margin:18px 0 }
     .first-open li { border:0; padding:5px 0 5px 5px }
     .first-open li::marker { color:#95ead4; font-weight:600 }
+    .glass { padding:clamp(18px,4vw,44px); border-radius:22px; border:1px solid #ffffff24;
+      background:radial-gradient(ellipse at top left,#95ead41c,transparent 66%),linear-gradient(135deg,#20282a,#181b23) }
+    .glass h2 { margin-top:12px }
+    .glass p { max-width:64ch; margin-bottom:22px }
+    .glass-links { display:flex; gap:12px 24px; flex-wrap:wrap; margin-top:22px }
+    .glass .preview { box-shadow:0 10px 28px #0003 }
   </style>
 </head>
 <body>
   <header>
     <span class="brand"><img src="assets/studio.svg" alt="" width="36" height="36">Touch Bar Studio</span>
-    <nav><a href="#install">Install</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio">GitHub ↗</a></nav>
+    <nav><a href="#preview">Preview</a><a href="#install">Install</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio">GitHub ↗</a></nav>
   </header>
   <main>
     <div class="hero">
@@ -65,7 +71,7 @@
         <a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download for Mac ↓</a>
         <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">Follow the tutorial</a>
       </div>
-      <p class="requirements">Free download · Intel and Apple silicon · <a href="#first-open">First-open instructions</a></p>
+      <p class="requirements">Free download · v0.15.0 · Intel and Apple silicon · <a href="#first-open">First-open instructions</a></p>
     </div>
     <a href="screenshots/everyday-arranged.png"><img class="preview" src="screenshots/everyday-arranged.png" alt="Open the full Studio preview showing 27 widgets and an evenly spaced Touch Bar" width="1280" height="820"></a>
     <section id="install">
@@ -87,6 +93,19 @@
         </ol>
         <p>If macOS reports damage or malware, stop. <a href="https://support.apple.com/en-us/102445">Read Apple’s guidance on opening apps safely ↗</a></p>
       </aside>
+    </section>
+    <section id="preview" class="glass">
+      <div class="eyebrow">Source preview · Coming after v0.15.0</div>
+      <h2>Glass or solid? Your choice.</h2>
+      <p>Try Liquid Glass during setup or switch to solid panels in Settings. The Touch Bar stays black, with larger symbols, a borderless clock and dots under running Dock apps.</p>
+      <a href="screenshots/glass-Studio.jpg"><img class="preview" src="screenshots/glass-Studio.jpg" width="1632" height="1030" loading="lazy" alt="Studio with translucent panels and a black Touch Bar preview using sample data"></a>
+      <h3>Find a shortcut with ⌘F</h3>
+      <p>Search Studio or Browse for a widget by name. Hide a pack to move it into More controls without changing your layout.</p>
+      <div class="glass-links">
+        <a href="screenshots/glass-Setup.jpg">See first-run setup</a>
+        <a href="screenshots/glass-Browse.jpg">See widget packs</a>
+        <a href="https://github.com/Caylum-Hudson/touch-bar-studio#build-from-source">Build the preview ↗</a>
+      </div>
     </section>
     <section id="guide">
       <h2>Make your first layout</h2>

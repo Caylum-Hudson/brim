@@ -10,6 +10,7 @@ import { workspaceImportError } from './utils/workspaceValidation';
 import { themeTokens } from './utils/themeTokens.js';
 import './StudioShell.css';
 import './StudioTheme.css';
+import './Glass.css';
 import appMetadata from '../package.json';
 const native = location.protocol === 'mtmr-app:';
 async function api(route, data) {
@@ -209,12 +210,18 @@ export default function StudioShell() {
   const changeTab=next=>{setTab(next);setProfileOpen(false);};
   const tokens=themeTokens(settings.background,settings.accent);
   const [showHelp,setShowHelp]=useState(false);
+  // Device preference: loading an older workspace must not reset the setup choice.
+  const [glass,setGlass]=useState(()=>localStorage.getItem('studio-liquid-glass') !== 'off');
+  function chooseGlass(enabled) {
+    localStorage.setItem('studio-liquid-glass',enabled?'on':'off');
+    setGlass(enabled);
+  }
   const [firstRun,setFirstRun]=useState(()=>native && !localStorage.getItem('studio-welcome-seen'));
   const finishSetup=()=>{
     localStorage.setItem('studio-welcome-seen','1');
     setFirstRun(false);
   };
-  return <div className="studio-shell" data-motion={settings.motion}
+  return <div className="studio-shell" data-motion={settings.motion} data-glass={glass?'on':'off'}
     style={{...tokens,colorScheme:tokens['--studio-text']==='#000000'?'light':'dark',
       backgroundImage:settings.image?'linear-gradient(var(--studio-bg) 0%,transparent 200%),url('+settings.image+')':undefined}}>
     <header className="studio-header">
@@ -239,6 +246,13 @@ export default function StudioShell() {
         <p>Drag a widget to the preview, then choose Apply &amp; Save. Use the Touch Bar switch to return to Apple’s layout at any time.</p>
         {keyboardAccess===false && <p>Keyboard and media shortcuts need Accessibility access. You can set it up later in Settings.</p>}
       </div>
+      <fieldset className="glass-choice">
+        <legend>Use Liquid Glass?</legend>
+        <div>{[true,false].map(value=>
+          <button type="button" key={String(value)} aria-pressed={glass===value}
+            onClick={()=>chooseGlass(value)}>{value?'Glass':'Solid'}</button>)}</div>
+        <small>Change anytime in Settings.</small>
+      </fieldset>
       <div className="welcome-actions">
         {keyboardAccess===false && <button onClick={()=>run(()=>api('keyboard-permission',{}))}>Open Accessibility settings</button>}
         <button className="primary" onClick={finishSetup}>Start editing</button>
@@ -305,6 +319,9 @@ export default function StudioShell() {
         <button onClick={()=>run(()=>api('control-strip-settings',{}))}>Open Apple Keyboard settings…</button>
       </section>
       <section><h2>Appearance</h2>
+        <label>Liquid Glass<input type="checkbox" role="switch" checked={glass}
+          onChange={event=>chooseGlass(event.target.checked)}/></label>
+        <p>Use translucent panels and soft highlights. The Touch Bar stays black.</p>
         <label>Accent color<input type="color" value={settings.accent} onChange={e=>setSettings({...settings,accent:e.target.value})}/></label>
         <label>Background color<input type="color" value={settings.background} onChange={e=>setSettings({...settings,background:e.target.value})}/></label>
         <label>Motion<select value={settings.motion} onChange={e=>setSettings({...settings,motion:e.target.value})}><option value="off">Off</option><option value="subtle">Subtle fade</option></select></label>

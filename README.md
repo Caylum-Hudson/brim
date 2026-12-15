@@ -7,7 +7,17 @@
 
 **MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.15.0**
 
-Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview, choose **Auto-place evenly**, then **Apply & Save**. The Mac app adds an on/off switch where the screenshots say **Browser preview**.
+Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview, choose **Auto-place evenly**, then **Apply & Save**. Use the Touch Bar switch to return to Apple’s layout at any time.
+
+## Coming next · source preview
+
+The [Mac download](https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg) is v0.15.0. [Build from source](#build-from-source) to try these changes now.
+
+![Liquid Glass Studio with Mission Control selected and the Touch Bar preview below the widget library](docs/screenshots/glass-Studio.jpg)
+
+- **Choose Glass or Solid.** [First-run setup](docs/screenshots/glass-Setup.jpg) starts with Glass selected. Change it later in **Settings → Appearance → Liquid Glass**. Your choice stays on this Mac.
+- **Find a widget.** Press **⌘F** in Studio or [Browse](docs/screenshots/glass-Browse.jpg). Press **Esc** to clear the search. Browse lists each widget by name and lets you hide or show a pack without removing its widgets from your bar.
+- **Check the layout.** The preview uses larger symbols, a borderless clock and running-app dots under Dock icons. The screenshots use sample data.
 
 ## What belongs on your bar?
 

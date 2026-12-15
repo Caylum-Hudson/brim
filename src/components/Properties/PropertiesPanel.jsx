@@ -84,7 +84,7 @@ export default function PropertiesPanel() {
         <summary>Button style</summary>
           <PropertyToggle
             label="Bordered"
-            value={item.bordered !== false}
+            value={item.bordered ?? (item.type !== 'timeButton')}
             onChange={(value) => updateItem(item.id, { bordered: value })}
           />
           <PropertyInput

@@ -48,3 +48,13 @@ test('Mac shortcuts keep their icons and key presses across workspace backup and
     assert.deepEqual(JSON.parse(generateJSON([item]))[0].actions,[{trigger:'singleTap',action:'keyPress',keycode,modifiers}]);
   }
 });
+
+test('clock and date preserve the native border default and explicit overrides', () => {
+  for (const key of ['timeButton','dateButton']) {
+    const item = createElement(key);
+    for (const bordered of [undefined, false, true]) {
+      const saved = JSON.parse(generateJSON([{...item, bordered}]))[0];
+      assert.equal(saved.bordered, bordered);
+    }
+  }
+});

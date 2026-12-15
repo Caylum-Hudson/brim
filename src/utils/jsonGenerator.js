@@ -52,7 +52,7 @@ const generateItemJSON = (item) => {
   // Default to 'center' if not specified
   result.align = item.align || 'center';
 
-  if (item.bordered !== undefined && item.bordered !== true) {
+  if (item.bordered !== undefined && (item.bordered !== true || item.type === 'timeButton')) {
     result.bordered = item.bordered;
   }
 
