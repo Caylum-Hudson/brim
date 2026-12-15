@@ -52,6 +52,7 @@ export default function StudioShell() {
   const [layoutCapacity,setLayoutCapacity] = useState(null);
   const [systemMonitorPreviews,setSystemMonitorPreviews] = useState([]);
   const [activeStudioGroupPath,setActiveStudioGroupPath] = useState([]);
+  const [nativeBarApps,setNativeBarApps] = useState([]);
   const controlStripBusyRef=useRef(false);
   const studioRequestRef=useRef(null);
   const refreshStudioRef=useRef(null);
@@ -92,6 +93,7 @@ export default function StudioShell() {
         setLayoutCapacity(keepEqual(r.layoutCapacity || null));
         setSystemMonitorPreviews(keepEqual(Array.isArray(r.systemMonitorPreviews) ? r.systemMonitorPreviews : []));
         setActiveStudioGroupPath(keepEqual(Array.isArray(r.studioGroupPath) ? r.studioGroupPath : []));
+        setNativeBarApps(keepEqual(Array.isArray(r.nativeBarApps) ? r.nativeBarApps : []));
         setActive(r.activeProfile);
         setEnabled(r.enabled);
         setKeyboardAccess(r.accessibilityTrusted ?? r.keyboardAccess ?? null);
@@ -190,6 +192,19 @@ export default function StudioShell() {
     setProfileOpen(false);
     setStatus('App layout opened. Apply & Save to activate it.');
   });
+  const addNativeBarApp=()=>run(async()=>{
+    const choice=await api('choose?kind=app',{});
+    if(choice.cancelled)return;
+    if(!choice.bundleId)throw Error('Choose an installed Mac app.');
+    const result=await api('native-bar-apps',{action:'add',bundleId:choice.bundleId});
+    setNativeBarApps(Array.isArray(result.nativeBarApps)?result.nativeBarApps:[]);
+    setStatus(`${choice.name || choice.bundleId} will now use Apple’s native Touch Bar.`);
+  });
+  const removeNativeBarApp=bundleId=>run(async()=>{
+    const result=await api('native-bar-apps',{action:'remove',bundleId});
+    setNativeBarApps(Array.isArray(result.nativeBarApps)?result.nativeBarApps:[]);
+    setStatus('App removed from the native Touch Bar list.');
+  });
   const removeProfile=()=>{
     if(!confirm('Delete the layout for '+profile.name+'? This also removes any archived pages in that layout.')) return;
     const next={...app.profiles};
@@ -219,7 +234,6 @@ export default function StudioShell() {
   });
   const changeTab=next=>{setTab(next);setProfileOpen(false);};
   const tokens=themeTokens(settings.background,settings.accent);
-  const [showHelp,setShowHelp]=useState(false);
   // Device preference: loading an older workspace must not reset the setup choice.
   const [glass,setGlass]=useState(()=>readPreference('studio-liquid-glass') !== 'off');
   function chooseGlass(enabled) {
@@ -227,10 +241,19 @@ export default function StudioShell() {
     setGlass(enabled);
   }
   const [firstRun,setFirstRun]=useState(()=>native && !readPreference('studio-welcome-seen'));
-  const finishSetup=()=>{
+  const [tutorialOpen,setTutorialOpen]=useState(false);
+  const showTutorial = (firstRun && enabled!==null) || tutorialOpen;
+  const finishSetup=useCallback(()=>{
     writePreference('studio-welcome-seen','1');
     setFirstRun(false);
-  };
+    setTutorialOpen(false);
+  },[]);
+  useEffect(()=>{
+    if(!showTutorial)return undefined;
+    const onEscape=e=>{if(e.key==='Escape')finishSetup();};
+    window.addEventListener('keydown',onEscape);
+    return ()=>window.removeEventListener('keydown',onEscape);
+  },[showTutorial,finishSetup]);
   return <div className="studio-shell" data-motion={settings.motion} data-glass={glass?'on':'off'}
     style={{...tokens,colorScheme:tokens['--studio-text']==='#000000'?'light':'dark',
       backgroundImage:validImage(settings.image)?'linear-gradient(var(--studio-bg) 0%,transparent 200%),url("'+settings.image+'")':undefined}}>
@@ -250,24 +273,40 @@ export default function StudioShell() {
       </div>
     </header>
     {status && <div className="studio-feedback" role="status">{status}<button className="plain" aria-label="Dismiss message" onClick={()=>setStatus('')}>×</button></div>}
-    {firstRun && enabled!==null && tab==='Studio' && <section className="welcome-panel" aria-label="Welcome to Touch Bar Studio">
-      <div>
-        <h2>Make the Touch Bar yours</h2>
-        <p>Drag a widget to the preview, then choose Apply &amp; Save. Use the Touch Bar switch to return to Apple’s layout at any time.</p>
-        {keyboardAccess===false && <p>Keyboard and media shortcuts need Accessibility access. You can set it up later in Settings.</p>}
-      </div>
-      <fieldset className="glass-choice">
-        <legend>Use Liquid Glass?</legend>
-        <div>{[true,false].map(value=>
-          <button type="button" key={String(value)} aria-pressed={glass===value}
-            onClick={()=>chooseGlass(value)}>{value?'Glass':'Solid'}</button>)}</div>
-        <small>Change anytime in Settings.</small>
-      </fieldset>
-      <div className="welcome-actions">
-        {keyboardAccess===false && <button onClick={()=>run(()=>api('keyboard-permission',{}))}>Open Accessibility settings</button>}
-        <button className="primary" onClick={finishSetup}>Start editing</button>
-      </div>
-    </section>}
+    {showTutorial && <div className="tutorial-backdrop" onClick={finishSetup}>
+      <section className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-heading" onClick={e=>e.stopPropagation()}>
+        <div className="tutorial-header">
+          <div>
+            <span className="tutorial-eyebrow">Quick start tutorial</span>
+            <h2 id="tutorial-heading">Welcome to Touch Bar Studio</h2>
+          </div>
+          <button type="button" className="plain" aria-label="Close tutorial" onClick={finishSetup}>×</button>
+        </div>
+        <ol className="tutorial-steps">
+          <li><strong>1. Build your bar</strong><p>Click <b>+</b> or drag widgets down to the preview, choose <b>Auto-place evenly</b>, then click <b>Apply &amp; Save</b>.</p></li>
+          <li className="tutorial-highlight"><strong>2. Keep any app’s native Touch Bar</strong><p>Want Safari, Logic Pro, or another app to keep its own built-in Touch Bar? Click the <b>Studio waveform icon</b> in the macOS menu bar while that app is open and choose <b>Use native bar in current app</b> (<code>⌘B</code>) — or manage your full list in <b>Settings → Apps that use Apple’s native Touch Bar</b>.</p></li>
+          <li><strong>3. Keep Apple’s Control Strip</strong><p>Click <b>+ macOS Control Strip</b> above the preview to keep Apple’s expandable controls a tap away on the right.</p></li>
+          <li><strong>4. Create custom shortcuts &amp; per-app bars</strong><p>Switch layouts from the top-left <b>Default bar</b> menu, or turn on <b>Settings → Developer mode</b> to add your own keyboard shortcut buttons.</p></li>
+        </ol>
+        <div className="tutorial-prefs">
+          <fieldset className="glass-choice">
+            <legend>Appearance style</legend>
+            <div>{[true,false].map(value=>
+              <button type="button" key={String(value)} aria-pressed={glass===value}
+                onClick={()=>chooseGlass(value)}>{value?'Liquid Glass':'Solid'}</button>)}</div>
+            <small>Change anytime in Settings.</small>
+          </fieldset>
+          {native && keyboardAccess===false && <div className="tutorial-permission">
+            <p>Keyboard and media shortcuts need Accessibility access.</p>
+            <button type="button" onClick={()=>run(()=>api('keyboard-permission',{}))}>Open Accessibility settings</button>
+          </div>}
+        </div>
+        <div className="tutorial-actions">
+          <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">Open full picture tutorial ↗</a>
+          <button type="button" className="primary" onClick={finishSetup}>Start editing</button>
+        </div>
+      </section>
+    </div>}
     {!firstRun && native && keyboardAccess===false && tab!=='Settings' && <div className="notice" role="status">
       Keyboard and media shortcuts need Accessibility access.
       <button onClick={()=>changeTab('Settings')}>Review access</button>
@@ -310,16 +349,11 @@ export default function StudioShell() {
         </div>
         {app.groupPath.length>0 && <><button onClick={app.leaveGroup}>‹ Back</button><strong>{app.groupNames.join(' / ')}</strong></>}
         {native && enabled && active!==app.profileId && <small>Active now · {app.profiles[active]?.name || 'Default bar'}</small>}
-        <button className="plain help-toggle" onClick={()=>setShowHelp(!showHelp)} aria-expanded={showHelp}>
+        <button className="plain help-toggle" onClick={()=>setTutorialOpen(true)}>
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3m0 3v.1"/></svg>
-          Quick guide
+          Tutorial
         </button>
       </div>
-      {showHelp && <div className="quick-guide">
-        <span><b>1</b> Add widgets with + or drag them down.</span>
-        <span><b>2</b> Click a widget on the bar to edit or remove it.</span>
-        <span><b>3</b> Choose Apply &amp; Save, then turn the bar on.</span>
-      </div>}
       <div className="editor-host">
         <RuntimePermissionsProvider accessibilityAccess={keyboardAccess} eventPostingAllowed={eventPostingAllowed}
           native={native} keepControlStrip={settings.keepControlStrip===true} updateKeepControlStrip={updateControlStrip}
@@ -339,6 +373,18 @@ export default function StudioShell() {
         </label>
         <p>Applies immediately to all layouts. Use the arrow on the bar to expand Apple’s controls.</p>
         <button onClick={()=>run(()=>api('control-strip-settings',{}))}>Open Apple Keyboard settings…</button>
+      </section>
+      <section><h2>Apps that use Apple’s native Touch Bar</h2>
+        <p>Studio automatically steps aside whenever one of these apps is in focus so you get that app’s built-in Touch Bar controls. You can also toggle the focused app anytime from the menu bar (<strong>Use native bar in current app</strong>, <code>⌘B</code>).</p>
+        {native ? <>
+          {nativeBarApps.length > 0 ? <div className="native-bar-apps-list">
+            {nativeBarApps.map(entry => <div className="shortcut-row" key={entry.bundleId}>
+              <div><strong>{entry.name}</strong><br/><small>{entry.bundleId}</small></div>
+              <button type="button" onClick={()=>removeNativeBarApp(entry.bundleId)}>Remove</button>
+            </div>)}
+          </div> : <p><small>No apps added yet. Studio will show your custom bar in every app.</small></p>}
+          <button type="button" onClick={addNativeBarApp}>+ Choose app…</button>
+        </> : <p><small>Open Touch Bar Studio.app on your Mac to manage per-app native Touch Bar rules.</small></p>}
       </section>
       <section><h2>Appearance</h2>
         <label>Liquid Glass<input type="checkbox" role="switch" checked={glass}

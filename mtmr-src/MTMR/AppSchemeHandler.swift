@@ -87,6 +87,34 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             respondJSON(urlSchemeTask,dict:["success":true,"keepControlStrip":AppSettings.showControlStripState])
             return
         }
+        if path == "/api/native-bar-apps" {
+            if taskMethod(urlSchemeTask) == "POST" {
+                guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let action = json["action"] as? String,
+                      let rawBundleId = json["bundleId"] as? String else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected action and bundleId."], statusCode: 400)
+                    return
+                }
+                let bundleId = rawBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !bundleId.isEmpty, ["add", "remove"].contains(action) else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected a valid bundleId and action (add or remove)."], statusCode: 400)
+                    return
+                }
+                var list = TouchBarController.shared.blacklistAppIdentifiers
+                if action == "add" {
+                    if !list.contains(bundleId) { list.append(bundleId) }
+                } else {
+                    list.removeAll { $0 == bundleId }
+                }
+                TouchBarController.shared.blacklistAppIdentifiers = list
+                AppSettings.blacklistedAppIds = list
+                TouchBarController.shared.updateActiveApp()
+                (NSApp.delegate as? AppDelegate)?.updateIsBlockedApp()
+            }
+            respondJSON(urlSchemeTask, dict: ["success": true, "nativeBarApps": nativeBarAppRows()])
+            return
+        }
         if path == "/api/studio" {
             do {
                 if taskMethod(urlSchemeTask) == "POST" {
@@ -103,6 +131,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 response["layoutCapacity"] = controller.studioLayoutCapacity.map { $0 as Any } ?? NSNull()
                 response["studioGroupPath"] = controller.studioGroupPath
+                response["nativeBarApps"] = nativeBarAppRows()
                 var monitorRows: [[String:Any]] = []
                 if AppSettings.touchBarEnabled, controller.studioLayoutCapacity != nil {
                     monitorRows = controller.itemDefinitions.compactMap { identifier, definition in
@@ -208,6 +237,14 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
         panels.removeValue(forKey:ObjectIdentifier(task))?.cancel(nil)
+    }
+
+    private func nativeBarAppRows() -> [[String: String]] {
+        TouchBarController.shared.blacklistAppIdentifiers.map { bundleId in
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId)
+            let name = url?.deletingPathExtension().lastPathComponent ?? bundleId
+            return ["bundleId": bundleId, "name": name]
+        }.sorted { $0["name", default: ""].localizedCaseInsensitiveCompare($1["name", default: ""]) == .orderedAscending }
     }
 
     private func taskMethod(_ task: WKURLSchemeTask) -> String { task.request.httpMethod ?? "GET" }

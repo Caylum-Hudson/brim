@@ -122,11 +122,11 @@ enum StudioControlChecks {
             if pending || web.isLoading { continue }
             pending = true
             web.callAsyncJavaScript("""
-                if (!document.querySelector('.studio-shell')) return false;
+                if (!document.querySelector('.studio-shell') || !document.querySelector('.tutorial-modal')) return false;
                 const result = await fetch('/api/studio?statusOnly=1');
                 const status = await result.json();
                 const removed = await fetch('/api/open');
-                return result.ok && status.success && !status.workspace && removed.status === 404;
+                return result.ok && status.success && !status.workspace && Array.isArray(status.nativeBarApps) && removed.status === 404;
                 """, arguments:[:], in:nil, in:.page) { result in
                 pending = false
                 ready = (try? result.get() as? Bool) == true

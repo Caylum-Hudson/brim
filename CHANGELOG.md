@@ -6,6 +6,7 @@
 - Search with ⌘F and manage pack visibility in Browse.
 - Match native symbol sizing, clock borders and Dock indicators more closely in the editor.
 - Updated the Mac desktop app icon (`AppIcon.icns`) and menu bar icon to match the Touch Bar Studio waveform logo (`docs/assets/studio.svg`).
+- Added an automatic first-install quick-start tutorial popup (reopenable anytime via **Tutorial** in the toolbar) and a **Settings → Apps that use Apple’s native Touch Bar** manager synced with the menu bar toggle (`⌘B`), plus prominent walkthrough coverage in `FIRST-RUN.md`, `README.md`, and the landing page.
 - Hardened the native WebKit bridge (CSP, `WKNavigationDelegate` origin isolation, 10 MB body limit, async cancellation-safe file dialogs, strict workspace/URL/regex/numeric validation, and removal of unused legacy server/file routes).
 - Fixed Touch Bar widget recreation on app switch, replaced `LaunchAtLoginController` with `SMAppService`, eliminated `SystemMetrics` main-thread lock contention and `StudioCompactOverlay` transition leaks, and fixed CoreAudio mute, Dock, Calendar, and widget lifecycle bugs.
 - Improved editor reliability and accessibility: added an Error Boundary, strict workspace schema validation, consistent native `contentScale` spacing/clamping, keyboard widget selection (`Enter`) and Duplicate in Properties, and WCAG contrast fixes.

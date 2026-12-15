@@ -81,3 +81,20 @@
 .shortcut-keys button[aria-pressed=true] {background:var(--studio-accent-soft);border-color:var(--studio-accent);color:var(--studio-accent-text-color)}
 .shortcut-row {display:flex;align-items:center;gap:16px;border-top:1px solid var(--studio-border);padding:6px 0}
 .shortcut-row button {margin-left:auto}
+.native-bar-apps-list {margin:10px 0 8px}
+.tutorial-backdrop {position:fixed;inset:0;z-index:120;background:#0009;backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px}
+.tutorial-modal {width:min(660px,100%);max-height:calc(100vh - 40px);overflow-y:auto;background:var(--studio-surface);border:1px solid var(--studio-border);border-radius:18px;padding:24px;box-shadow:0 24px 64px #0007}
+.tutorial-header {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+.tutorial-eyebrow {display:block;font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:var(--studio-accent-text-color);margin-bottom:4px}
+.tutorial-modal h2 {font-size:20px;letter-spacing:-.4px;margin:0}
+.tutorial-steps {list-style:none;padding:0;margin:0 0 18px;display:grid;gap:10px}
+.tutorial-steps li {padding:12px 14px;border-radius:12px;border:1px solid var(--studio-border);background:var(--studio-bg)}
+.tutorial-steps li.tutorial-highlight {border-color:var(--studio-accent-border);background:var(--studio-accent-soft)}
+.tutorial-steps strong {display:block;margin-bottom:3px;font-size:13px}
+.tutorial-steps p {margin:0;font-size:12.5px;line-height:1.45}
+.tutorial-steps code {padding:1px 5px;border-radius:5px;background:var(--studio-surface-raised);font-size:11.5px}
+.tutorial-prefs {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding:12px 14px;border-radius:12px;border:1px solid var(--studio-border);background:var(--studio-bg);margin-bottom:18px}
+.tutorial-permission p {margin:0 0 6px;font-size:12px}
+.tutorial-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tutorial-actions a {color:var(--studio-accent-text-color);text-decoration:none;font-weight:550}
+.tutorial-actions a:hover {text-decoration:underline}

@@ -9,7 +9,7 @@ This walkthrough adds a focus timer, a shortcut for finding apps, and Apple’s 
 1. [Download the Mac installer](https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg) on a MacBook Pro with a Touch Bar running macOS 13 or newer. The same file works with Intel and Apple silicon.
 2. Double-click **Touch-Bar-Studio.dmg**. Drag the app to the **Applications** folder in the window. Quit an older copy before replacing it.
 3. Eject the disk image in Finder. Launch Studio from **Applications**.
-4. Choose **Start editing**. To use keyboard and media buttons, select **Open Accessibility settings** and enable the app you just copied. You can do this later in **Settings → Keyboard access**.
+4. The **Quick start tutorial** pops up automatically on first launch. Pick **Liquid Glass** or **Solid**, optionally select **Open Accessibility settings** for keyboard and media buttons, then choose **Start editing**. You can reopen the tutorial anytime by clicking **Tutorial** in the top-right toolbar.
 
 This download hasn’t been notarized by Apple. If macOS can’t verify the developer, [read Apple’s first-open instructions](https://support.apple.com/en-us/102445). After attempting to open it, you can choose **System Settings → Privacy & Security → Open Anyway** if you trust this copy. If you see a damage or malware warning, stop.
 
@@ -50,7 +50,17 @@ Choose **Apply & Save**. If the switch reads **Touch Bar off**, click it once to
 
 Click **Touch Bar on** in Studio whenever you want macOS to take over again. Your saved layouts stay in place.
 
-## 5. Make the library yours
+## 5. Keep an app’s native Touch Bar
+
+> [!TIP]
+> **Love an app’s built-in Touch Bar?** You don’t have to turn Studio off. Tell Studio to step aside automatically for specific apps—like Logic Pro, Safari, Final Cut Pro, or Xcode—so their native Apple Touch Bar always appears when you switch to them, and your Studio bar returns the instant you switch away.
+
+You can set this up in two ways (both stay in sync):
+
+1. **Fastest way (from any app):** Switch to the app you want to keep native, click the **Touch Bar Studio waveform icon** in your macOS menu bar, and choose **Use native bar in current app** (`⌘B`).
+2. **Manage your full list in Settings:** Open **Studio → Settings → Apps that use Apple’s native Touch Bar**. Click **+ Choose app…** to add apps ahead of time, or click **Remove** to bring Studio back for that app.
+
+## 6. Make the library yours
 
 Hover over a widget and click the star to pin it to **Favorites**. Click the eye beside a group to send it to **More controls**. Open that section and click the eye again to bring it back.
 
@@ -95,5 +105,6 @@ Turning off Developer mode hides My widgets. Removing a template from the librar
 | A widget is cut off | Try **Auto-place evenly**. Remove a widget or put several in a Group if you need more space. The native strip reserves the right edge. |
 | A reading is unavailable | In System Monitor, uncheck readings your Mac doesn't expose. Some Macs lack a supported GPU or temperature sensor. |
 | The bar looks unchanged | Check **Touch Bar on**, the selected app layout and **Apply & Save**. Browser preview cannot drive hardware. |
+| An app needs its own built-in Touch Bar | Focus the app, open the **Touch Bar Studio** menu bar icon and click **Use native bar in current app** (`⌘B`), or add it in **Settings → Apps that use Apple’s native Touch Bar**. |
 
-The four new widgets send fixed keyboard shortcuts. **Spotlight** sends ⌘ Space, **Capture area** sends ⇧ ⌘ 4, **Mission Control** sends ⌃ ↑ and **App windows** sends ⌃ ↓. See Apple’s [Mac keyboard shortcuts](https://support.apple.com/en-us/102650) and [screenshot guide](https://support.apple.com/en-ie/102646).
+The four shortcut widgets send fixed keyboard shortcuts. **Spotlight** sends ⌘ Space, **Capture area** sends ⇧ ⌘ 4, **Mission Control** sends ⌃ ↑ and **App windows** sends ⌃ ↓. See Apple’s [Mac keyboard shortcuts](https://support.apple.com/en-us/102650) and [screenshot guide](https://support.apple.com/en-ie/102646).

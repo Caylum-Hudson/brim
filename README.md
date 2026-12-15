@@ -18,6 +18,7 @@ The [Mac download](https://github.com/Caylum-Hudson/touch-bar-studio/releases/la
 - **Choose Glass or Solid.** [First-run setup](docs/screenshots/glass-Setup.jpg) starts with Glass selected. Change it later in **Settings → Appearance → Liquid Glass**. Your choice stays on this Mac.
 - **Find a widget.** Press **⌘F** in Studio or [Browse](docs/screenshots/glass-Browse.jpg). Press **Esc** to clear the search. Browse lists each widget by name and lets you hide or show a pack without removing its widgets from your bar.
 - **Matching Mac app & menu bar icon.** The desktop app icon and menu bar icon now match the Touch Bar Studio waveform mark above.
+- **First-run tutorial & per-app native Touch Bar list.** A quick-start tutorial pops up on first install (and reopens anytime from the toolbar), and **Settings → Apps that use Apple’s native Touch Bar** lets you manage apps that automatically keep their built-in Touch Bar alongside the menu bar toggle (`⌘B`).
 - **Hardened runtime & smoother editing.** Optimized universal builds with Hardened Runtime, strict workspace and bridge validation, modern Start at login (`SMAppService`), keyboard widget selection (`Enter`) and Duplicate in Properties, and fixes for Touch Bar stability when switching apps.
 - **Check the layout.** The preview uses larger symbols, a borderless clock and running-app dots under Dock icons. The screenshots use sample data.
 
@@ -33,6 +34,8 @@ The [Mac download](https://github.com/Caylum-Hudson/touch-bar-studio/releases/la
 | Get comfortable in low light | Brightness slider, Dim keyboard, Brighten keyboard |
 
 **Keep the familiar arrow.** Click **+ macOS Control Strip** above the preview. Apple’s own controls live on the right across all layouts. Tap the arrow on the physical bar to expand them. [See the expanded preview](docs/screenshots/everyday-expanded.png).
+
+**Keep any app’s built-in Touch Bar.** Want Logic Pro, Safari, or another app to keep its default macOS Touch Bar? Click the Touch Bar Studio icon in the menu bar and choose **Use native bar in current app** (`⌘B`), or manage your list in **Settings → Apps that use Apple’s native Touch Bar**. Studio steps aside for those apps and returns automatically when you switch away. [See how it works](FIRST-RUN.md#5-keep-an-apps-native-touch-bar).
 
 **Make space for what matters.** Star a widget to keep it in Favorites. The eye beside a heading moves the whole pack to More controls. Browse lets you bring packs back without rebuilding your bar.
 
