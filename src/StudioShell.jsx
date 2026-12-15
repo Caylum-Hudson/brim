@@ -1,5 +1,6 @@
 import DeveloperMode from './components/DeveloperMode';
 import PackBrowser from './components/Palette/PackBrowser';
+import TipsPage from './components/TipsPage';
 import { useCallback, useEffectEvent, useState, useEffect, useRef } from 'react';
 import { useApp } from './context/AppContext';
 import { RuntimePermissionsProvider } from './context/RuntimePermissions';
@@ -8,6 +9,15 @@ import { AppContent } from './App';
 import { generateJSON } from './utils/jsonGenerator';
 import { workspaceImportError, validImage } from './utils/workspaceValidation';
 import { themeTokens } from './utils/themeTokens.js';
+import {
+  GITHUB_REPO_URL,
+  STAR_PROMPT_KEY,
+  completeStarPrompt,
+  parseStarPromptState,
+  recordStarPromptSave,
+  shouldShowStarPrompt,
+  snoozeStarPrompt,
+} from './utils/starPrompt.js';
 import './StudioShell.css';
 import './StudioTheme.css';
 import './Glass.css';
@@ -137,6 +147,12 @@ export default function StudioShell() {
     setWorkspaceLoadError('');
     setWorkspaceReplacementPrepared(false);
     if(typeof result.keepControlStrip==='boolean')setSettings(s=>({...s,keepControlStrip:result.keepControlStrip}));
+    setStarPrompt(current=>{
+      const now=Date.now();
+      const next=recordStarPromptSave(current.state,now);
+      writePreference(STAR_PROMPT_KEY,JSON.stringify(next));
+      return {state:next,visible:shouldShowStarPrompt(next,now)};
+    });
     setStatus(result.enabled?'Saved and applied to your Touch Bar.':'Saved. Turn on the Touch Bar to use this layout.');
     } finally { setSaving(false); }
   });
@@ -242,6 +258,28 @@ export default function StudioShell() {
   }
   const [firstRun,setFirstRun]=useState(()=>native && !readPreference('studio-welcome-seen'));
   const [tutorialOpen,setTutorialOpen]=useState(false);
+  const [starPrompt,setStarPrompt]=useState(()=>{
+    const now=Date.now();
+    const state=parseStarPromptState(readPreference(STAR_PROMPT_KEY),now);
+    writePreference(STAR_PROMPT_KEY,JSON.stringify(state));
+    return {state,visible:shouldShowStarPrompt(state,now)};
+  });
+  const dismissStarPromptLater=()=>{
+    const now=Date.now();
+    setStarPrompt(current=>{
+      const next=snoozeStarPrompt(current.state,now);
+      writePreference(STAR_PROMPT_KEY,JSON.stringify(next));
+      return {state:next,visible:false};
+    });
+  };
+  const dismissStarPromptForever=()=>{
+    const now=Date.now();
+    setStarPrompt(current=>{
+      const next=completeStarPrompt(current.state,now);
+      writePreference(STAR_PROMPT_KEY,JSON.stringify(next));
+      return {state:next,visible:false};
+    });
+  };
   const showTutorial = (firstRun && enabled!==null) || tutorialOpen;
   const finishSetup=useCallback(()=>{
     writePreference('studio-welcome-seen','1');
@@ -264,7 +302,7 @@ export default function StudioShell() {
           <path d="M8 16v4m5-9v14m5-11v8m5-10v12m5-8v4" stroke="var(--studio-primary-text)" strokeWidth="2.8"/>
         </svg>Touch Bar Studio
       </div>
-      <nav aria-label="Main">{['Studio','Browse','Settings'].map(t=>
+      <nav aria-label="Main">{['Studio','Browse','Tips','Settings'].map(t=>
         <button key={t} aria-current={tab===t?'page':undefined} onClick={()=>changeTab(t)}>{t}</button>)}</nav>
       <div className="header-actions">
         {native ? <button className="runtime-toggle" aria-pressed={enabled===true} disabled={enabled===null||toggling} onClick={toggleTouchBar}>
@@ -273,6 +311,15 @@ export default function StudioShell() {
       </div>
     </header>
     {status && <div className="studio-feedback" role="status">{status}<button className="plain" aria-label="Dismiss message" onClick={()=>setStatus('')}>×</button></div>}
+    {starPrompt.visible && !showTutorial && !status && !workspaceLoadError && !controlStripError && (
+      <aside className="star-nudge" aria-label="Support Touch Bar Studio">
+        <span aria-hidden="true" className="star-nudge-icon">★</span>
+        <span>Enjoying Touch Bar Studio?</span>
+        <a href={GITHUB_REPO_URL} onClick={dismissStarPromptForever}>Star on GitHub ↗</a>
+        <button type="button" className="plain" onClick={dismissStarPromptLater}>Later</button>
+        <button type="button" className="plain" aria-label="Don’t show star prompt again" onClick={dismissStarPromptForever}>Don’t ask</button>
+      </aside>
+    )}
     {showTutorial && <div className="tutorial-backdrop" onClick={finishSetup}>
       <section className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-heading" onClick={e=>e.stopPropagation()}>
         <div className="tutorial-header">
@@ -365,6 +412,7 @@ export default function StudioShell() {
       </div>
     </>}
     {tab==='Browse' && <PackBrowser/>}
+    {tab==='Tips' && <TipsPage onNavigate={changeTab} onOpenTutorial={()=>setTutorialOpen(true)}/>}
     {tab==='Settings' && <main className="settings-page">
       <div className="settings-heading"><h1>Settings</h1><small>Touch Bar Studio · v{appMetadata.version}</small></div>
       <section><h2>macOS Control Strip</h2>

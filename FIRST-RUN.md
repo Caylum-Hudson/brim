@@ -11,6 +11,8 @@ This walkthrough adds a focus timer, a shortcut for finding apps, and Apple’s 
 3. Eject the disk image in Finder. Launch Studio from **Applications**.
 4. The **Quick start tutorial** pops up automatically on first launch. Pick **Liquid Glass** or **Solid**, optionally select **Open Accessibility settings** for keyboard and media buttons, then choose **Start editing**. You can reopen the tutorial anytime by clicking **Tutorial** in the top-right toolbar.
 
+![Quick start tutorial popup on first launch highlighting native per-app Touch Bar fallback](docs/screenshots/glass-Setup.jpg)
+
 This download hasn’t been notarized by Apple. If macOS can’t verify the developer, [read Apple’s first-open instructions](https://support.apple.com/en-us/102445). After attempting to open it, you can choose **System Settings → Privacy & Security → Open Anyway** if you trust this copy. If you see a damage or malware warning, stop.
 
 The pictures show the editor with sample data. In the Mac app, the top right has a Touch Bar switch in place of **Browser preview**.
@@ -59,6 +61,8 @@ You can set this up in two ways (both stay in sync):
 
 1. **Fastest way (from any app):** Switch to the app you want to keep native, click the **Touch Bar Studio waveform icon** in your macOS menu bar, and choose **Use native bar in current app** (`⌘B`).
 2. **Manage your full list in Settings:** Open **Studio → Settings → Apps that use Apple’s native Touch Bar**. Click **+ Choose app…** to add apps ahead of time, or click **Remove** to bring Studio back for that app.
+
+![Settings showing Apps that use Apple’s native Touch Bar](docs/screenshots/settings-native-apps.jpg)
 
 ## 6. Make the library yours
 

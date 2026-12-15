@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tips &amp; Hidden Settings · Touch Bar Studio for Mac</title>
+  <meta name="description" content="Discover harder-to-find Touch Bar Studio settings: per-app native Touch Bar fallback (⌘B), custom shortcuts, Focus timer long-press, nested Groups, and keyboard shortcuts.">
+  <meta name="theme-color" content="#121619">
+  <link rel="icon" href="assets/studio.svg">
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; background:#121619; color:#fafcfc; font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+    header,main,footer { width:min(1120px,91%); margin:auto }
+    header,footer,.brand,nav { display:flex; align-items:center; gap:14px }
+    header,footer { justify-content:space-between; padding:22px 0; flex-wrap:wrap }
+    header { border-bottom:1px solid #363c3e }
+    .brand { font-size:19px; letter-spacing:-.6px; font-weight:650; text-decoration:none; color:#fafcfc }
+    a { color:#95ead4; text-underline-offset:4px }
+    nav a { color:#d0d4d8; text-decoration:none; font-size:15px }
+    nav a[aria-current="page"] { color:#95ead4; font-weight:600 }
+    a:hover { text-decoration:underline }
+    a:focus-visible { outline:3px solid #95ead4; outline-offset:4px }
+    .nav-star { padding:5px 11px; border:1px solid #3b4245; border-radius:999px; color:#fafcfc }
+    .nav-star:hover { border-color:#95ead4; text-decoration:none }
+    .hero { padding:clamp(34px,5vw,60px) 0 28px }
+    .eyebrow { color:#95ead4; letter-spacing:1.5px; text-transform:uppercase; font-size:13px; font-weight:600 }
+    h1,h2,h3,p { margin:0 }
+    h1,h2 { letter-spacing:-.045em; line-height:1.08 }
+    h1 { font-size:clamp(34px,5vw,56px); margin:12px 0 14px }
+    h2 { font-size:clamp(22px,3vw,30px); margin-bottom:18px }
+    h3 { font-size:18px; letter-spacing:-.3px; margin:0 }
+    p { color:#bbc1c6 }
+    .hero p { max-width:660px; font-size:clamp(16px,2vw,19px) }
+    section { margin:44px 0 }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px }
+    .card { padding:22px; border-radius:16px; border:1px solid #363c3e; background:#1c2124; display:flex; flex-direction:column; gap:10px }
+    .card.featured { border-color:#95ead466; background:radial-gradient(ellipse at top left,#95ead41a,transparent 70%),#1c2124 }
+    .card-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+    .badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:650; background:#262e31; border:1px solid #444d50; color:#95ead4; font-family:ui-monospace,SFMono-Regular,Menlo,monospace }
+    .card p { font-size:15.5px; line-height:1.55 }
+    .card code { padding:1px 6px; border-radius:5px; background:#283033; color:#e6f6f1; font-size:13.5px }
+    .star-note { text-align:center; font-size:14px; color:#9da5ab; margin:48px auto 12px; max-width:560px }
+    footer { border-top:1px solid #363c3e; color:#bfc3c7; font-size:14px }
+    .footer-links { display:flex; align-items:center; gap:18px; flex-wrap:wrap }
+    @media(max-width:760px) { .grid { grid-template-columns:1fr } nav { gap:10px } .brand { font-size:16px; gap:8px } }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="index.html"><img src="assets/studio.svg" alt="" width="36" height="36">Touch Bar Studio</a>
+    <nav>
+      <a href="index.html">Home</a>
+      <a href="index.html#preview">Preview</a>
+      <a href="tips.html" aria-current="page">Tips</a>
+      <a href="https://github.com/Caylum-Hudson/touch-bar-studio" class="nav-star">★ Star on GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <div class="hero">
+      <div class="eyebrow">Power-user guide</div>
+      <h1>Tips &amp; harder-to-find settings</h1>
+      <p>Quick tricks, keyboard shortcuts, and per-app controls that make Touch Bar Studio feel effortless once you know where they live.</p>
+    </div>
+
+    <section>
+      <h2>App &amp; macOS integration</h2>
+      <div class="grid">
+        <article class="card featured">
+          <div class="card-top"><span class="badge">⌘B</span><h3>Keep any app’s native Touch Bar</h3></div>
+          <p>Love Safari’s tab scrubber, Logic Pro’s controls, or Xcode’s built-in Touch Bar? Focus that app, click the <strong>Studio waveform icon</strong> in your macOS menu bar, and choose <strong>Use native bar in current app</strong> (<code>⌘B</code>). You can also manage your full list anytime in <strong>Settings → Apps that use Apple’s native Touch Bar</strong>.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Per-app</span><h3>Give one app its own custom layout</h3></div>
+          <p>Click <strong>Default bar</strong> in the top-left of Studio and select <strong>+ Add app layout…</strong> to create a dedicated Touch Bar for any installed app. Toggle <em>Use when this app is active</em> in the same menu to pause it without deleting your work.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Control Strip</span><h3>Keep Apple’s expandable Control Strip</h3></div>
+          <p>Click <strong>+ macOS Control Strip</strong> above the preview (or enable it in Settings) to keep Apple’s arrow on the right of every layout. Customize which buttons Apple shows inside the expanded strip via <strong>Settings → Open Apple Keyboard settings…</strong></p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Instant off</span><h3>Pause Studio without losing layouts</h3></div>
+          <p>Click <strong>Touch Bar on</strong> in the top-right header (or from the menu bar) to immediately hand control back to macOS. Your saved layouts stay intact and return whenever you flip the switch back on.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>Hidden gestures &amp; keyboard shortcuts</h2>
+      <div class="grid">
+        <article class="card">
+          <div class="card-top"><span class="badge">Long press</span><h3>Focus timer press-and-hold for breaks</h3></div>
+          <p>On the physical Touch Bar, tap <strong>Focus</strong> to start work and tap again to reset. <strong>Press and hold</strong> while idle to start a rest break immediately. The timer keeps counting across app switches and sleep.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">⌘F · Esc</span><h3>Instant widget &amp; pack search</h3></div>
+          <p>Press <code>⌘F</code> anywhere in Studio or Browse to jump straight to search. Press <code>Esc</code> to clear the query and bring back all widget packs.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">⌘S · ⌘Z</span><h3>Fast editor keyboard controls</h3></div>
+          <p>Use <code>⌘S</code> to Apply &amp; Save, <code>⌘Z</code> to undo, and <code>⇧⌘Z</code> to redo. You can also press <code>Tab</code> to move across widgets in the preview and press <code>Enter</code> to open a widget’s Properties panel.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Sliders</span><h3>Expand brightness &amp; volume controls</h3></div>
+          <p>Tap a Brightness or Volume slider icon on your physical Touch Bar to temporarily expand a full-width precision slider, then tap <strong>Back</strong> to return to your custom widgets.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>Power editing &amp; organization</h2>
+      <div class="grid">
+        <article class="card">
+          <div class="card-top"><span class="badge">Custom keys</span><h3>Custom shortcut buttons (Developer mode)</h3></div>
+          <p>Turn on <strong>Settings → Developer mode</strong> to create reusable buttons for any Mac shortcut (like <code>⌘C</code> Copy, <code>⌘V</code> Paste, or <code>⇧⌘T</code> Reopen Tab). Place them from <strong>Studio → My widgets</strong>—you can hide Developer mode again and keep every button on your bar.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Submenus</span><h3>Pack more buttons inside a Group</h3></div>
+          <p>Add a <strong>Group</strong> widget from Navigation to tuck secondary shortcuts behind one tap. Click the Group in the preview to edit its contents and use <strong>‹ Back</strong> in the toolbar to return.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Favorites</span><h3>Star favorites &amp; hide unused packs</h3></div>
+          <p>Hover any widget in Studio and click the star to pin it to <strong>Favorites</strong>. Click the eye beside any pack heading (or <em>Hide in Studio</em> in Browse) to move packs into <strong>More controls</strong> without removing widgets already on your Touch Bar.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Precision</span><h3>Auto-place evenly, Duplicate &amp; preview scale</h3></div>
+          <p>Click <strong>Auto-place evenly</strong> to anchor edge widgets and equalize gaps. Open <strong>Layout settings</strong> above the preview to scale the preview (50–100%), or select any widget to set exact X coordinates, width, colors, borders, or click <strong>Duplicate</strong>.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>Appearance, backups &amp; fixes</h2>
+      <div class="grid">
+        <article class="card">
+          <div class="card-top"><span class="badge">Appearance</span><h3>Liquid Glass, custom colors &amp; wallpapers</h3></div>
+          <p>Switch between <strong>Liquid Glass</strong> and <strong>Solid</strong>, pick custom accent and background colors, or choose a background image in <strong>Settings → Appearance</strong>. The Touch Bar always stays crisp black.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">JSON backup</span><h3>Back up or move layouts between Macs</h3></div>
+          <p>Use <strong>Settings → Workspace backup → Export workspace</strong> to save every layout and appearance setting into one JSON file. Import it anytime without altering your Mac’s Control Strip preference.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Permissions</span><h3>Shortcuts stopped working after updating?</h3></div>
+          <p>macOS binds Accessibility permissions to each build. After installing an update, open <strong>Settings → Review Accessibility settings</strong>, remove the old Touch Bar Studio entry with <code>−</code>, add the current copy, and click <strong>Recheck access</strong>.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Tutorial</span><h3>Reopen the Quick Start Tutorial</h3></div>
+          <p>Click <strong>Tutorial</strong> in the top-right of Studio anytime to reopen the walkthrough, switch Liquid Glass/Solid, or open the <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">full picture tutorial ↗</a>.</p>
+        </article>
+      </div>
+    </section>
+
+    <p class="star-note">Free &amp; open source. If Touch Bar Studio makes your Touch Bar useful again, a <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ star on GitHub</a> helps other MacBook Pro owners find it.</p>
+  </main>
+  <footer>
+    <span>Touch Bar Studio · Built on MTMR Designer and MTMR</span>
+    <span class="footer-links">
+      <a href="index.html">Home</a>
+      <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ Star on GitHub</a>
+      <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#troubleshooting">Troubleshooting</a>
+    </span>
+  </footer>
+</body>
+</html>

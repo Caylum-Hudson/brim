@@ -43,6 +43,10 @@
     .strip { padding:clamp(24px,5vw,54px); background:#202527; border-radius:20px }
     .strip p { max-width:650px; margin-bottom:20px }
     footer { border-top:1px solid #363c3e; color:#bfc3c7; font-size:14px }
+    .footer-links { display:flex; align-items:center; gap:18px; flex-wrap:wrap }
+    .nav-star { padding:5px 11px; border:1px solid #3b4245; border-radius:999px; color:#fafcfc }
+    .nav-star:hover { border-color:#95ead4; text-decoration:none }
+    .star-note { text-align:center; font-size:14px; color:#9da5ab; margin:34px auto 12px; max-width:560px }
     @media(max-width:720px) { ol { grid-template-columns:1fr } .preview { border-radius:8px } nav { gap:10px } .brand { font-size:16px; gap:8px } }
     .first-open { padding:clamp(20px,4vw,36px); background:#202527; border:1px solid #464d50; border-radius:18px }
     .first-open h3 { margin:0 0 10px; font-size:clamp(21px,3vw,28px) }
@@ -60,7 +64,7 @@
 <body>
   <header>
     <span class="brand"><img src="assets/studio.svg" alt="" width="36" height="36">Touch Bar Studio</span>
-    <nav><a href="#preview">Preview</a><a href="#install">Install</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio">GitHub ↗</a></nav>
+    <nav><a href="#preview">Preview</a><a href="#install">Install</a><a href="tips.html">Tips</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio" class="nav-star">★ Star on GitHub</a></nav>
   </header>
   <main>
     <div class="hero">
@@ -73,7 +77,7 @@
       </div>
       <p class="requirements">Free download · v0.15.0 · Intel and Apple silicon · <a href="#first-open">First-open instructions</a></p>
     </div>
-    <a href="screenshots/everyday-arranged.png"><img class="preview" src="screenshots/everyday-arranged.png" alt="Open the full Studio preview showing 27 widgets and an evenly spaced Touch Bar" width="1280" height="820"></a>
+    <a href="screenshots/everyday-arranged.png"><img class="preview" src="screenshots/everyday-arranged.png" alt="Open the full Studio preview showing 27 widgets and an evenly spaced Touch Bar" width="1632" height="1029"></a>
     <section id="install">
       <h2>From download to Dock</h2>
       <ol>
@@ -98,15 +102,16 @@
       <div class="eyebrow">Source preview · Coming after v0.15.0</div>
       <h2>Glass or solid? Your choice.</h2>
       <p>Try Liquid Glass during setup or switch to solid panels in Settings. The Touch Bar stays black, with larger symbols, a borderless clock and dots under running Dock apps.</p>
-      <a href="screenshots/glass-Studio.jpg"><img class="preview" src="screenshots/glass-Studio.jpg" width="1632" height="1030" loading="lazy" alt="Studio with translucent panels and a black Touch Bar preview using sample data"></a>
+      <a href="screenshots/glass-Studio.jpg"><img class="preview" src="screenshots/glass-Studio.jpg" width="1632" height="1029" loading="lazy" alt="Studio with translucent Liquid Glass panels, Mission Control properties, and an evenly spaced black Touch Bar preview"></a>
       <h3>Find a shortcut with ⌘F</h3>
       <p>Search Studio or Browse for a widget by name. Hide a pack to move it into More controls without changing your layout.</p>
       <h3>New Mac icon, first-run tutorial &amp; per-app native fallback</h3>
       <p>Source builds ship with the matching Touch Bar Studio desktop and menu bar icon, an automatic first-install tutorial popup, a Settings list for apps that keep Apple’s native Touch Bar (synced with the ⌘B menu bar toggle), Hardened Runtime, and smoother app-switch stability.</p>
       <div class="glass-links">
-        <a href="screenshots/glass-Setup.jpg">See first-run setup</a>
+        <a href="screenshots/glass-Setup.jpg">See first-run tutorial</a>
+        <a href="screenshots/settings-native-apps.jpg">See per-app native bar settings</a>
         <a href="screenshots/glass-Browse.jpg">See widget packs</a>
-        <a href="https://github.com/Caylum-Hudson/touch-bar-studio#build-from-source">Build the preview ↗</a>
+        <a href="tips.html">Read tips &amp; hidden settings →</a>
       </div>
     </section>
     <section id="guide">
@@ -125,12 +130,21 @@
     <section class="strip">
       <h2>Keep Apple’s controls &amp; app defaults.</h2>
       <p>Select macOS Control Strip above the preview to keep Apple’s expandable controls on the right—or tell Studio to step aside automatically for specific apps from the menu bar (<strong>Use native bar in current app</strong>) or <strong>Settings</strong> so they keep their own built-in Touch Bar.</p>
+      <a href="screenshots/settings-native-apps.jpg"><img class="preview" src="screenshots/settings-native-apps.jpg" width="1632" height="1029" loading="lazy" alt="Settings showing macOS Control Strip and Apps that use Apple’s native Touch Bar"></a>
       <div class="glass-links">
         <a href="screenshots/everyday-expanded.png">See the expanded preview →</a>
         <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#5-keep-an-apps-native-touch-bar">Keep an app’s native bar →</a>
       </div>
     </section>
+    <p class="star-note">Free &amp; open source. If Touch Bar Studio makes your Touch Bar useful again, a <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ star on GitHub</a> helps other MacBook Pro owners find it.</p>
   </main>
-  <footer><span>Touch Bar Studio · Built on MTMR Designer and MTMR</span><a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#troubleshooting">Troubleshooting</a></footer>
+  <footer>
+    <span>Touch Bar Studio · Built on MTMR Designer and MTMR</span>
+    <span class="footer-links">
+      <a href="tips.html">Tips &amp; hidden settings</a>
+      <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ Star on GitHub</a>
+      <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#troubleshooting">Troubleshooting</a>
+    </span>
+  </footer>
 </body>
 </html>

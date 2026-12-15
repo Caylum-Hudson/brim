@@ -69,7 +69,7 @@
  .studio-header {grid-template-columns:1fr auto auto}
 }
 @media(prefers-reduced-motion:no-preference) {
- [data-motion=subtle] :is(.app,.settings-page,.pack-browser-page) {animation:appear .16s ease-out}
+ [data-motion=subtle] :is(.app,.settings-page,.pack-browser-page,.tips-page) {animation:appear .16s ease-out}
  @keyframes appear {from {opacity:.45}to {opacity:1}}
 }
 
@@ -98,3 +98,25 @@
 .tutorial-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .tutorial-actions a {color:var(--studio-accent-text-color);text-decoration:none;font-weight:550}
 .tutorial-actions a:hover {text-decoration:underline}
+.star-nudge {position:absolute;top:74px;right:var(--edge);z-index:70;display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:999px;border:1px solid var(--studio-border);background:var(--studio-surface);color:var(--studio-muted);font-size:12px;box-shadow:0 8px 24px #0003}
+.star-nudge-icon {color:var(--studio-accent-text-color);font-size:12px;line-height:1}
+.star-nudge a {color:var(--studio-accent-text-color);text-decoration:none;font-weight:600;white-space:nowrap}
+.star-nudge a:hover {text-decoration:underline}
+.star-nudge button.plain {font-size:11.5px;color:var(--studio-muted);padding:2px 4px}
+.star-nudge button.plain:hover {color:var(--studio-text)}
+.tips-page {width:min(100%,1020px);padding:24px var(--edge) 48px;overflow-y:auto;align-self:center}
+.tips-heading {display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.tips-heading p {margin:4px 0 0}
+.tips-heading-actions {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tips-heading-actions a {color:var(--studio-accent-text-color);text-decoration:none;font-weight:550}
+.tips-heading-actions a:hover {text-decoration:underline}
+.tips-section {margin:0 0 24px}
+.tips-section h2 {font-size:15px;letter-spacing:-.2px;margin:0 0 12px;color:var(--studio-text)}
+.tips-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:780px) {.tips-grid {grid-template-columns:1fr}}
+.tip-card {display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:14px;border:1px solid var(--studio-border);background:var(--studio-surface)}
+.tip-card-top {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tip-badge {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:650;background:var(--studio-accent-soft);border:1px solid var(--studio-accent-border);color:var(--studio-accent-text-color);white-space:nowrap}
+.tip-card h3 {font-size:14px;margin:0;letter-spacing:-.2px}
+.tip-card p {margin:0;font-size:12.5px;line-height:1.5}
+.tip-action {align-self:flex-start;margin-top:auto;padding:5px 10px;font-size:12px}
