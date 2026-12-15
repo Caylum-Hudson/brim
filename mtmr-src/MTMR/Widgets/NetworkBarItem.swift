@@ -35,8 +35,8 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget {
     func startMonitoringProcess() {
         let pipe = Pipe()
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["netstat", "-w1", "-l", "en0"]
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/netstat")
+        process.arguments = ["-w1", "-l", "en0"]
         process.standardOutput = pipe
         let outputHandle = pipe.fileHandleForReading
         self.pipe = pipe

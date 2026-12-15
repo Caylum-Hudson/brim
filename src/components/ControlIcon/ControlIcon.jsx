@@ -14,8 +14,8 @@ const glyphs = {
 
 export default function ControlIcon({ type, className = '' }) {
   const [missingType, setMissingType] = useState(null);
-  const missing = missingType === type;
-  const fallback = glyphs[type] || '•';
+  const missing = missingType === type || typeof type !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(type);
+  const fallback = Object.hasOwn(glyphs,type) ? glyphs[type] : '•';
   if (missing) return <span className={`control-icon ${className}`} aria-hidden="true">{fallback}</span>;
-  return <img className={`control-icon ${className}`} src={`/control-icons/${type}.png`} alt="" aria-hidden="true" onError={() => setMissingType(type)} />;
+  return <img className={`control-icon ${className}`} src={`${import.meta.env.BASE_URL}control-icons/${type}.png`} alt="" aria-hidden="true" onError={() => setMissingType(type)} />;
 }

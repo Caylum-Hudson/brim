@@ -9,7 +9,17 @@
 import Cocoa
 import WebKit
 
-class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
+class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = action.request.url, url.scheme == AppSchemeHandler.scheme, url.host == "app", url.port == nil {
+            decisionHandler(.allow)
+            return
+        }
+        if action.navigationType == .linkActivated, let url = action.request.url, url.scheme == "https" {
+            NSWorkspace.shared.open(url)
+        }
+        decisionHandler(.cancel)
+    }
     static let shared = DesignerWindowController()
     static let launcher: DesignerWindowController = { let controller = DesignerWindowController(); controller.compact = true; return controller }()
     var compact = false
@@ -17,7 +27,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
     private var window: NSWindow?
     private var webView: WKWebView?
 
-    /// Returns the path to bundled web app files, or nil if not bundled (development mode).
+    /// Returns the path to bundled web app files, or nil if the bundle is incomplete.
     private var bundledWebAppURL: URL? {
         guard let resourcePath = Bundle.main.resourcePath else { return nil }
         let webAppPath = (resourcePath as NSString).appendingPathComponent("WebApp")
@@ -46,7 +56,9 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
         if compact {
             config.userContentController.addUserScript(WKUserScript(source:"document.documentElement.classList.add('compact-launcher');",injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
+#if DEBUG
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+#endif
 
         // Register custom scheme handler for bundled mode
         if let webRoot = bundledWebAppURL {
@@ -54,12 +66,17 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
             config.setURLSchemeHandler(handler, forURLScheme: AppSchemeHandler.scheme)
             NSLog("MTMR 2026: Using bundled web app from %@", webRoot.path)
         } else {
-            NSLog("MTMR 2026: No bundled web app found, using localhost:3001")
+            let alert = NSAlert()
+            alert.messageText = "Studio’s editor is missing"
+            alert.informativeText = "Reinstall the app or rebuild it with build-local.sh."
+            alert.runModal()
+            return
         }
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.autoresizingMask = [.width, .height]
         webView.uiDelegate = self
+        webView.navigationDelegate = self
         self.webView = webView
 
         // Create window
@@ -82,12 +99,11 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
 
         self.window = window
 
-        // Load the designer — bundled or dev server
+        // Load the designer from the app bundle
         if bundledWebAppURL != nil {
             let url = URL(string: "\(AppSchemeHandler.scheme)://app/index.html")!
             webView.load(URLRequest(url: url))
-        } else {
-            webView.load(URLRequest(url: URL(string: "http://localhost:3001")!))
+
         }
 
         window.makeKeyAndOrderFront(nil)

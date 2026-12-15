@@ -13,10 +13,10 @@ import Darwin
 class CPUBarItem: CustomButtonTouchBarItem {
     private let refreshInterval: TimeInterval
     private var refreshQueue: DispatchQueue? = DispatchQueue(label: "mtmr.cpu")
-    private let defaultSingleTapScript: NSAppleScript! = "activate application \"Activity Monitor\"\rtell application \"System Events\"\r\ttell process \"Activity Monitor\"\r\t\ttell radio button \"CPU\" of radio group 1 of group 2 of toolbar 1 of window 1 to perform action \"AXPress\"\r\tend tell\rend tell".appleScript
+    private let defaultSingleTapScript: NSAppleScript? = "activate application \"Activity Monitor\"\rtell application \"System Events\"\r\ttell process \"Activity Monitor\"\r\t\ttell radio button \"CPU\" of radio group 1 of group 2 of toolbar 1 of window 1 to perform action \"AXPress\"\r\tend tell\rend tell".appleScript
 
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: TimeInterval) {
-        self.refreshInterval = refreshInterval
+        self.refreshInterval = max(1,refreshInterval)
         super.init(identifier: identifier, title: "CPU")
                 
         // Set default image
@@ -28,10 +28,11 @@ class CPUBarItem: CustomButtonTouchBarItem {
         if actions.filter({ $0.trigger == .singleTap }).isEmpty {
             actions.append(ItemAction(
                 trigger: .singleTap,
-                defaultTapAction
+                { [weak self] in self?.defaultTapAction() }
             ))
         }
         
+        SystemMetrics.startMonitoring(.cpu)
         refreshAndSchedule()
     }
 
@@ -40,9 +41,10 @@ class CPUBarItem: CustomButtonTouchBarItem {
     }
     
     func refreshAndSchedule() {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             // Get CPU load
-            let usage = 100 - CPU.systemUsage().idle
+            guard let usage = SystemMetrics.snapshot().cpuUtilization else { return }
             let label = SystemMetrics.cpuUsageLabel(usage)
             guard label != "—" else {
                 return
@@ -64,7 +66,9 @@ class CPUBarItem: CustomButtonTouchBarItem {
                 attrTitle.addAttributes([.foregroundColor: color], range: NSRange(location: 0, length: attrTitle.length))
             }
             self.attributedTitle = attrTitle
-            self.backgroundColor = bgColor
+            if self.backgroundColor != bgColor {
+                self.backgroundColor = bgColor
+            }
             self.view.toolTip = "CPU usage: \(label)."
             self.view.setAccessibilityLabel("CPU usage")
         }
@@ -76,11 +80,12 @@ class CPUBarItem: CustomButtonTouchBarItem {
 
     func defaultTapAction() {
         refreshQueue?.async { [weak self] in
-            self?.defaultSingleTapScript.executeAndReturnError(nil)
+            self?.defaultSingleTapScript?.executeAndReturnError(nil)
         }
     }
     
     deinit {
+        SystemMetrics.stopMonitoring(.cpu)
         refreshQueue = nil
     }
 }
@@ -107,6 +112,7 @@ enum SystemMetrics {
     private static var monitorCounts: [Monitor: Int] = [:]
     private static var cpuTemperatureReader: AppleSMCTemperatureReader?
     private static var previousCPUTicks: [UInt32]?
+    private static let snapshotLock = NSLock()
     private static var cached = SystemMetricsSnapshot(cpuUtilization: nil, ramUsedBytes: nil, ramTotalBytes: ProcessInfo.processInfo.physicalMemory, gpuUtilization: nil, cpuTemperatureCelsius: nil)
 
     static func startMonitoring(_ monitor: Monitor) {
@@ -120,8 +126,10 @@ enum SystemMetrics {
                 let source = DispatchSource.makeTimerSource(queue: queue)
                 source.schedule(deadline: .now(), repeating: 2)
                 source.setEventHandler {
-                    cached = readSnapshot(includeCPU: (monitorCounts[.cpu] ?? 0) > 0, includeRAM: (monitorCounts[.ram] ?? 0) > 0, includeGPU: (monitorCounts[.gpu] ?? 0) > 0, includeCPUTemperature: (monitorCounts[.cpuTemperature] ?? 0) > 0)
-                    let sample = cached
+                    let sample = readSnapshot(includeCPU: (monitorCounts[.cpu] ?? 0) > 0, includeRAM: (monitorCounts[.ram] ?? 0) > 0, includeGPU: (monitorCounts[.gpu] ?? 0) > 0, includeCPUTemperature: (monitorCounts[.cpuTemperature] ?? 0) > 0)
+                    snapshotLock.lock()
+                    cached = sample
+                    snapshotLock.unlock()
                     DispatchQueue.main.async {
                         NotificationCenter.default.post(name: didUpdate, object: sample)
                     }
@@ -145,7 +153,11 @@ enum SystemMetrics {
         }
     }
 
-    static func snapshot() -> SystemMetricsSnapshot { queue.sync { cached } }
+    static func snapshot() -> SystemMetricsSnapshot {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return cached
+    }
     static var cpuTemperatureReadTiming: (inventoryMilliseconds: Double, sampleMilliseconds: Double)? {
         queue.sync {
             guard let reader = cpuTemperatureReader,

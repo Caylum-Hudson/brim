@@ -42,13 +42,9 @@ struct BarItemDefinition: Decodable {
         let parametersDecoder = SupportedTypesHolder.sharedInstance.lookup(by: type, actions: actions ?? [])
         var additionalParameters = try GeneralParameters(from: decoder).parameters
 
-        if let result = try? parametersDecoder(decoder),
-            case let (itemType, actions, action, longAction, parameters) = result {
-            parameters.forEach { if additionalParameters[$0] == nil { additionalParameters[$0] = $1 } }
-            self.init(type: itemType, actions: actions, action: action, legacyLongAction: longAction, additionalParameters: additionalParameters)
-        } else {
-            self.init(type: .staticButton(title: "unknown"), actions: [], action: .none, legacyLongAction: .none, additionalParameters: additionalParameters)
-        }
+        let (itemType, decodedActions, action, longAction, parameters) = try parametersDecoder(decoder)
+        parameters.forEach { if additionalParameters[$0] == nil { additionalParameters[$0] = $1 } }
+        self.init(type: itemType, actions: decodedActions, action: action, legacyLongAction: longAction, additionalParameters: additionalParameters)
     }
 }
 
@@ -293,7 +289,7 @@ enum ItemType: Decodable {
     case network(flip: Bool, units: String)
     case darkMode
     case swipe(direction: String, fingers: Int, minOffset: Float, sourceApple: SourceProtocol?, sourceBash: SourceProtocol?)
-    case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool)
+    case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool, interval: Double)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -444,17 +440,26 @@ enum ItemType: Decodable {
 
         case .weather:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 1800.0
+            guard interval.isFinite, interval >= 1.0, interval <= 86400.0 else {
+                throw DecodingError.dataCorruptedError(forKey: .refreshInterval, in: container, debugDescription: "refreshInterval must be between 1 and 86400 seconds")
+            }
             let units = try container.decodeIfPresent(String.self, forKey: .units) ?? "metric"
-            let api_key = try container.decodeIfPresent(String.self, forKey: .api_key) ?? "32c4256d09a4c52b38aecddba7a078f6"
+            let api_key = try container.decodeIfPresent(String.self, forKey: .api_key) ?? ""
             let icon_type = try container.decodeIfPresent(String.self, forKey: .icon_type) ?? "text"
             self = .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type)
             
         case .yandexWeather:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 1800.0
+            guard interval.isFinite, interval >= 1.0, interval <= 86400.0 else {
+                throw DecodingError.dataCorruptedError(forKey: .refreshInterval, in: container, debugDescription: "refreshInterval must be between 1 and 86400 seconds")
+            }
             self = .yandexWeather(interval: interval)
 
         case .currency:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 600.0
+            guard interval.isFinite, interval >= 1.0, interval <= 86400.0 else {
+                throw DecodingError.dataCorruptedError(forKey: .refreshInterval, in: container, debugDescription: "refreshInterval must be between 1 and 86400 seconds")
+            }
             let from = try container.decodeIfPresent(String.self, forKey: .from) ?? "RUB"
             let to = try container.decodeIfPresent(String.self, forKey: .to) ?? "USD"
             let full = try container.decodeIfPresent(Bool.self, forKey: .full) ?? false
@@ -465,6 +470,9 @@ enum ItemType: Decodable {
 
         case .music:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 5.0
+            guard interval.isFinite, interval >= 1.0, interval <= 86400.0 else {
+                throw DecodingError.dataCorruptedError(forKey: .refreshInterval, in: container, debugDescription: "refreshInterval must be between 1 and 86400 seconds")
+            }
             let disableMarquee = try container.decodeIfPresent(Bool.self, forKey: .disableMarquee) ?? false
             self = .music(interval: interval, disableMarquee: disableMarquee)
 
@@ -481,6 +489,10 @@ enum ItemType: Decodable {
         case .pomodoro:
             let workTime = try container.decodeIfPresent(Double.self, forKey: .workTime) ?? 1500.0
             let restTime = try container.decodeIfPresent(Double.self, forKey: .restTime) ?? 600.0
+            guard workTime.isFinite, workTime >= 1.0, workTime <= 86400.0,
+                  restTime.isFinite, restTime >= 1.0, restTime <= 86400.0 else {
+                throw DecodingError.dataCorruptedError(forKey: .workTime, in: container, debugDescription: "Pomodoro times must be between 1 and 86400 seconds")
+            }
             self = .pomodoro(workTime: workTime, restTime: restTime)
 
         case .network:
@@ -505,18 +517,11 @@ enum ItemType: Decodable {
             let maxToShow = try container.decodeIfPresent(Int.self, forKey: .maxToShow) ?? 3 // 1 indexed array.  Get the 1st, 2nd, 3rd event to display multiple notifications
             let autoResize = try container.decodeIfPresent(Bool.self, forKey: .autoResize) ?? false
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 60.0
-            self = .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize)
+            guard from.isFinite, to.isFinite, maxToShow >= 1, maxToShow <= 20, interval.isFinite, interval >= 1.0, interval <= 86400.0 else {
+                throw DecodingError.dataCorruptedError(forKey: .refreshInterval, in: container, debugDescription: "Invalid upnext parameters")
+            }
+            self = .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize, interval: interval)
         }
-    }
-}
-
-struct FailableDecodable<Base : Decodable> : Decodable {
-
-    let base: Base?
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        self.base = try? container.decode(Base.self)
     }
 }
 
@@ -570,10 +575,16 @@ struct Action: Decodable {
         switch type {
         case .some(.hidKey):
             let keycode = try container.decode(Int32.self, forKey: .keycode)
+            guard (0...255).contains(keycode) else {
+                throw DecodingError.dataCorruptedError(forKey: .keycode, in: container, debugDescription: "hidKey keycode out of range")
+            }
             value = .hidKey(keycode: keycode)
 
         case .some(.keyPress):
             let keycode = try container.decode(Int.self, forKey: .keycode)
+            guard (0...65535).contains(keycode) else {
+                throw DecodingError.dataCorruptedError(forKey: .keycode, in: container, debugDescription: "keyPress keycode out of range")
+            }
             let modifiers = try container.decodeIfPresent([String].self, forKey: .modifiers) ?? []
             value = modifiers.isEmpty ? .keyPress(keycode: keycode) : .modifiedKeyPress(keycode:keycode,modifiers:modifiers)
 
@@ -633,10 +644,16 @@ enum LegacyActionType: Decodable {
         switch type {
         case .some(.hidKey):
             let keycode = try container.decode(Int32.self, forKey: .keycode)
+            guard (0...255).contains(keycode) else {
+                throw DecodingError.dataCorruptedError(forKey: .keycode, in: container, debugDescription: "hidKey keycode out of range")
+            }
             self = .hidKey(keycode: keycode)
 
         case .some(.keyPress):
             let keycode = try container.decode(Int.self, forKey: .keycode)
+            guard (0...65535).contains(keycode) else {
+                throw DecodingError.dataCorruptedError(forKey: .keycode, in: container, debugDescription: "keyPress keycode out of range")
+            }
             self = .keyPress(keycode: keycode)
 
         case .some(.appleScript):
@@ -691,10 +708,16 @@ enum LegacyLongActionType: Decodable {
         switch longType {
         case .some(.hidKey):
             let keycode = try container.decode(Int32.self, forKey: .longKeycode)
+            guard (0...255).contains(keycode) else {
+                throw DecodingError.dataCorruptedError(forKey: .longKeycode, in: container, debugDescription: "hidKey keycode out of range")
+            }
             self = .hidKey(keycode: keycode)
 
         case .some(.keyPress):
             let keycode = try container.decode(Int.self, forKey: .longKeycode)
+            guard (0...65535).contains(keycode) else {
+                throw DecodingError.dataCorruptedError(forKey: .longKeycode, in: container, debugDescription: "keyPress keycode out of range")
+            }
             self = .keyPress(keycode: keycode)
 
         case .some(.appleScript):
@@ -759,6 +782,9 @@ struct GeneralParameters: Decodable {
         if let value = try container.decodeIfPresent(Bool.self, forKey: .autoFitContent) { result[.autoFitContent] = .autoFitContent(value) }
 
         if let value = try container.decodeIfPresent(CGFloat.self, forKey: .width) {
+            guard value.isFinite, value > 0, value <= 1085 else {
+                throw DecodingError.dataCorruptedError(forKey: .width, in: container, debugDescription: "width must be between 1 and 1085")
+            }
             result[.width] = .width(value)
         }
 

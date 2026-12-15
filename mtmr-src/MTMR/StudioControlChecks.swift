@@ -2,18 +2,6 @@ import Cocoa
 import ApplicationServices
 import WebKit
 
-private final class RecordingURLSchemeTask: NSObject, WKURLSchemeTask {
-    let request: URLRequest
-    private(set) var callbackCount=0
-    private(set) var statusCode: Int?
-    private(set) var finished=false
-    init(url: URL) { request=URLRequest(url:url) }
-    func didReceive(_ response: URLResponse) { callbackCount += 1; statusCode=(response as? HTTPURLResponse)?.statusCode }
-    func didReceive(_ data: Data) { callbackCount += 1 }
-    func didFinish() { callbackCount += 1; finished=true }
-    func didFailWithError(_ error: Error) { callbackCount += 1 }
-}
-
 struct ResolvePageCheckboxSnapshot {
     let role: String
     let label: String
@@ -70,8 +58,8 @@ enum ResolvePageDetection {
         return value
     }
     private static func axElement(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
-        guard let value=axValue(element,attribute) else { return nil }
-        return value as! AXUIElement
+        guard let value = axValue(element, attribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return unsafeBitCast(value, to: AXUIElement.self)
     }
     private static func axArray(_ element: AXUIElement, _ attribute: String) -> [AXUIElement]? {
         axValue(element,attribute) as? [AXUIElement]
@@ -93,8 +81,8 @@ enum StudioFocusRefreshPolicy {
         items.compactMap { source in
             if let pattern = source["matchAppId"] as? String {
                 guard let bundleIdentifier else { return nil }
-                guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-                let range = NSRange(location: 0, length: bundleIdentifier.count)
+                guard let regex = StudioStore.safeRegex(pattern) else { return nil }
+                let range = NSRange(location: 0, length: bundleIdentifier.utf16.count)
                 guard regex.firstMatch(in: bundleIdentifier, range: range) != nil else { return nil }
             }
 
@@ -113,7 +101,42 @@ enum StudioFocusRefreshPolicy {
 }
 
 /// Read-only runtime checks: decode defaults and render local status controls without sending actions.
+#if STUDIO_SELF_TEST
 enum StudioControlChecks {
+    static func runEditorCheck() {
+        _ = NSApplication.shared
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let root = Bundle.main.resourceURL!.appendingPathComponent("WebApp")
+        let isolatedDir = FileManager.default.temporaryDirectory.appendingPathComponent("TouchBarStudio-editor-selftest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: isolatedDir) }
+        let isolatedStore = StudioStore(directory: isolatedDir)
+        configuration.setURLSchemeHandler(AppSchemeHandler(webRoot:root, store: isolatedStore), forURLScheme:AppSchemeHandler.scheme)
+        let web = WKWebView(frame:NSRect(x:0,y:0,width:1100,height:760),configuration:configuration)
+        web.load(URLRequest(url:URL(string:"mtmr-app://app/index.html")!))
+        let deadline = Date().addingTimeInterval(20)
+        var ready = false
+        var pending = false
+        while !ready && Date() < deadline {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+            if pending || web.isLoading { continue }
+            pending = true
+            web.callAsyncJavaScript("""
+                if (!document.querySelector('.studio-shell')) return false;
+                const result = await fetch('/api/studio?statusOnly=1');
+                const status = await result.json();
+                const removed = await fetch('/api/open');
+                return result.ok && status.success && !status.workspace && removed.status === 404;
+                """, arguments:[:], in:nil, in:.page) { result in
+                pending = false
+                ready = (try? result.get() as? Bool) == true
+                if case let .failure(error) = result { print(error.localizedDescription) }
+            }
+        }
+        precondition(ready, "Bundled editor or read-only Studio bridge did not load")
+        print("PASS: bundled editor renders in WebKit, status fetch succeeds, removed routes return 404.")
+    }
+
     static func runWidgetLifecycleChecks() {
         runPomodoroCoordinatorChecks()
         let baselineSubscribers = Dictionary(uniqueKeysWithValues: [SystemMetrics.Monitor.cpu,.ram,.gpu,.cpuTemperature].map { ($0,SystemMetrics.monitorSubscriberCount(for:$0)) })
@@ -209,6 +232,13 @@ enum StudioControlChecks {
         precondition(StudioWorkspaceResponsePolicy.includesWorkspace(method:"GET",statusOnly:false))
         precondition(!StudioWorkspaceResponsePolicy.includesWorkspace(method:"GET",statusOnly:true))
         precondition(StudioWorkspaceResponsePolicy.includesWorkspace(method:"POST",statusOnly:true))
+        let store = StudioStore.shared
+        precondition(!store.validates([["type":"group","items":[["type":"staticButton","title":"X","action":"openUrl","url":"file:///tmp/test"]]]]))
+        precondition(!store.validates([["type":"staticButton","title":"X","executablePath":"unused"]]))
+        precondition(!store.validates([["type":"group","items":"invalid"]]))
+        precondition(store.validates([["type":"staticButton","title":"X","action":"openUrl","url":"https://example.org"]]))
+        precondition("\"title // kept\" /* gone */".stripComments().trim() == "\"title // kept\"")
+        precondition("#fff0".hexColor != nil && "#gg1234".hexColor == nil)
         let deadline=Date(timeIntervalSince1970:10_000)
         precondition(PomodoroBarItem.remainingSeconds(deadline:deadline,now:Date(timeIntervalSince1970:9_997.2))==3)
         precondition(PomodoroBarItem.remainingSeconds(deadline:deadline,now:Date(timeIntervalSince1970:10_000))==0)
@@ -356,40 +386,6 @@ enum StudioControlChecks {
             precondition(frames[0].width*scale>=90 && frames[1].width*scale>=140,"Resolve widget content floors must hold at Touch Bar capacity \(capacity)")
         }
         print("PASS: Resolve Color Bars uses direct spaced mode tabs and numeric sibling readouts; unsafe grade structures fail closed. Relative jog bounds and leaf-only menu dispatch pass. 90/140 pt native width floors hold at 685/1085 pt capacities.")
-    }
-
-    static func runPhotoRequestCancellationChecks() {
-        _ = NSApplication.shared
-        let directory=FileManager.default.temporaryDirectory.appendingPathComponent("TouchBarStudio-photo-task-selftest-\(UUID().uuidString)")
-        try! FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-        defer { try? FileManager.default.removeItem(at:directory) }
-        let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:4,pixelsHigh:4,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bitmapFormat:[],bytesPerRow:0,bitsPerPixel:0)!
-        try! bitmap.representation(using:.png,properties:[:])!.write(to:directory.appendingPathComponent("fixture.png"))
-        let handler=AppSchemeHandler(webRoot:directory)
-        let stopped=RecordingURLSchemeTask(url:URL(string:"mtmr-app://app/api/photos")!)
-        handler.startPhotoScan(stopped,folder:directory.path,selected:nil,folderLabel:directory.path)
-        handler.webView(WKWebView(frame:.zero),stop:stopped)
-        let stale=RecordingURLSchemeTask(url:URL(string:"mtmr-app://app/api/photos")!)
-        let latest=RecordingURLSchemeTask(url:URL(string:"mtmr-app://app/api/photos")!)
-        handler.startPhotoScan(stale,folder:directory.path,selected:nil,folderLabel:directory.path)
-        handler.startPhotoScan(latest,folder:directory.path,selected:nil,folderLabel:directory.path)
-        let scanTimeout=Date().addingTimeInterval(2)
-        while (!stale.finished || !latest.finished) && Date()<scanTimeout { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
-        precondition(stopped.callbackCount==0,"A stopped WebKit task must receive no late callbacks")
-        precondition(stale.finished && stale.statusCode==409,"A superseded scan must finish as stale without installing its map")
-        precondition(latest.finished && latest.statusCode==200,"The latest successful scan must complete")
-        precondition(!StudioStore.shared.photoFiles.isEmpty)
-        precondition(StudioStore.shared.photoFiles.values.allSatisfy{$0.deletingLastPathComponent().standardizedFileURL.path==directory.standardizedFileURL.path})
-        let installedFiles=StudioStore.shared.photoFiles
-        let failed=RecordingURLSchemeTask(url:URL(string:"mtmr-app://app/api/photos")!)
-        handler.startPhotoScan(failed,folder:directory.appendingPathComponent("missing").path,selected:nil,folderLabel:"missing")
-        let timeout=Date().addingTimeInterval(2)
-        while !failed.finished && Date()<timeout { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
-        precondition(failed.finished && failed.statusCode==400)
-        precondition(StudioStore.shared.photoFiles==installedFiles,"A failed asynchronous scan must preserve the previous photo map")
-        _ = StudioStore.shared.photos(folder:directory.appendingPathComponent("missing").path)
-        precondition(StudioStore.shared.photoFiles==installedFiles,"A failed synchronous scan must preserve the previous photo map")
-        print("PASS: stopped photo tasks receive no callbacks; only the latest successful scan installs a map; failed scans preserve the previous map.")
     }
 
     private static func objectReleasesAfterScope<T: AnyObject>(_ create: () -> T) -> Bool {
@@ -702,6 +698,7 @@ enum StudioControlChecks {
             let safe = StudioStore.shared.safeItems(items)
             precondition(safe.isEmpty == disabled.contains(key),"Unexpected filtering: \(key)")
             if safe.isEmpty { continue }
+            precondition(StudioStore.shared.validates(items), "The editor must be able to save every palette control: \(key)")
             let encoded = try JSONSerialization.data(withJSONObject:safe)
             let definitions = encoded.barItemDefinitions()
             precondition(definitions?.count == 1,"Could not decode \(key)")
@@ -833,3 +830,5 @@ enum StudioControlChecks {
         print("PASS: system metric calculations clamp invalid data and show explicit unavailable sensor values.")
     }
 }
+
+#endif

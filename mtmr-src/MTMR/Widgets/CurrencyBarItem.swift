@@ -16,9 +16,7 @@ class CurrencyBarItem: CustomButtonTouchBarItem {
     private var from: String
     private var to: String
     private var decimal: Int
-    private var decimalValue: Float32!
-    private var decimalString: String!
-    private var oldValue: Float32!
+    private var oldValue: Float32?
     private var full: Bool = false
 
     private let currencies = [
@@ -112,34 +110,24 @@ class CurrencyBarItem: CustomButtonTouchBarItem {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private var request: URLSessionDataTask?
     @objc func updateCurrency() {
-        let urlRequest = URLRequest(url: URL(string: "https://api.coinbase.com/v2/exchange-rates?currency=\(from)")!)
-
-        let task = URLSession.shared.dataTask(with: urlRequest) { data, _, error in
-            if error == nil {
-                do {
-                    let json = try JSONSerialization.jsonObject(with: data!, options: .mutableContainers) as! [String: AnyObject]
-                    var value: Float32!
-
-                    if let data_array = json["data"] as? [String: AnyObject] {
-                        if let rates = data_array["rates"] as? [String: AnyObject] {
-                            if let item = rates["\(self.to)"] as? String {
-                                value = Float32(item)
-                            }
-                        }
-                    }
-                    if value != nil {
-                        DispatchQueue.main.async {
-                            self.setCurrency(value: value!)
-                        }
-                    }
-                } catch let jsonError {
-                    print(jsonError.localizedDescription)
-                }
-            }
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.updateCurrency() }
+            return
         }
-
-        task.resume()
+        var components = URLComponents(string:"https://api.coinbase.com/v2/exchange-rates")
+        components?.queryItems = [URLQueryItem(name:"currency",value:from)]
+        guard let url = components?.url else { return }
+        let currency = to
+        request?.cancel()
+        request = URLSession.shared.dataTask(with:url) { [weak self] data, _, _ in
+            guard let data, let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  let body = json["data"] as? [String:Any], let rates = body["rates"] as? [String:String],
+                  let text = rates[currency], let value = Float32(text), value.isFinite else { return }
+            DispatchQueue.main.async { self?.setCurrency(value:value) }
+        }
+        request?.resume()
     }
 
     func setCurrency(value: Float32) {
@@ -154,8 +142,8 @@ class CurrencyBarItem: CustomButtonTouchBarItem {
         }
 
         oldValue = value
-        decimalValue  = (value * pow(10,Float(decimal))).rounded() / pow(10,Float(decimal))
-        decimalString = String(decimalValue)
+        let decimalValue = (value * pow(10,Float(decimal))).rounded() / pow(10,Float(decimal))
+        let decimalString = String(decimalValue)
 
         var title = ""
         if full {
@@ -164,13 +152,14 @@ class CurrencyBarItem: CustomButtonTouchBarItem {
             title = String(format: "%@%.2f", prefix, value)
         }
 
-        let regularFont = attributedTitle.attribute(.font, at: 0, effectiveRange: nil) as? NSFont ?? NSFont.systemFont(ofSize: 15)
+        let regularFont = (attributedTitle.length > 0 ? attributedTitle.attribute(.font, at:0, effectiveRange:nil) as? NSFont : nil) ?? NSFont.systemFont(ofSize:15)
         let newTitle = NSMutableAttributedString(string: title as String, attributes: [.foregroundColor: color, .font: regularFont, .baselineOffset: 1])
-        newTitle.setAlignment(.center, range: NSRange(location: 0, length: title.count))
+        newTitle.setAlignment(.center, range: NSRange(location: 0, length: title.utf16.count))
         attributedTitle = newTitle
     }
     
     deinit {
+        request?.cancel()
         activity.invalidate()
     }
 }

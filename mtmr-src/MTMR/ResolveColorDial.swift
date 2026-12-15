@@ -417,7 +417,7 @@ final class ResolveColorDialReader {
     private func axElement(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
         guard let value = axValue(element,attribute) else { return nil }
         guard CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return value as! AXUIElement
+        return unsafeBitCast(value, to: AXUIElement.self)
     }
     private func axString(_ element: AXUIElement, _ attribute: String) -> String? { axValue(element,attribute) as? String }
     private func axNumber(_ element: AXUIElement, _ attribute: String) -> Double? {

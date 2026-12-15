@@ -12,7 +12,6 @@ const contrast = (a, b) => {
   return (lighter + 0.05) / (darker + 0.05);
 };
 const foreground = color => contrast(color, '#000000') >= contrast(color, '#ffffff') ? '#000000' : '#ffffff';
-const contrastColor = (color, background) => contrast(color, background) >= 4.5 ? color : foreground(background);
 const readableAccent = (accent, background) => {
   if (contrast(accent, background) >= 4.5) return accent;
   const target = foreground(background) === '#000000' ? [0, 0, 0] : [255, 255, 255];
@@ -37,16 +36,25 @@ export function themeTokens(background, accent) {
   const light = textColor === '#000000';
   const target = light ? [0, 0, 0] : [255, 255, 255];
   const accentText = foreground(primary);
+  const surface = mix(bg, [255,255,255], light ? 0.82 : 0.055);
+  const defaultRaised = mix(bg, target, light ? 0.055 : 0.105);
+  const surfaceRaised = contrast(textColor, defaultRaised) >= 4.5
+    ? defaultRaised
+    : mix(bg, light ? [255, 255, 255] : [0, 0, 0], 0.12);
+  const mutedCandidate = light ? '#626572' : '#b9bac4';
+  const mutedColor = contrast(mutedCandidate, bg) >= 4.5 && contrast(mutedCandidate, surfaceRaised) >= 4.5 ? mutedCandidate : textColor;
   return {
     '--studio-bg': bg,
-    '--studio-surface': mix(bg, [255,255,255], light ? 0.82 : 0.055),
-    '--studio-surface-raised': mix(bg, target, light ? 0.055 : 0.105),
+    '--studio-surface': surface,
+    '--studio-surface-raised': surfaceRaised,
     '--studio-input': mix(bg, target, light ? 0.025 : 0.07),
     '--studio-text': textColor,
-    '--studio-muted': contrastColor(light ? '#626572' : '#b9bac4', bg),
+    '--studio-danger': light ? '#a32e21' : '#ffad9f',
+    '--studio-warning': light ? '#953b06' : '#ffcb88',
+    '--studio-muted': mutedColor,
     '--studio-border': light ? '#1924391b' : '#ffffff21',
     '--studio-accent': primary,
-    '--studio-accent-text-color': readableAccent(primary,bg),
+    '--studio-accent-text-color': readableAccent(primary, bg),
     '--studio-accent-soft': `${primary}24`,
     '--studio-accent-border': `${primary}80`,
     '--studio-accent-text': accentText,

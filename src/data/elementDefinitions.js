@@ -696,16 +696,16 @@ export const createElement = (typeOrKey, overrides = {}) => {
   // that preserves all original properties
   if (!definition) {
     return {
-      id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
       type: typeOrKey,
       ...overrides,
     };
   }
 
   return {
-    id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+    id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
     type: definition.type,
-    ...definition.defaultProps,
+    ...structuredClone(definition.defaultProps),
     ...overrides,
   };
 };

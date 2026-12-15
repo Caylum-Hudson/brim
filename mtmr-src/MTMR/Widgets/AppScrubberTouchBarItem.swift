@@ -65,6 +65,10 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
     @objc func hardReloadItems() {
         let snapshot = DockAppSnapshotSource.load(filter: filter, persistentIdentifiers: persistentAppIdentifiers)
         applications = snapshot.applications
@@ -156,11 +160,11 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     }
     
     public func switchToApp(app: DockItem) {
-        let bundleIdentifier = app.bundleIdentifier
-        if bundleIdentifier!.contains("file://") {
-            NSWorkspace.shared.openFile(bundleIdentifier!.replacingOccurrences(of: "file://", with: ""))
-        } else {
-            NSWorkspace.shared.launchApplication(withBundleIdentifier: bundleIdentifier!, options: [.default], additionalEventParamDescriptor: nil, launchIdentifier: nil)
+        guard let bundleIdentifier = app.bundleIdentifier, !bundleIdentifier.isEmpty else { return }
+        if bundleIdentifier.hasPrefix("file://"), let url = URL(string: bundleIdentifier) {
+            NSWorkspace.shared.open(url)
+        } else if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
+            NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
         }
         softReloadItems()
 
@@ -229,16 +233,16 @@ enum DockAppSnapshotSource {
             applications.append(DockItem(bundleIdentifier: bundleIdentifier, name: app.localizedName, icon: app.icon ?? icon(forBundleIdentifier: bundleIdentifier), pid: app.processIdentifier, running: true))
         }
         for bundleIdentifier in persistentIdentifiers where !runningIdentifiers.contains(bundleIdentifier) {
-            let appPath = NSWorkspace.shared.absolutePathForApplication(withBundleIdentifier: bundleIdentifier)
-            let name = appPath.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? bundleIdentifier
+            let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
+            let name = appURL?.deletingPathExtension().lastPathComponent ?? bundleIdentifier
             applications.append(DockItem(bundleIdentifier: bundleIdentifier, name: name, icon: icon(forBundleIdentifier: bundleIdentifier), running: false))
         }
         return DockAppsSnapshot(applications: applications)
     }
 
     static func icon(forBundleIdentifier bundleIdentifier: String? = nil, orPath path: String? = nil) -> NSImage {
-        if let bundleIdentifier, let appPath = NSWorkspace.shared.absolutePathForApplication(withBundleIdentifier: bundleIdentifier) {
-            return NSWorkspace.shared.icon(forFile: appPath)
+        if let bundleIdentifier, let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
+            return NSWorkspace.shared.icon(forFile: appURL.path)
         }
         if let path { return NSWorkspace.shared.icon(forFile: path) }
         let genericIcon = NSImage(contentsOfFile: "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericDocumentIcon.icns")
@@ -255,13 +259,17 @@ final class DockPreviewSnapshotCache {
     private var revision = 0
 
     init(snapshotProvider: @escaping (String?, [String]) -> DockAppsSnapshot = { filterPattern, persistentIdentifiers in
-        let filter = filterPattern.flatMap { try? NSRegularExpression(pattern: $0) }
+        let filter = filterPattern.flatMap { StudioStore.safeRegex($0) }
         return DockAppSnapshotSource.load(filter: filter, persistentIdentifiers: persistentIdentifiers)
     }) {
         self.snapshotProvider = snapshotProvider
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(invalidate), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
         center.addObserver(self, selector: #selector(invalidate), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+    }
+
+    deinit {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
     @objc private func invalidate() {
@@ -316,6 +324,7 @@ class DockBarItem: CustomButtonTouchBarItem {
     
     var isRunning = false {
         didSet {
+            killGestureRecognizer?.isEnabled = isRunning
             redrawDotView()
         }
     }
@@ -345,9 +354,13 @@ class DockBarItem: CustomButtonTouchBarItem {
         self.finishViewConfiguration = { [weak self] in
             guard let selfie = self else { return }
             selfie.dotView.layer?.cornerRadius = 1.5
-            selfie.view.addSubview(selfie.dotView)
+            if selfie.dotView.superview !== selfie.view {
+                selfie.view.addSubview(selfie.dotView)
+            }
             selfie.redrawDotView()
-            selfie.view.addGestureRecognizer(selfie.killGestureRecognizer)
+            if !selfie.view.gestureRecognizers.contains(selfie.killGestureRecognizer) {
+                selfie.view.addGestureRecognizer(selfie.killGestureRecognizer)
+            }
         }
     }
     
@@ -378,5 +391,9 @@ class DockBarItem: CustomButtonTouchBarItem {
     
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 }

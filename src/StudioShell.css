@@ -20,7 +20,7 @@
 .studio-shell button.primary {background:var(--studio-accent);color:var(--studio-primary-text);border:0;padding:10px 18px;font-weight:650}
 .studio-shell button.primary:hover {background:var(--studio-accent);filter:brightness(1.08)}
 .studio-shell :where(button.plain) {background:none;border:0;padding:4px;display:inline-flex;align-items:center;gap:7px}
-.studio-shell button.danger {color:light-dark(#a32e21,#ffad9f)}
+.studio-shell button.danger {color:var(--studio-danger)}
 .studio-shell input {min-width:0;accent-color:var(--studio-accent)}
 .studio-shell input[type=checkbox] {width:16px;height:16px}
 .studio-shell :focus-visible {outline:2px solid var(--studio-accent-text-color);outline-offset:2px}

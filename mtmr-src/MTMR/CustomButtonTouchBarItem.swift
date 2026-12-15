@@ -160,9 +160,8 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
         button.image = image
         view = button
 
-        view.addGestureRecognizer(longClick)
-        // view.addGestureRecognizer(singleClick)
-        view.addGestureRecognizer(multiClick)
+        if longClick.view !== view { view.addGestureRecognizer(longClick) }
+        if multiClick.view !== view { view.addGestureRecognizer(multiClick) }
         finishViewConfiguration()
         notifyStudioContentWidthDidChange()
     }
@@ -288,6 +287,7 @@ final class MultiClickGestureRecognizer: NSClickGestureRecognizer {
     override func touchesEnded(with event: NSEvent) {
         HapticFeedback.instance.tap(type: .back)
         super.touchesEnded(with: event)
+        NSObject.cancelPreviousPerformRequests(withTarget:self)
         _clickCount += 1
         
         var delayThreshold: TimeInterval // fine tune this as needed
@@ -312,6 +312,12 @@ final class MultiClickGestureRecognizer: NSClickGestureRecognizer {
         }
     }
 
+    override func touchesCancelled(with event: NSEvent) {
+        NSObject.cancelPreviousPerformRequests(withTarget:self)
+        _clickCount = 0
+        super.touchesCancelled(with:event)
+    }
+
     @objc private func _resetAndPerformActionIfNecessary() {
         if _clickCount == 1 {
             _ = target?.perform(_action)
@@ -330,7 +336,8 @@ class LongPressGestureRecognizer: NSPressGestureRecognizer {
     override func touchesBegan(with event: NSEvent) {
         timerInvalidate()
         
-        let touches = event.touches(for: self.view!)
+        guard let view else { return }
+        let touches = event.touches(for:view)
         if touches.count == 1 { // to prevent it for built-in two/three-finger gestures
             timer = Timer.scheduledTimer(timeInterval: recognizeTimeout, target: self, selector: #selector(self.onTimer), userInfo: nil, repeats: false)
         }
@@ -375,7 +382,7 @@ class LongPressGestureRecognizer: NSPressGestureRecognizer {
 extension String {
     var defaultTouchbarAttributedString: NSAttributedString {
         let attrTitle = NSMutableAttributedString(string: self, attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 15, weight: .regular), .baselineOffset: 1])
-        attrTitle.setAlignment(.center, range: NSRange(location: 0, length: count))
+        attrTitle.setAlignment(.center, range: NSRange(location: 0, length: utf16.count))
         return attrTitle
     }
 }

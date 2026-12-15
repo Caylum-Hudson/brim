@@ -29,8 +29,8 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
         "snow": "🌨",
         "fog": "🌫"
     ]
-    private var location: CLLocation!
-    private var prevLocation: CLLocation!
+    private var location: CLLocation?
+    private var prevLocation: CLLocation?
     private var manager: CLLocationManager!
     private var updateWeatherTask: URLSessionDataTask?
 
@@ -40,7 +40,7 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
 
         super.init(identifier: identifier, title: "⏳")
 
-        let status = CLLocationManager.authorizationStatus()
+        let status = CLLocationManager().authorizationStatus
         if status == .restricted || status == .denied {
             print("User permission not given")
             return
@@ -67,7 +67,7 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
         if actions.filter({ $0.trigger == .singleTap }).isEmpty {
             actions.append(ItemAction(
                 trigger: .singleTap,
-                defaultTapAction
+                { [weak self] in self?.defaultTapAction() }
             ))
         }
     }
@@ -77,12 +77,17 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
     }
 
     @objc func updateWeather() {
-        var urlRequest = URLRequest(url: URL(string: getWeatherUrl())!)
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.updateWeather() }
+            return
+        }
+        guard let url = getWeatherUrl() else { return }
+        var urlRequest = URLRequest(url:url)
         urlRequest.addValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/75.0.3770.100 Safari/537.36", forHTTPHeaderField: "user-agent") // important for the right format
 
         updateWeatherTask?.cancel()
-        updateWeatherTask = URLSession.shared.dataTask(with: urlRequest) { data, _, error in
-            guard error == nil, let response = data?.utf8string else {
+        updateWeatherTask = URLSession.shared.dataTask(with: urlRequest) { [weak self] data, _, error in
+            guard let self, error == nil, let response = data?.utf8string else {
                 return
             }
 //            print(response)
@@ -95,13 +100,13 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
             var icon: String?
             matches = response.matchingStrings(regex: "\"condition\":\"(.*?)\"")
             icon = matches.first?.item(at: 1)
-            if let _ = icon, let test = self.iconsSource[icon!] {
+            if let key = icon, let test = self.iconsSource[key] {
                 icon = test
             }
 
-            if temperature != nil {
+            if let temperature {
                 DispatchQueue.main.async {
-                    self.setWeather(text: "\(icon ?? "?") \(temperature!)\(self.unitsStr)")
+                    self.setWeather(text: "\(icon ?? "?") \(temperature)\(self.unitsStr)")
                 }
             }
         }
@@ -109,12 +114,15 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
         updateWeatherTask?.resume()
     }
 
-    func getWeatherUrl() -> String {
-        if location != nil {
-            return "https://yandex.ru/pogoda/?lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&lang=ru"
-        } else {
-            return "https://yandex.ru/pogoda/?lang=ru" // Yandex will try to determine your location by default
+    func getWeatherUrl() -> URL? {
+        var components = URLComponents(string:"https://yandex.ru/pogoda/")
+        var query = [URLQueryItem(name:"lang",value:"ru")]
+        if let location {
+            query.append(URLQueryItem(name:"lat",value:String(location.coordinate.latitude)))
+            query.append(URLQueryItem(name:"lon",value:String(location.coordinate.longitude)))
         }
+        components?.queryItems = query
+        return components?.url
     }
 
     func setWeather(text: String) {
@@ -122,14 +130,13 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
     }
 
     func defaultTapAction() {
-        print(getWeatherUrl())
-        if let url = URL(string: getWeatherUrl()) {
+        if let url = getWeatherUrl() {
             NSWorkspace.shared.open(url)
         }
     }
 
     func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        let lastLocation = locations.last!
+        guard let lastLocation = locations.last else { return }
         location = lastLocation
         if prevLocation == nil {
             updateWeather()
@@ -146,6 +153,9 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
     }
 
     deinit {
+        updateWeatherTask?.cancel()
+        manager?.delegate = nil
+        manager?.stopUpdatingLocation()
         activity.invalidate()
     }
 }

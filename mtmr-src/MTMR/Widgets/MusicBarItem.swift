@@ -72,59 +72,44 @@ class MusicBarItem: CustomButtonTouchBarItem {
                 if musicPlayer.isRunning {
                     if ident == .Spotify {
                         let mp = (musicPlayer as SpotifyApplication)
-                        mp.playpause!()
+                        mp.playpause?()
                         return
                     } else if ident == .iTunes {
                         let mp = (musicPlayer as iTunesApplication)
-                        mp.playpause!()
+                        mp.playpause?()
                         return
                     } else if ident == .Music {
                         let mp = (musicPlayer as MusicApplication)
-                        mp.playpause!()
+                        mp.playpause?()
                         return
                     } else if ident == .VOX {
                         let mp = (musicPlayer as VoxApplication)
-                        mp.playpause!()
+                        mp.playpause?()
                         return
                     } else if ident == .Safari {
                         // You must enable the 'Allow JavaScript from Apple Events' option in Safari's Develop menu to use 'do JavaScript'.
                         let safariApplication = musicPlayer as SafariApplication
                         let safariWindows = safariApplication.windows?().compactMap({ $0 as? SafariWindow })
-                        for window in safariWindows! {
-                            for tab in window.tabs!() {
-                                let tab = tab as! SafariTab
-                                if (tab.URL?.starts(with: "https://music.yandex.ru"))! {
-                                    _ = safariApplication.doJavaScript!("document.getElementsByClassName('player-controls__btn_play')[0].click()", in: tab)
+                        for window in safariWindows ?? [] {
+                            guard let tabs = window.tabs?() else { continue }
+                            for tab in tabs {
+                                guard let tab = tab as? SafariTab,
+                                      let urlString = tab.URL,
+                                      let url = URL(string: urlString),
+                                      let host = url.host?.lowercased() else { continue }
+                                if host == "music.yandex.ru" {
+                                    _ = safariApplication.doJavaScript?("document.getElementsByClassName('player-controls__btn_play')[0].click()", in: tab)
                                     return
-                                } else if (tab.URL?.starts(with: "https://vk.com/audios"))! || (tab.URL?.starts(with: "https://vk.com/music"))! {
-                                    _ = safariApplication.doJavaScript!("document.getElementsByClassName('audio_page_player_play')[0].click()", in: tab)
+                                } else if host == "vk.com", url.path.hasPrefix("/audios") || url.path.hasPrefix("/music") {
+                                    _ = safariApplication.doJavaScript?("document.getElementsByClassName('audio_page_player_play')[0].click()", in: tab)
                                     return
-                                } else if (tab.URL?.starts(with: "https://www.youtube.com/watch"))! {
-                                    _ = safariApplication.doJavaScript!("document.getElementById('movie_player').click()", in: tab)
+                                } else if host == "www.youtube.com", url.path.hasPrefix("/watch") {
+                                    _ = safariApplication.doJavaScript?("document.getElementById('movie_player').click()", in: tab)
                                     return
                                 }
                             }
                         }
                     }
-                    //                    else if (ident == .Chrome) {
-                    //                        let chromeApplication = musicPlayer as GoogleChromeApplication
-                    //                        let chromeWindows = chromeApplication.windows?().compactMap({ $0 as? GoogleChromeWindow })
-                    //                        for window in chromeWindows! {
-                    //                            for tab in window.tabs!() {
-                    //                                let tab = tab as! GoogleChromeTab
-                    //                                if (tab.URL?.starts(with: "https://music.yandex.ru"))! {
-                    //                                    chromeApplication.executeJavaScript!(javascript: "document.getElementsByClassName('player-controls__btn_play')[0].click()")
-                    //                                    break
-                    //                                } else if ((tab.URL?.starts(with: "https://vk.com/audios"))! || (tab.URL?.starts(with: "https://vk.com/music"))!) {
-                    //                                    chromeApplication.executeJavaScript!(javascript: "document.getElementsByClassName('audio_page_player_ctrl')[0].click()")
-                    //                                    break
-                    //                                } else if (tab.URL?.starts(with: "https://www.youtube.com/watch"))! {
-                    //                                    chromeApplication.executeJavaScript!(javascript: "alert(document.title)") // , id: tab
-                    //                                    break // document.getElementById('movie_player').click()
-                    //                                }
-                    //                            }
-                    //                        }
-                    //                    }
                     break
                 }
             }
@@ -137,41 +122,42 @@ class MusicBarItem: CustomButtonTouchBarItem {
                 if musicPlayer.isRunning {
                     if ident == .Spotify {
                         let mp = (musicPlayer as SpotifyApplication)
-                        mp.nextTrack!()
+                        mp.nextTrack?()
                         updatePlayer()
                         return
                     } else if ident == .iTunes {
                         let mp = (musicPlayer as iTunesApplication)
-                        mp.nextTrack!()
+                        mp.nextTrack?()
                         updatePlayer()
                         return
                     } else if ident == .Music {
                         let mp = (musicPlayer as MusicApplication)
-                        mp.nextTrack!()
+                        mp.nextTrack?()
                         updatePlayer()
                         return
                     } else if ident == .VOX {
                         let mp = (musicPlayer as VoxApplication)
-                        mp.next!()
+                        mp.next?()
                         updatePlayer()
                         return
                     } else if ident == .Safari {
                         // You must enable the 'Allow JavaScript from Apple Events' option in Safari's Develop menu to use 'do JavaScript'.
                         let safariApplication = musicPlayer as SafariApplication
                         let safariWindows = safariApplication.windows?().compactMap({ $0 as? SafariWindow })
-                        for window in safariWindows! {
-                            for tab in window.tabs!() {
-                                let tab = tab as! SafariTab
-                                if (tab.URL?.starts(with: "https://music.yandex.ru"))! {
-                                    _ = safariApplication.doJavaScript!("document.getElementsByClassName('player-controls__btn_next')[0].click()", in: tab)
+                        for window in safariWindows ?? [] {
+                            guard let tabs = window.tabs?() else { continue }
+                            for tab in tabs {
+                                guard let tab = tab as? SafariTab else { continue }
+                                if (tab.URL?.starts(with: "https://music.yandex.ru") ?? false) {
+                                    _ = safariApplication.doJavaScript?("document.getElementsByClassName('player-controls__btn_next')[0].click()", in: tab)
                                     updatePlayer()
                                     return
-                                } else if (tab.URL?.starts(with: "https://vk.com/audios"))! || (tab.URL?.starts(with: "https://vk.com/music"))! {
-                                    _ = safariApplication.doJavaScript!("document.getElementsByClassName('audio_page_player_next')[0].click()", in: tab)
+                                } else if (tab.URL?.starts(with: "https://vk.com/audios") ?? false) || (tab.URL?.starts(with: "https://vk.com/music") ?? false) {
+                                    _ = safariApplication.doJavaScript?("document.getElementsByClassName('audio_page_player_next')[0].click()", in: tab)
                                     updatePlayer()
                                     return
-                                } else if (tab.URL?.starts(with: "https://www.youtube.com/watch"))! {
-                                    _ = safariApplication.doJavaScript!("document.getElementsByClassName('ytp-next-button')[0].click()", in: tab)
+                                } else if (tab.URL?.starts(with: "https://www.youtube.com/watch") ?? false) {
+                                    _ = safariApplication.doJavaScript?("document.getElementsByClassName('ytp-next-button')[0].click()", in: tab)
                                     updatePlayer()
                                     return
                                 }
@@ -189,17 +175,17 @@ class MusicBarItem: CustomButtonTouchBarItem {
                 if musicPlayer.isRunning {
                     if ident == .Spotify {
                         let mp = (musicPlayer as SpotifyApplication)
-                        mp.previousTrack!()
+                        mp.previousTrack?()
                         updatePlayer()
                         return
                     } else if ident == .iTunes {
                         let mp = (musicPlayer as iTunesApplication)
-                        mp.previousTrack!()
+                        mp.previousTrack?()
                         updatePlayer()
                         return
                     } else if ident == .Music {
                         let mp = (musicPlayer as MusicApplication)
-                        mp.previousTrack!()
+                        mp.previousTrack?()
                         updatePlayer()
                         return
                     }
@@ -237,19 +223,20 @@ class MusicBarItem: CustomButtonTouchBarItem {
                     } else if ident == .Safari {
                         let safariApplication = musicPlayer as SafariApplication
                         let safariWindows = safariApplication.windows?().compactMap({ $0 as? SafariWindow })
-                        for window in safariWindows! {
-                            for tab in window.tabs!() {
-                                let tab = tab as! SafariTab
-                                if (tab.URL?.starts(with: "https://music.yandex.ru"))! {
-                                    //                                    if (!(tab.name?.hasSuffix("на Яндекс.Музыке"))!) {
-                                    tempTitle = (tab.name)!
+                        for window in safariWindows ?? [] {
+                            guard let tabs = window.tabs?() else { continue }
+                            for tab in tabs {
+                                guard let tab = tab as? SafariTab else { continue }
+                                if (tab.URL?.starts(with: "https://music.yandex.ru") ?? false) {
+                                    //                                    if (?(tab.name?.hasSuffix("на Яндекс.Музыке") ?? false)) {
+                                    tempTitle = tab.name ?? ""
                                     break
                                     //                                    }
-                                } else if (tab.URL?.starts(with: "https://vk.com/audios"))! || (tab.URL?.starts(with: "https://vk.com/music"))! {
-                                    tempTitle = (tab.name)!
+                                } else if (tab.URL?.starts(with: "https://vk.com/audios") ?? false) || (tab.URL?.starts(with: "https://vk.com/music") ?? false) {
+                                    tempTitle = tab.name ?? ""
                                     break
-                                } else if (tab.URL?.starts(with: "https://www.youtube.com/watch"))! {
-                                    tempTitle = (tab.name)!
+                                } else if (tab.URL?.starts(with: "https://www.youtube.com/watch") ?? false) {
+                                    tempTitle = tab.name ?? ""
                                     break
                                 }
                             }
@@ -257,19 +244,20 @@ class MusicBarItem: CustomButtonTouchBarItem {
                     } else if ident == .Chrome {
                         let chromeApplication = musicPlayer as GoogleChromeApplication
                         let chromeWindows = chromeApplication.windows?().compactMap({ $0 as? GoogleChromeWindow })
-                        for window in chromeWindows! {
-                            for tab in window.tabs!() {
-                                let tab = tab as! GoogleChromeTab
-                                if (tab.URL?.starts(with: "https://music.yandex.ru"))! {
-                                    if !(tab.title?.hasSuffix("на Яндекс.Музыке"))! {
-                                        tempTitle = tab.title!
+                        for window in chromeWindows ?? [] {
+                            guard let tabs = window.tabs?() else { continue }
+                            for tab in tabs {
+                                guard let tab = tab as? GoogleChromeTab else { continue }
+                                if (tab.URL?.starts(with: "https://music.yandex.ru") ?? false) {
+                                    if !(tab.title?.hasSuffix("на Яндекс.Музыке") ?? false) {
+                                        tempTitle = tab.title ?? ""
                                         break
                                     }
-                                } else if (tab.URL?.starts(with: "https://vk.com/audios"))! || (tab.URL?.starts(with: "https://vk.com/music"))! {
-                                    tempTitle = tab.title!
+                                } else if (tab.URL?.starts(with: "https://vk.com/audios") ?? false) || (tab.URL?.starts(with: "https://vk.com/music") ?? false) {
+                                    tempTitle = tab.title ?? ""
                                     break
-                                } else if (tab.URL?.starts(with: "https://www.youtube.com/watch"))! {
-                                    tempTitle = tab.title!
+                                } else if (tab.URL?.starts(with: "https://www.youtube.com/watch") ?? false) {
+                                    tempTitle = tab.title ?? ""
                                     break
                                 }
                             }
@@ -296,8 +284,8 @@ class MusicBarItem: CustomButtonTouchBarItem {
                         titleUpdated = true
                     }
                     if let _ = tempTitle.ifNotEmpty,
-                        let appPath = NSWorkspace.shared.absolutePathForApplication(withBundleIdentifier: ident.rawValue) {
-                        let image = NSWorkspace.shared.icon(forFile: appPath)
+                        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ident.rawValue) {
+                        let image = NSWorkspace.shared.icon(forFile: appURL.path)
                         image.size = self.iconSize
                         self.image = image
                         iconUpdated = true

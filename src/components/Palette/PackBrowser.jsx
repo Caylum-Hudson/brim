@@ -11,7 +11,10 @@ export default function PackBrowser() {
     try { return normalizeControlPackPreferences(JSON.parse(localStorage.getItem('mtmr-control-packs'))); }
     catch { return normalizeControlPackPreferences(null); }
   });
-  useEffect(() => { localStorage.setItem('mtmr-control-packs', JSON.stringify(preferences)); }, [preferences]);
+  useEffect(() => {
+    try { localStorage.setItem('mtmr-control-packs', JSON.stringify(preferences)); }
+    catch { console.warn('Could not save widget pack preferences.'); }
+  }, [preferences]);
   const search = query.trim().toLowerCase();
   const packs = controlPacks.filter(pack => [pack.label,pack.description,...pack.controls.map(item=>item.label)].some(value=>value.toLowerCase().includes(search))).sort((a,b)=>{
     if (sort === 'most') return b.controls.length-a.controls.length || a.label.localeCompare(b.label);

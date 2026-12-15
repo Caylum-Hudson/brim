@@ -10,7 +10,7 @@ class TimeTouchBarItem: CustomButtonTouchBarItem {
             dateFormatter.locale = Locale(identifier: locale)
         }
         if let abbr = timeZone {
-            dateFormatter.timeZone = TimeZone(abbreviation: abbr)
+            dateFormatter.timeZone = TimeZone(identifier: abbr) ?? TimeZone(abbreviation: abbr)
         }
         super.init(identifier: identifier, title: " ")
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.updateTime() }

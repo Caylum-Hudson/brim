@@ -150,7 +150,7 @@ private enum ResolveTimelineMenuAccess {
     private static func axElement(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
         guard let value = axValue(element,attribute) else { return nil }
         guard CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return value as! AXUIElement
+        return unsafeBitCast(value, to: AXUIElement.self)
     }
     private static func axArray(_ element: AXUIElement, _ attribute: String) -> [AXUIElement]? { axValue(element,attribute) as? [AXUIElement] }
     private static func axString(_ element: AXUIElement, _ attribute: String) -> String? { axValue(element,attribute) as? String }

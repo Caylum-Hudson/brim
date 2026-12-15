@@ -57,11 +57,10 @@ class HapticFeedback {
         }
 
         // Let's find our Haptic device
-        self.possibleDeviceIDs.forEach {(deviceID) in
-            let actuatorRef = MTActuatorCreateFromDeviceID(deviceID).takeRetainedValue()
-
-            if actuatorRef != nil {
-                self.actuatorRef = actuatorRef
+        for id in possibleDeviceIDs {
+            if let device = MTActuatorCreateFromDeviceID(id) {
+                actuatorRef = device.takeRetainedValue()
+                break
             }
         }
     }
@@ -87,13 +86,9 @@ class HapticFeedback {
     func tap(type: HapticType) {
         guard let actuator = getActuatorIfPosible() else { return }
 
+        defer { _ = MTActuatorClose(actuator) }
         guard MTActuatorActuate(actuator, type.rawValue, 0, 0, 0) == kIOReturnSuccess else {
             print("guard MTActuatorActuate")
-            return
-        }
-
-        guard MTActuatorClose(actuator) == kIOReturnSuccess else {
-            print("guard MTActuatorClose")
             return
         }
     }

@@ -1,3 +1,19 @@
+import {normalizeAlignment} from './positionLayout.js';
+let sequence = 0;
+const nextId = () => 'editor-' + Date.now() + '-' + sequence++;
+
+export function duplicateControl(item) {
+  const copy = cloneWithoutRuntimeIdentity(structuredClone(item));
+  delete copy.studioPosition;
+  const assignIds = node => {
+    node.id = nextId();
+    node.actions?.forEach(action => { action.id = nextId(); });
+    node.items?.forEach(assignIds);
+  };
+  assignIds(copy);
+  return copy;
+}
+
 // JSON Generator for MTMR Configuration
 // Converts internal state to MTMR-compatible JSON format
 import { systemMonitorConfigurationSignature } from './systemMonitorRuntimePreview.js';
@@ -31,6 +47,8 @@ const generateItemJSON = (item) => {
   if (!item || !item.type) return null;
 
   const { id: _editorId, ...preserved } = item;
+  delete preserved.bordered;
+  if (preserved.width == null) delete preserved.width;
   delete preserved.studioId;
   delete preserved.studioPreviewSignature;
   delete preserved.preserveStudioId;
@@ -50,7 +68,7 @@ const generateItemJSON = (item) => {
 
   // Always include align property - MTMR needs this for positioning
   // Default to 'center' if not specified
-  result.align = item.align || 'center';
+  result.align = normalizeAlignment(item.align);
 
   if (item.bordered !== undefined && (item.bordered !== true || item.type === 'timeButton')) {
     result.bordered = item.bordered;
@@ -238,7 +256,7 @@ const stripComments = (str) => {
     const nextChar = str[i + 1];
 
     // Handle string boundaries
-    if (!inString && (char === '"' || char === "'")) {
+    if (!inString && char === '"') {
       inString = true;
       stringChar = char;
       result += char;
@@ -283,15 +301,10 @@ const stripComments = (str) => {
 
     // Handle multi-line comment
     if (char === '/' && nextChar === '*') {
-      i += 2;
-      while (i < str.length - 1) {
-        if (str[i] === '*' && str[i + 1] === '/') {
-          i += 2;
-          break;
-        }
-        i++;
-      }
-      if (i >= str.length - 1) i = str.length;
+      const end = str.indexOf('*/', i + 2);
+      if (end < 0) throw new SyntaxError('Unterminated block comment');
+      i = end + 2;
+      result += ' ';
       continue;
     }
 
@@ -372,13 +385,13 @@ const parseItem = (item, index) => {
 
   const result = {
     ...item,
-    id: `item-${Date.now()}-${index}-${Math.random().toString(36).substr(2, 9)}`,
+    id: `item-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 11)}`,
     type: item.type,
   };
 
   // Copy common properties
   if (item.width !== undefined) result.width = item.width;
-  if (item.align) result.align = item.align;
+  if (item.align !== undefined) result.align = normalizeAlignment(item.align);
   if (item.bordered !== undefined) result.bordered = item.bordered;
   if (item.background) result.background = item.background;
   if (item.title) result.title = item.title;
@@ -412,9 +425,9 @@ const parseItem = (item, index) => {
 
   // Parse actions
   if (item.actions && Array.isArray(item.actions)) {
-    result.actions = item.actions.map((action, actionIndex) => ({
-      id: `action-${Date.now()}-${actionIndex}`,
+    result.actions = item.actions.map(action => ({
       ...action,
+      id: nextId(),
     }));
   }
 
@@ -446,7 +459,7 @@ export const validateJSON = (jsonString) => {
     }
 
     parsed.forEach((item, index) => {
-      if (!item.type) {
+      if (!item || typeof item !== 'object' || !item.type) {
         errors.push(`Item at index ${index} is missing required "type" property`);
       }
     });

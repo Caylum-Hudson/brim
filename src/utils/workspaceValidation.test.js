@@ -56,3 +56,46 @@ test('malformed restore is refused instead of yielding empty editor profiles', (
   assert.equal(restoreWorkspaceProfiles(malformed), null);
   assert.equal(restoreWorkspaceProfiles(validWorkspace()).default.items[0].type, 'staticButton');
 });
+
+test('workspace settings and nested colors cannot load remote resources', () => {
+  const workspace = validWorkspace();
+  workspace.settings = {image:'https://example.org/image.png'};
+  assert.ok(workspaceImportError(workspace));
+  workspace.settings.image = 'data:image/png;base64,AAAA';
+  assert.equal(workspaceImportError(workspace),null);
+  workspace.profiles.default.items = [{type:'group',items:[{type:'play',background:'url(https://example.org)'}]}];
+  assert.ok(workspaceImportError(workspace));
+});
+
+test('reserved profile names and duplicate trimmed identifiers are rejected', () => {
+  const workspace = validWorkspace();
+  workspace.profiles.other = {...workspace.profiles.resolve,bundleId:' com.blackmagic-design.DaVinciResolve '};
+  assert.ok(workspaceImportError(workspace));
+  delete workspace.profiles.other;
+  workspace.profiles.constructor = {items:[],enabled:false};
+  assert.ok(workspaceImportError(workspace));
+});
+
+test('wrong-typed control, profile, image, and settings fields are rejected', () => {
+  const cases = [
+    w => { w.profiles.default.items = [{type:'staticButton', title:123}]; },
+    w => { w.profiles.default.items = [{type:'timeButton', formatTemplate:123}]; },
+    w => { w.profiles.default.items = [{type:'play', items:{}}]; },
+    w => { w.profiles.default.items = [{type:'play', actions:'bad'}]; },
+    w => { w.profiles.default.items = [{type:'staticButton', image:{filePath:'/etc/passwd'}}]; },
+    w => { w.profiles.default.name = {bad:true}; },
+    w => { w.settings = {previewScalePercent:'bad'}; },
+    w => { w.settings = {accent:123}; },
+    w => { w.settings = {keepControlStrip:'yes'}; },
+    w => {
+      let node = {type:'play'};
+      for (let i = 0; i < 10; i++) node = {type:'group', items:[node]};
+      w.profiles.default.items = [node];
+    },
+  ];
+  for (const mutate of cases) {
+    const workspace = validWorkspace();
+    mutate(workspace);
+    assert.ok(workspaceImportError(workspace), 'expected malformed workspace to be rejected');
+  }
+});

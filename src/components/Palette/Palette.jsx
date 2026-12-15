@@ -16,7 +16,10 @@ export default function Palette() {
     try { return normalizeControlPackPreferences(JSON.parse(localStorage.getItem('mtmr-control-packs'))); }
     catch { return normalizeControlPackPreferences(null); }
   });
-  useEffect(() => { localStorage.setItem('mtmr-control-packs', JSON.stringify(prefs)); }, [prefs]);
+  useEffect(() => {
+    try { localStorage.setItem('mtmr-control-packs', JSON.stringify(prefs)); }
+    catch { console.warn('Could not save widget pack preferences.'); }
+  }, [prefs]);
   const search = query.trim().toLowerCase();
   const matches = control => [control.key, control.label, control.benefit].some(text => text.toLowerCase().includes(search));
   const filter = packs => packs.map(pack => ({
@@ -26,7 +29,7 @@ export default function Palette() {
   const mine = custom.enabled ? custom.widgets.filter(w=>('my widgets '+w.name+' '+shortcut(w)).toLowerCase().includes(search)) : [];
   const groups = filter(visibleControlPacks(prefs));
   const hidden = filter(hiddenControlPacks(prefs));
-  const favorites = controlPacks.flatMap(pack=>pack.controls).filter(c=>prefs.favorites.includes(c.key) && matches(c));
+  const favorites = controlPacks.filter(pack => prefs.installed.includes(pack.id)).flatMap(pack => pack.controls).filter(c => prefs.favorites.includes(c.key));
   const toggle = (field,key) => setPrefs(current => ({...current, [field]: current[field].includes(key)
     ? current[field].filter(id=>id!==key) : [...current[field],key]}));
   const renderGroup = (pack, isHidden=false) => (

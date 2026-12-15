@@ -13,9 +13,6 @@ struct ExactItem {
     let presetItem: BarItemDefinition
 }
 
-let appSupportDirectory = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first!.appending("/MTMR")
-let standardConfigPath = appSupportDirectory.appending("/items.json")
-
 extension ItemType {
     var identifierBase: String {
         switch self {
@@ -77,7 +74,7 @@ extension ItemType {
             return DarkModeBarItem.identifier
         case .swipe(direction: _, fingers: _, minOffset: _, sourceApple: _, sourceBash: _):
             return "com.toxblh.mtmr.swipe."
-        case .upnext(from: _, to: _, maxToShow: _, autoResize: _):
+        case .upnext(from: _, to: _, maxToShow: _, autoResize: _, interval: _):
             return "com.connorgmeehan.mtmrup.next."
         }
     }
@@ -92,7 +89,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     var touchBar: NSTouchBar!
 
-    fileprivate var lastPresetPath = ""
     private var lastFocusConfigurationSignature: String?
     var jsonItems: [BarItemDefinition] = []
     struct StudioNavigationSnapshot {
@@ -126,7 +122,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var rightIdentifiers: [NSTouchBarItem.Identifier] = []
     var basicViewIdentifier = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollView.".appending(UUID().uuidString))
     var basicView: BasicView?
-    var swipeItems: [SwipeItem] = []
     private var expandedNativeSliderItem: NSTouchBarItem?
     private var expandedNativeSliderController: NSCustomTouchBarItem?
     private var barBeforeExpandedNativeSlider: NSTouchBar?
@@ -164,14 +159,18 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         )
 
         SupportedTypesHolder.sharedInstance.register(typename: "close") { _ in
-            (
+            var parameters: [GeneralParameters.CodingKeys: GeneralParameter] = [.width: .width(30)]
+            if let closeImage = NSImage(named: NSImage.stopProgressFreestandingTemplateName) {
+                parameters[.image] = .image(source: closeImage)
+            }
+            return (
                 item: .staticButton(title: ""),
                 actions: [
                     Action(trigger: .singleTap, value: .custom(closure: back))
                 ],
                 legacyAction: .none,
                 legacyLongAction: .none,
-                parameters: [.width: .width(30), .image: .image(source: (NSImage(named: NSImage.stopProgressFreestandingTemplateName))!)])
+                parameters: parameters)
         }
 
     }
@@ -179,9 +178,11 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     func createAndUpdatePreset(newJsonItems: [BarItemDefinition]) {
         cancelExpandedNativeSlider(restorePreviousBar: false)
         if let oldBar = self.touchBar {
-            minimizeSystemModal(oldBar)
+            dismissSystemModal(oldBar)
         }
         touchBar = NSTouchBar()
+        basicView = nil
+        items = [:]
         jsonItems = newJsonItems
         itemDefinitions = [:]
         pomodoroPersistenceKeys = [:]
@@ -194,41 +195,32 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         updateActiveApp()
     }
     
-    func didItemsChange(prevItems: [NSTouchBarItem.Identifier: NSTouchBarItem], prevSwipeItems: [SwipeItem]) -> Bool {
-        var changed = items.count != prevItems.count || swipeItems.count != prevSwipeItems.count
-        
-        if !changed {
-            for (item, prevItem) in zip(items, prevItems) {
-                if item.key != prevItem.key {
-                    changed = true
-                    break
-                }
-            }
-        }
+    func didItemsChange(prevItems: [NSTouchBarItem.Identifier: NSTouchBarItem]) -> Bool {
+        Set(items.keys) != Set(prevItems.keys)
+    }
 
-        if !changed {
-            for (swipeItem, prevSwipeItem) in zip(swipeItems, prevSwipeItems) {
-                if !swipeItem.isEqual(prevSwipeItem) {
-                    changed = true
-                    break
-                }
+    private func matchingIdentifiers() -> Set<NSTouchBarItem.Identifier> {
+        var matched: Set<NSTouchBarItem.Identifier> = []
+        let frontApp = frontmostApplicationIdentifier
+        for (identifier, definition) in itemDefinitions {
+            if case let .matchAppId(regexString)? = definition.additionalParameters[.matchAppId] {
+                guard let frontApp,
+                      let regex = StudioStore.safeRegex(regexString) else { continue }
+                let range = NSRange(location: 0, length: frontApp.utf16.count)
+                guard regex.firstMatch(in: frontApp, range: range) != nil else { continue }
             }
+            matched.insert(identifier)
         }
-
-        return changed
+        return matched
     }
     
     func prepareTouchBar() {
-        let prevItems = items
-        let prevSwipeItems = swipeItems
-
-        createItems()
-
-        let changed = didItemsChange(prevItems: prevItems, prevSwipeItems: prevSwipeItems)
-
-        if !changed {
+        let targetIdentifiers = matchingIdentifiers()
+        if basicView != nil, targetIdentifiers == Set(items.keys) {
             return
         }
+
+        createItems(matching: targetIdentifiers)
         
         let centerItems = centerIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
             items[identifier]
@@ -249,13 +241,13 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             items[identifier]
         })
 
-        basicView = BasicView(identifier: basicViewIdentifier, items:leftItems + [scrollArea] + rightItems, swipeItems: swipeItems)
+        basicView = BasicView(identifier: basicViewIdentifier, items:leftItems + [scrollArea] + rightItems)
         let orderedIdentifiers = leftIdentifiers + centerIdentifiers + rightIdentifiers
         let visibleIdentifiers = orderedIdentifiers.filter { items[$0] != nil }
         let definitions = visibleIdentifiers.compactMap { itemDefinitions[$0] }
         if StudioLayout.precise(definitions) {
             let frames = preciseFrames(definitions)
-            basicView = BasicView(identifier:basicViewIdentifier,items:visibleIdentifiers.compactMap { items[$0] },swipeItems:swipeItems,frames:frames,frameProvider:{ [weak self] preferredWidths in self?.preciseFrames(definitions,preferredContentWidths:preferredWidths) ?? frames })
+            basicView = BasicView(identifier:basicViewIdentifier,items:visibleIdentifiers.compactMap { items[$0] },frames:frames,frameProvider:{ [weak self] preferredWidths in self?.preciseFrames(definitions,preferredContentWidths:preferredWidths) ?? frames })
             if let positionedView = basicView?.view as? StudioPositionedView {
                 for (index, identifier) in visibleIdentifiers.enumerated() {
                     if let item = items[identifier] as? CustomButtonTouchBarItem {
@@ -340,7 +332,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             updateControlStripPresence()
             return
         }
-        if frontmostApplicationIdentifier != nil && blacklistAppIdentifiers.firstIndex(of: frontmostApplicationIdentifier!) != nil {
+        if let appIdentifier = frontmostApplicationIdentifier, blacklistAppIdentifiers.contains(appIdentifier) {
+            cancelExpandedNativeSlider(restorePreviousBar: false)
             dismissTouchBar()
         } else {
             prepareTouchBar()
@@ -362,7 +355,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func touchBarContainsAnyItems() -> Bool {
-        return items.count != 0 || swipeItems.count != 0
+        return !items.isEmpty
     }
 
     func reloadStandardConfig() {
@@ -371,17 +364,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             createAndUpdatePreset(newJsonItems:items)
             return
         }
-        let presetPath = standardConfigPath
-        if !FileManager.default.fileExists(atPath: presetPath) {
-            try? FileManager.default.createDirectory(atPath: appSupportDirectory, withIntermediateDirectories: true, attributes: nil)
-            if let defaultPreset = Bundle.main.path(forResource: "defaultPreset", ofType: "json") {
-                try? FileManager.default.copyItem(atPath: defaultPreset, toPath: presetPath)
-            } else if !FileManager.default.fileExists(atPath: presetPath) {
-                try? "[]".write(toFile: presetPath, atomically: true, encoding: .utf8)
-            }
-        }
-
-        reloadPreset(path: presetPath)
+        // A malformed layout must never redirect Studio to a separate MTMR installation.
+        createAndUpdatePreset(newJsonItems: [])
     }
 
     private func focusConfigurationSignature(bundleIdentifier: String?) -> String? {
@@ -395,12 +379,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             bundleIdentifier: bundleIdentifier,
             blacklisted: isBlacklisted
         )
-    }
-
-    func reloadPreset(path: String) {
-        lastPresetPath = path
-        let items = path.fileData?.barItemDefinitions() ?? [BarItemDefinition(type: .staticButton(title: "bad preset"), actions: [], action: .none, legacyLongAction: .none, additionalParameters: [:])]
-        createAndUpdatePreset(newJsonItems: items)
     }
 
     func loadItemDefinitions(jsonItems: [BarItemDefinition]) {
@@ -429,24 +407,13 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
     }
 
-    func createItems() {
+    func createItems(matching targetIdentifiers: Set<NSTouchBarItem.Identifier>? = nil) {
+        let allowed = targetIdentifiers ?? matchingIdentifiers()
         items = [:]
-        swipeItems = []
 
-        for (identifier, definition) in itemDefinitions {
-            if case let .matchAppId(regexString)? = definition.additionalParameters[.matchAppId] {
-                guard let frontApp = frontmostApplicationIdentifier,
-                      let regex = try? NSRegularExpression(pattern: regexString) else { continue }
-                let range = NSRange(location: 0, length: frontApp.count)
-                guard regex.firstMatch(in: frontApp, range: range) != nil else { continue }
-            }
-
+        for (identifier, definition) in itemDefinitions where allowed.contains(identifier) {
             let item = createItem(forIdentifier: identifier, definition: definition)
-            if item is SwipeItem {
-                swipeItems.append(item as! SwipeItem)
-            } else {
-                items[identifier] = item
-            }
+            items[identifier] = item
         }
     }
 
@@ -510,9 +477,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         switch item.type {
         case let .staticButton(title: title):
             barItem = CustomButtonTouchBarItem(identifier: identifier, title: title)
-        case let .appleScriptTitledButton(source: source, refreshInterval: interval, alternativeImages: alternativeImages):
+        case .appleScriptTitledButton:
             barItem = CustomButtonTouchBarItem(identifier:identifier,title:"Script disabled")
-        case let .shellScriptTitledButton(source: source, refreshInterval: interval):
+        case .shellScriptTitledButton:
             barItem = CustomButtonTouchBarItem(identifier:identifier,title:"Script disabled")
         case let .timeButton(formatTemplate: template, timeZone: timeZone, locale: locale):
             barItem = TimeTouchBarItem(identifier: identifier, formatTemplate: template, timeZone: timeZone, locale: locale)
@@ -593,10 +560,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = NetworkBarItem(identifier: identifier, flip: flip, units: units)
         case .darkMode:
             barItem = DarkModeBarItem(identifier: identifier)
-        case let .swipe(direction: direction, fingers: fingers, minOffset: minOffset, sourceApple: sourceApple, sourceBash: sourceBash):
+        case .swipe:
             barItem = CustomButtonTouchBarItem(identifier:identifier,title:"Script disabled")
-        case let .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize):
-            barItem = UpNextScrubberTouchBarItem(identifier: identifier, interval: 60, from: from, to: to, maxToShow: maxToShow, autoResize: autoResize)
+        case let .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize, interval: interval):
+            barItem = UpNextScrubberTouchBarItem(identifier: identifier, interval: interval, from: from, to: to, maxToShow: maxToShow, autoResize: autoResize)
         }
 
         if let action = self.action(forItem: item), let item = barItem as? CustomButtonTouchBarItem {
@@ -652,7 +619,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return nil
         case let .openUrl(url: url):
             return {
-                if let url = URL(string: url), NSWorkspace.shared.open(url) {
+                if let url = StudioStore.allowedURL(url), NSWorkspace.shared.open(url) {
                     #if DEBUG
                         print("URL was successfully opened")
                     #endif
@@ -741,7 +708,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return nil
         case let .openUrl(url: url):
             return {
-                if let url = URL(string: url), NSWorkspace.shared.open(url) {
+                if let url = StudioStore.allowedURL(url), NSWorkspace.shared.open(url) {
                     #if DEBUG
                         print("URL was successfully opened")
                     #endif
@@ -768,7 +735,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return nil
         case let .openUrl(url: url):
             return {
-                if let url = URL(string: url), NSWorkspace.shared.open(url) {
+                if let url = StudioStore.allowedURL(url), NSWorkspace.shared.open(url) {
                     #if DEBUG
                         print("URL was successfully opened")
                     #endif

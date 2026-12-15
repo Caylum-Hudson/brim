@@ -14,7 +14,7 @@ export function formatTimePreview(format = 'HH:mm', timeZone) {
   if (timeZone && typeof timeZone === 'string' && timeZone.trim()) {
     try { new Intl.DateTimeFormat('en-US',{timeZone}); }
     catch { return formatTimePreview(format); }
-    const parts = new Intl.DateTimeFormat('en-US', {timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).formatToParts(new Date());
+    const parts = new Intl.DateTimeFormat('en-US', {timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
     const values = Object.fromEntries(parts.filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));
     now = new Date(`${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}:${values.second}`);
   } else now = new Date();

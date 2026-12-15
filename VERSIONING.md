@@ -26,7 +26,7 @@ These are numbers, not decimals: `0.9.0` can be followed by `0.10.0`. While the 
 ## Preparing the next release
 
 1. Choose a version based on the table above.
-2. Run `npm run version:set -- 0.1.1` (substitute the chosen version). This updates package.json, package-lock.json and the native source plist. Changing the version also increments the native build number; setting the same version again leaves it unchanged. The app header and native bundle read these values.
+2. Run `npm run version:set -- 0.1.1` (substitute the chosen version). This updates package.json, package-lock.json, the native source plist, README and website version labels. Changing the version also increments the native build number; setting the same version again leaves it unchanged. The app header and native bundle read these values.
 3. Add dated changes to CHANGELOG.md, including any known issues or configuration changes.
 4. Close the app and run `./build-local.sh`. Check the native app version and any changed workflows. Update screenshots when visible behavior changes.
 5. Commit the verified source, push it, and create an annotated tag matching the version.

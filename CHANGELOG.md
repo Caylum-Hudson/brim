@@ -5,6 +5,11 @@
 - Choose Glass or Solid during setup or in Appearance. Glass is the default.
 - Search with ⌘F and manage pack visibility in Browse.
 - Match native symbol sizing, clock borders and Dock indicators more closely in the editor.
+- Updated the Mac desktop app icon (`AppIcon.icns`) and menu bar icon to match the Touch Bar Studio waveform logo (`docs/assets/studio.svg`).
+- Hardened the native WebKit bridge (CSP, `WKNavigationDelegate` origin isolation, 10 MB body limit, async cancellation-safe file dialogs, strict workspace/URL/regex/numeric validation, and removal of unused legacy server/file routes).
+- Fixed Touch Bar widget recreation on app switch, replaced `LaunchAtLoginController` with `SMAppService`, eliminated `SystemMetrics` main-thread lock contention and `StudioCompactOverlay` transition leaks, and fixed CoreAudio mute, Dock, Calendar, and widget lifecycle bugs.
+- Improved editor reliability and accessibility: added an Error Boundary, strict workspace schema validation, consistent native `contentScale` spacing/clamping, keyboard widget selection (`Enter`) and Duplicate in Properties, and WCAG contrast fixes.
+- Cleaned up build, packaging, and CI: enabled `-O` optimization and Hardened Runtime entitlements, unified `Info.plist`, added `npm test` (86 tests + state/control/staging checks), fixed `npm run lint` and `npm run dev`, added GitHub Actions push/PR CI, and removed obsolete bundles and dead code.
 
 ## 0.15.0 — Developer mode · 15 December 2026
 

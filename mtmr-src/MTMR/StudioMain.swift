@@ -4,6 +4,7 @@ import Darwin
 @main
 enum StudioMain {
     static func main() {
+#if STUDIO_SELF_TEST
         if CommandLine.arguments.contains("--metrics-diagnostic") {
             SystemMetrics.startMonitoring(.ram)
             SystemMetrics.startMonitoring(.gpu)
@@ -20,6 +21,10 @@ enum StudioMain {
             SystemMetrics.stopMonitoring(.ram)
             SystemMetrics.stopMonitoring(.gpu)
             SystemMetrics.stopMonitoring(.cpuTemperature)
+            return
+        }
+        if CommandLine.arguments.contains("--editor-self-test") {
+            StudioControlChecks.runEditorCheck()
             return
         }
         if CommandLine.arguments.contains("--native-slider-self-test") {
@@ -43,6 +48,15 @@ enum StudioMain {
             return
         }
         if CommandLine.arguments.contains("--self-test") {
+            precondition(StudioStore.safeRegex("Safari|Music") != nil)
+            precondition(StudioStore.safeRegex("(a+)+$") == nil)
+            precondition(StudioStore.safeRegex(String(repeating: "a", count: 129)) == nil)
+            precondition(#"[{"type":"staticButton","action":"keyPress","keycode":70000}]"#.data(using: .utf8)!.barItemDefinitions() == nil)
+            precondition(#"[{"type":"staticButton","action":"hidKey","keycode":-1}]"#.data(using: .utf8)!.barItemDefinitions() == nil)
+            precondition(#"[{"type":"pomodoro","workTime":1e20}]"#.data(using: .utf8)!.barItemDefinitions() == nil)
+            precondition(#"[{"type":"music","refreshInterval":0}]"#.data(using: .utf8)!.barItemDefinitions() == nil)
+            precondition(#"[{"type":"timeButton","width":-10}]"#.data(using: .utf8)!.barItemDefinitions() == nil)
+            precondition("/* lead */{\"a\":\"http://x // not comment\"}// tail\n".stripComments().contains("http://x // not comment"))
             if StudioCompactOverlaySelfTest() {
                 print("PASS: Studio compact overlay suppresses its own close update; native AppKit overlay implementation is unchanged.")
             } else {
@@ -50,7 +64,6 @@ enum StudioMain {
             }
             StudioControlChecks.runFocusRefreshPolicyChecks()
             StudioControlChecks.runStudioPolicyChecks()
-            StudioControlChecks.runPhotoRequestCancellationChecks()
             StudioControlChecks.runWidgetLifecycleChecks()
             StudioControlChecks.runDockAutoResizeChecks()
             StudioControlChecks.runDockPreviewCacheChecks()
@@ -115,11 +128,8 @@ enum StudioMain {
             let boundedImage=NSBitmapImageRep(data:thumbnailPNG)!
             precondition(max(boundedImage.pixelsWide,boundedImage.pixelsHigh)<=512 && boundedImage.hasAlpha)
             precondition((try! Data(contentsOf:imageURL))==sourcePNG,"Thumbnail generation must preserve the original image file")
-            let photoScan=StudioStore.scanPhotos(folder:imageFixtureDirectory.path)
-            precondition(photoScan.response["success"] as? Bool == true && (photoScan.response["photos"] as? [[String:Any]])?.count == 1 && photoScan.files.count == 1)
-            let cancelledPhotoScan=StudioStore.scanPhotos(folder:imageFixtureDirectory.path,shouldCancel:{true})
-            precondition(cancelledPhotoScan.response["success"] as? Bool == false && cancelledPhotoScan.files.isEmpty)
-            print("PASS: image icon conversion is bounded to 512px with alpha and source preservation; photo scan cancellation is cooperative.")
+            precondition(StudioStore.allowedURL("file:///tmp/example") == nil)
+            precondition(StudioStore.allowedURL("https://example.org") != nil)
             let store = StudioStore.shared
             store.workspace = ["version":1,"profiles":["default":["items":[["type":"staticButton","title":"Default"]]],"finder":["bundleId":"com.apple.finder","enabled":true,"items":[["type":"group","title":"Finder","items":[["type":"staticButton","title":"Nested"]]]]]]]
             _ = store.selectedItems(bundle:nil)
@@ -168,6 +178,7 @@ enum StudioMain {
             print("PASS: native profile replacement, app selection, general layout fallback, recursive decoding, script filtering.")
             return
         }
+#endif
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.setActivationPolicy(.regular)
@@ -175,6 +186,7 @@ enum StudioMain {
         withExtendedLifetime(delegate) { app.run() }
     }
 
+#if STUDIO_SELF_TEST
     private static func runBrightnessDiagnostic(roundTrip: Bool) {
         _ = NSApplication.shared
         let controller = BrightnessViewController(identifier: .init("diagnostic.brightness"), refreshInterval: 60)
@@ -231,4 +243,5 @@ enum StudioMain {
         }
         return (lastValue, 11)
     }
+#endif
 }

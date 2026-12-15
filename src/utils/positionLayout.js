@@ -1,6 +1,7 @@
 import {widgetContentWidth} from './widgetSizing.js';
 import {SYSTEM_MONITOR_METRICS} from './systemMonitor.js';
 
+export const normalizeAlignment = value => ['left','right'].includes(value) ? value : 'center';
 export const BAR_WIDTH = 1085;
 export const itemWidth = item => Math.max(24, Math.min(BAR_WIDTH, Number(item.width) || 64));
 export const contentMinimumWidth = item => Math.min(BAR_WIDTH, widgetContentWidth(item) || 0);
@@ -33,7 +34,7 @@ export function layoutFrames(items, {dockPreferredWidth, visibleRightEdge = BAR_
   const dockWidth = Number.isFinite(dockPreferredWidth) ? (dockPreferredWidth + 14) / scale - 14 : dockPreferredWidth;
   const frames = new Map();
   for (const alignment of ['left', 'center', 'right']) {
-    const group = items.filter(item => (item.align || 'center') === alignment);
+    const group = items.filter(item => normalizeAlignment(item.align) === alignment);
     const widths = new Map(group.map(item => [item.id, item.type === 'dock'
       ? autoDockDisplayWidth(items, item.id, dockWidth, visibleRightEdge) ?? itemWidth(item)
       : item.type === 'systemMonitor' && item.autoFitContent
@@ -63,10 +64,10 @@ const orderedFrames = (items, options) => {
 };
 
 // Change each connected cluster's gap while keeping detached cluster anchors fixed.
-export function setConsistentSpacing(items, gap) {
+export function setConsistentSpacing(items, gap, options) {
   gap = Math.max(0, Math.min(64, Math.round(Number(gap) || 0)));
   const previousGap = spacingGap(items);
-  const ordered = orderedFrames(items);
+  const ordered = orderedFrames(items, options);
   let previous = null;
   let cursor = 0;
   let lastEnd = -1;
@@ -96,9 +97,9 @@ export function snapPosition(items, id, desiredX, width, gap = spacingGap(items)
   return nearest !== undefined && Math.abs(nearest-x) <= SNAP_DISTANCE ? {x:nearest,snapped:true} : {x,snapped:false};
 }
 
-export function nextSpacedPosition(items, width, gap = spacingGap(items)) {
+export function nextSpacedPosition(items, width, gap = spacingGap(items), options) {
   if (gap === null) return null;
-  const frames = orderedFrames(items);
+  const frames = orderedFrames(items, options);
   const candidates = [0, ...frames.map(frame => frame.x+frame.width+gap)];
   return candidates.find(x => x+width <= BAR_WIDTH && frames.every(frame => x+width+gap <= frame.x || x >= frame.x+frame.width+gap)) ?? null;
 }

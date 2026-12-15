@@ -14,8 +14,8 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
     private var units: String
     private var api_key: String
     private var units_str = "°F"
-    private var prev_location: CLLocation!
-    private var location: CLLocation!
+    private var prev_location: CLLocation?
+    private var location: CLLocation?
     private let iconsImages = ["01d": "☀️", "01n": "☀️", "02d": "⛅️", "02n": "⛅️", "03d": "☁️", "03n": "☁️", "04d": "☁️", "04n": "☁️", "09d": "⛅️", "09n": "⛅️", "10d": "🌦", "10n": "🌦", "11d": "🌩", "11n": "🌩", "13d": "❄️", "13n": "❄️", "50d": "🌫", "50n": "🌫"]
     private let iconsText = ["01d": "☀", "01n": "☀", "02d": "☁", "02n": "☁", "03d": "☁", "03n": "☁", "04d": "☁", "04n": "☁", "09d": "☂", "09n": "☂", "10d": "☂", "10n": "☂", "11d": "☈", "11n": "☈", "13d": "☃", "13n": "☃", "50d": "♨", "50n": "♨"]
     private var iconsSource: Dictionary<String, String>
@@ -44,7 +44,8 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
 
         super.init(identifier: identifier, title: "⏳")
 
-        let status = CLLocationManager.authorizationStatus()
+        guard !api_key.isEmpty else { title = "Weather —"; return }
+        let status = CLLocationManager().authorizationStatus
         if status == .restricted || status == .denied {
             print("User permission not given")
             return
@@ -73,45 +74,29 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private var request: URLSessionDataTask?
     @objc func updateWeather() {
-        if location != nil {
-            let urlRequest = URLRequest(url: URL(string: "https://api.openweathermap.org/data/2.5/weather?lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&units=\(units)&appid=\(api_key)")!)
-
-            let task = URLSession.shared.dataTask(with: urlRequest) { data, _, error in
-
-                if error == nil {
-                    do {
-                        let json = try JSONSerialization.jsonObject(with: data!, options: .mutableContainers) as! [String: AnyObject]
-//                        print(json)
-                        var temperature: Int!
-                        var condition_icon = ""
-
-                        if let main = json["main"] as? [String: AnyObject] {
-                            if let temp = main["temp"] as? Double {
-                                temperature = Int(temp)
-                            }
-                        }
-
-                        if let weather = json["weather"] as? NSArray, let item = weather[0] as? NSDictionary {
-                            let icon = item["icon"] as! String
-                            if let test = self.iconsSource[icon] {
-                                condition_icon = test
-                            }
-                        }
-
-                        if temperature != nil {
-                            DispatchQueue.main.async {
-                                self.setWeather(text: "\(condition_icon) \(temperature!)\(self.units_str)")
-                            }
-                        }
-                    } catch let jsonError {
-                        print(jsonError.localizedDescription)
-                    }
-                }
-            }
-
-            task.resume()
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.updateWeather() }
+            return
         }
+        guard let location, !api_key.isEmpty else { return }
+        var components = URLComponents(string:"https://api.openweathermap.org/data/2.5/weather")
+        components?.queryItems = [URLQueryItem(name:"lat",value:String(location.coordinate.latitude)),
+            URLQueryItem(name:"lon",value:String(location.coordinate.longitude)), URLQueryItem(name:"units",value:units),
+            URLQueryItem(name:"appid",value:api_key)]
+        guard let url = components?.url else { return }
+        request?.cancel()
+        request = URLSession.shared.dataTask(with:url) { [weak self] data, _, _ in
+            guard let data, let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  let main = json["main"] as? [String:Any], let temp = main["temp"] as? Double, abs(temp) < 10000 else { return }
+            let icon = (json["weather"] as? [[String:Any]])?.first?["icon"] as? String ?? ""
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.setWeather(text:"\(self.iconsSource[icon] ?? "") \(Int(temp))\(self.units_str)")
+            }
+        }
+        request?.resume()
     }
 
     func setWeather(text: String) {
@@ -119,7 +104,7 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
     }
 
     func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        let lastLocation = locations.last!
+        guard let lastLocation = locations.last else { return }
         location = lastLocation
         if prev_location == nil {
             updateWeather()
@@ -137,6 +122,9 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
     }
     
     deinit {
+        request?.cancel()
+        manager?.delegate = nil
+        manager?.stopUpdatingLocation()
         activity.invalidate()
     }
 }

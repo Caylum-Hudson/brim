@@ -9,9 +9,8 @@
 import Foundation
 
 class CustomSliderCell: NSSliderCell {
-    var knobImage: NSImage!
-    private var _currentKnobRect: NSRect!
-    private var _barRect: NSRect!
+    var knobImage: NSImage?
+    private var _barRect: NSRect = .zero
 
     required init(coder aDecoder: NSCoder) {
         super.init(coder: aDecoder)
@@ -27,12 +26,11 @@ class CustomSliderCell: NSSliderCell {
     }
 
     override func drawKnob(_ knobRect: NSRect) {
-        if knobImage == nil {
+        guard let knobImage, _barRect.width > 0 else {
             super.drawKnob(knobRect)
             return
         }
 
-        _currentKnobRect = knobRect
         drawBar(inside: _barRect, flipped: true)
 
         let x = (knobRect.origin.x * (_barRect.size.width - (knobImage.size.width - knobRect.size.width)) / _barRect.size.width) + 1
@@ -47,6 +45,7 @@ class CustomSliderCell: NSSliderCell {
     }
 
     override func drawBar(inside aRect: NSRect, flipped _: Bool) {
+        guard aRect.width > 0, maxValue > minValue else { return }
         _barRect = aRect
 
         let barRadius = CGFloat(2)
@@ -60,7 +59,7 @@ class CustomSliderCell: NSSliderCell {
 
         var activeRect = bgRect
 
-        activeRect.size.width = CGFloat((Double(bgRect.size.width) / (maxValue - minValue)) * doubleValue)
+        activeRect.size.width = CGFloat((Double(bgRect.size.width) / (maxValue - minValue)) * (doubleValue - minValue))
         let active = NSBezierPath(roundedRect: activeRect, xRadius: barRadius, yRadius: barRadius)
         NSColor.darkGray.setFill()
         active.fill()
@@ -96,12 +95,10 @@ class CustomSlider: NSSlider {
     }
 
     func knobImage() -> NSImage {
-        let cell = self.cell as! CustomSliderCell
-        return cell.knobImage
+        (cell as? CustomSliderCell)?.knobImage ?? NSImage()
     }
 
     func setKnobImage(image: NSImage) {
-        let cell = self.cell as! CustomSliderCell
-        cell.knobImage = image
+        (cell as? CustomSliderCell)?.knobImage = image
     }
 }

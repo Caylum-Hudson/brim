@@ -58,12 +58,14 @@ BOOL StudioPresentCompactOverlay(NSTouchBar *bar, NSTouchBarItemIdentifier ident
 }
 
 BOOL StudioMinimizeCompactOverlay(NSTouchBar *bar) {
+    NSCAssert(NSThread.isMainThread, @"Touch Bar updates require the main thread");
     if (!activeOverlay || activeBar != bar) return NO;
     ((void (*)(id, SEL))objc_msgSend)(activeOverlay, sel_registerName("minimize"));
     return YES;
 }
 
 BOOL StudioDismissCompactOverlay(NSTouchBar *bar) {
+    NSCAssert(NSThread.isMainThread, @"Touch Bar updates require the main thread");
     if (!activeOverlay || activeBar != bar) return NO;
     ((void (*)(id, SEL))objc_msgSend)(activeOverlay, sel_registerName("dismiss"));
     activeOverlay = nil;
@@ -71,7 +73,17 @@ BOOL StudioDismissCompactOverlay(NSTouchBar *bar) {
     return YES;
 }
 
+BOOL StudioDismissAnyCompactOverlay(void) {
+    NSCAssert(NSThread.isMainThread, @"Touch Bar updates require the main thread");
+    if (!activeOverlay) return NO;
+    ((void (*)(id, SEL))objc_msgSend)(activeOverlay, sel_registerName("dismiss"));
+    activeOverlay = nil;
+    activeBar = nil;
+    return YES;
+}
+
 BOOL StudioCompactOverlaySelfTest(void) {
+    NSCAssert([NSThread isMainThread], @"Touch Bar updates require the main thread");
     Class type = StudioOverlayClass();
     if (!type) return NO;
     Class native = class_getSuperclass(type);

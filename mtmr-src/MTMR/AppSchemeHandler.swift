@@ -8,6 +8,7 @@
 
 import Cocoa
 import WebKit
+import UniformTypeIdentifiers
 
 enum StudioWorkspaceResponsePolicy {
     static func includesWorkspace(method: String, statusOnly: Bool) -> Bool {
@@ -15,48 +16,30 @@ enum StudioWorkspaceResponsePolicy {
     }
 }
 
-private final class PhotoRequestCancellation {
-    private let lock=NSLock()
-    private var workCancelled=false
-    private var stopped=false
-    let isScan: Bool
-    init(isScan: Bool = false) { self.isScan=isScan }
-    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return workCancelled || stopped }
-    var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
-    func cancelWork() { lock.lock(); workCancelled=true; lock.unlock() }
-    func cancel() { lock.lock(); workCancelled=true; stopped=true; lock.unlock() }
-}
-
 class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "mtmr-app"
 
     private let webRoot: URL
-    private let photoQueue: OperationQueue = {
-        let queue=OperationQueue()
-        queue.name="TouchBarStudio.PhotoIO"
-        queue.maxConcurrentOperationCount=2
-        queue.qualityOfService = .userInitiated
-        return queue
-    }()
-    private var photoRequests: [ObjectIdentifier:PhotoRequestCancellation] = [:]
-    private var latestPhotoScan: UInt64 = 0
+    private let store: StudioStore
+    private var panels: [ObjectIdentifier: NSSavePanel] = [:]
+    private let maxBodyBytes = 10 * 1024 * 1024
 
-    init(webRoot: URL) {
-        self.webRoot = webRoot
+    init(webRoot: URL, store: StudioStore = .shared) {
+        self.webRoot = webRoot.resolvingSymlinksInPath().standardizedFileURL
+        self.store = store
         super.init()
     }
 
-    deinit {
-        photoRequests.values.forEach { $0.cancel() }
-        photoQueue.cancelAllOperations()
-    }
-
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        guard let url = urlSchemeTask.request.url else {
+        guard let url = urlSchemeTask.request.url, url.scheme == Self.scheme, url.host == "app", url.port == nil else {
             urlSchemeTask.didFailWithError(URLError(.badURL))
             return
         }
 
+        guard (urlSchemeTask.request.httpBody?.count ?? 0) <= maxBodyBytes else {
+            respondJSON(urlSchemeTask,dict:["success":false,"error":"Request exceeds 10 MB."],statusCode:413)
+            return
+        }
         let path = url.path
         if path == "/api/control-strip-settings" {
             guard taskMethod(urlSchemeTask) == "POST", let destination = URL(string:"x-apple.systempreferences:com.apple.Keyboard-Settings.extension") else { respondJSON(urlSchemeTask,dict:["success":false],statusCode:400); return }
@@ -93,7 +76,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                     return
                 }
                 do {
-                    try StudioStore.shared.setKeepControlStrip(enabled)
+                    try store.setKeepControlStrip(enabled)
                     TouchBarController.shared.resetControlStrip()
                     (NSApp.delegate as? AppDelegate)?.createMenu()
                 } catch {
@@ -109,9 +92,8 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 if taskMethod(urlSchemeTask) == "POST" {
                     guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream), let request = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw URLError(.badServerResponse) }
                     let workspace = request["workspace"] as? [String:Any] ?? request
-                    try StudioStore.shared.save(workspace,allowReplacingUnreadable:request["replaceUnreadable"] as? Bool == true)
+                    try store.save(workspace,allowReplacingUnreadable:request["replaceUnreadable"] as? Bool == true)
                 }
-                let store=StudioStore.shared
                 let controller=TouchBarController.shared
                 let query=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
                 let statusOnly=query.contains { $0.name == "statusOnly" && $0.value == "1" }
@@ -126,7 +108,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                     monitorRows = controller.itemDefinitions.compactMap { identifier, definition in
                     guard let studioId = definition.studioId,
                           case let .systemMonitor(metrics) = definition.type,
-                          case let .autoFitContent(true)? = definition.additionalParameters[.autoFitContent],
+                          case .autoFitContent(true)? = definition.additionalParameters[.autoFitContent],
                           case let .studioPreviewSignature(signature)? = definition.additionalParameters[.studioPreviewSignature],
                           let monitor = controller.items[identifier] as? SystemMonitorBarItem else { return nil }
                     return ["studioId":studioId,
@@ -150,12 +132,11 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                       object["version"] as? Int == 1, object["profiles"] is [String:Any] else { throw URLError(.badServerResponse) }
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = "Touch Bar Studio.json"
-                panel.allowedFileTypes = ["json"]
-                guard panel.runModal() == .OK, let url = panel.url else {
-                    respondJSON(urlSchemeTask,dict:["success":true,"cancelled":true]); return
+                panel.allowedContentTypes = [.json]
+                present(panel, for: urlSchemeTask) { url in
+                    try JSONSerialization.data(withJSONObject:object,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
+                    return ["success":true]
                 }
-                try JSONSerialization.data(withJSONObject:object,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
-                respondJSON(urlSchemeTask,dict:["success":true])
             } catch { respondJSON(urlSchemeTask,dict:["success":false,"error":error.localizedDescription],statusCode:400) }
             return
         }
@@ -168,106 +149,65 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             guard let tiff = icon.tiffRepresentation, let bitmap = NSBitmapImageRep(data:tiff), let png = bitmap.representation(using:.png,properties:[:]) else { respondJSON(urlSchemeTask,dict:["success":false]); return }
             respondJSON(urlSchemeTask,dict:["success":true,"iconData":"data:image/png;base64," + png.base64EncodedString()]); return
         }
-        if path == "/api/apps" {
-            var apps: [[String:Any]] = []
-            for root in ["/Applications", "/System/Applications", FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path] {
-                for url in (try? FileManager.default.contentsOfDirectory(at:URL(fileURLWithPath:root),includingPropertiesForKeys:nil)) ?? [] where url.pathExtension == "app" {
-                    if let id = Bundle(url:url)?.bundleIdentifier { apps.append(["name":url.deletingPathExtension().lastPathComponent,"bundleId":id]) }
-                }
-            }
-            respondJSON(urlSchemeTask,dict:["success":true,"apps":apps.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") }]); return
-        }
         if path == "/api/dock-preview" {
             let bundle=NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            let definitions = StudioStore.shared.selectedItems(bundle:bundle) ?? []
+            let definitions = store.selectedItems(bundle:bundle) ?? []
             let dockDefinition = definitions.first { if case .dock = $0.type { return true }; return false }
             var filterPattern: String?
             if let dockDefinition, case let .dock(autoResize: _, filter: filter) = dockDefinition.type { filterPattern = filter }
             if let requestedFilter = query.first(where: { $0.name == "filter" }) {
                 let value = requestedFilter.value ?? ""
-                filterPattern = value.isEmpty ? nil : value
+                if value.isEmpty {
+                    filterPattern = nil
+                } else if StudioStore.safeRegex(value) != nil {
+                    filterPattern = value
+                } else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Invalid dock filter pattern."], statusCode: 400)
+                    return
+                }
             }
             respondJSON(urlSchemeTask, dict: DockPreviewSnapshotCache.shared.response(filterPattern: filterPattern, sinceRevision: value("sinceRevision")))
             return
         }
-        if path == "/api/choose" { respondJSON(urlSchemeTask,dict:StudioStore.shared.choose(kind:value("kind"))); return }
-        if path == "/api/pending-photos" {
-            let selected = StudioStore.shared.pendingPhotoFiles
-            StudioStore.shared.pendingPhotoFiles = []
-            if selected.isEmpty { respondJSON(urlSchemeTask,dict:["success":true]); return }
-            var isDirectory: ObjCBool = false
-            if selected.count == 1, FileManager.default.fileExists(atPath:selected[0],isDirectory:&isDirectory),isDirectory.boolValue {
-                startPhotoScan(urlSchemeTask,folder:selected[0],selected:nil,folderLabel:selected[0])
-            } else {
-                startPhotoScan(urlSchemeTask,folder:"",selected:selected,folderLabel:"Selected Finder photos")
+        if path == "/api/choose", taskMethod(urlSchemeTask) == "POST", ["image","app"].contains(value("kind")) {
+            let panel = NSOpenPanel()
+            let app = value("kind") == "app"
+            panel.allowedContentTypes = app ? [.applicationBundle] : [.image]
+            if app { panel.directoryURL = URL(fileURLWithPath:"/Applications") }
+            present(panel, for:urlSchemeTask) { url in
+                if app, let id = Bundle(url:url)?.bundleIdentifier {
+                    return ["success":true,"bundleId":id,"name":url.deletingPathExtension().lastPathComponent]
+                }
+                if !app, let png = StudioStore.thumbnailPNG(at:url) {
+                    return ["success":true,"image":"data:image/png;base64," + png.base64EncodedString()]
+                }
+                throw CocoaError(.fileReadCorruptFile)
             }
             return
         }
-        if path == "/api/photos" { startPhotoScan(urlSchemeTask,folder:value("folder"),selected:nil,folderLabel:value("folder")); return }
-        if path == "/api/thumbnail" {
-            guard let photoURL=StudioStore.shared.photoFiles[value("id")] else { respond(urlSchemeTask,data:Data(),mimeType:"text/plain",statusCode:404); return }
-            startThumbnail(urlSchemeTask,url:photoURL); return
-        }
-        if path == "/api/open" {
-            let path = value("path")
-            let ok = path.hasPrefix("/") && NSWorkspace.shared.open(URL(fileURLWithPath:path))
-            respondJSON(urlSchemeTask,dict:["success":ok]); return
-        }
-
         if path.hasPrefix("/api/") {
-            handleAPIRequest(urlSchemeTask, path: path)
+            respondJSON(urlSchemeTask,dict:["success":false,"error":"Unknown route or method."],statusCode:404)
         } else {
-            serveStaticFile(urlSchemeTask, path: path)
+            serveStaticFile(urlSchemeTask,path:path)
         }
     }
 
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
-        photoRequests.removeValue(forKey:ObjectIdentifier(urlSchemeTask))?.cancel()
-    }
-
-    func startPhotoScan(_ task: WKURLSchemeTask, folder: String, selected: [String]?, folderLabel: String) {
-        let taskID=ObjectIdentifier(task)
-        photoRequests.values.filter(\.isScan).forEach { $0.cancelWork() }
-        let cancellation=PhotoRequestCancellation(isScan:true)
-        photoRequests[taskID]=cancellation
-        latestPhotoScan &+= 1
-        let generation=latestPhotoScan
-        photoQueue.addOperation { [weak self, weak task] in
-            let result=StudioStore.scanPhotos(folder:folder,selected:selected,shouldCancel:{ cancellation.isCancelled })
-            DispatchQueue.main.async {
-                guard let self, self.photoRequests[taskID] === cancellation else { return }
-                self.photoRequests.removeValue(forKey:taskID)
-                guard !cancellation.isStopped, let task else { return }
-                guard generation == self.latestPhotoScan else {
-                    self.respondJSON(task,dict:["success":false,"error":"A newer photo scan replaced this request."],statusCode:409)
-                    return
-                }
-                guard result.response["success"] as? Bool == true else {
-                    self.respondJSON(task,dict:result.response,statusCode:400)
-                    return
-                }
-                StudioStore.shared.photoFiles=result.files
-                var response=result.response
-                response["folder"]=folderLabel
-                self.respondJSON(task,dict:response)
+    private func present(_ panel: NSSavePanel, for task: WKURLSchemeTask, result: @escaping (URL) throws -> [String:Any]) {
+        let id = ObjectIdentifier(task)
+        panels[id] = panel
+        panel.begin { [weak self, weak panel] response in
+            guard let self, let panel, self.panels.removeValue(forKey:id) === panel else { return }
+            guard response == .OK, let url = panel.url else {
+                self.respondJSON(task,dict:["success":true,"cancelled":true])
+                return
             }
+            do { self.respondJSON(task,dict:try result(url)) }
+            catch { self.respondJSON(task,dict:["success":false,"error":error.localizedDescription],statusCode:400) }
         }
     }
 
-    private func startThumbnail(_ task: WKURLSchemeTask, url: URL) {
-        let taskID=ObjectIdentifier(task)
-        let cancellation=PhotoRequestCancellation()
-        photoRequests[taskID]=cancellation
-        photoQueue.addOperation { [weak self, weak task] in
-            let data=cancellation.isCancelled ? nil : StudioStore.thumbnail(at:url)
-            DispatchQueue.main.async {
-                guard let self, self.photoRequests[taskID] === cancellation else { return }
-                self.photoRequests.removeValue(forKey:taskID)
-                guard !cancellation.isStopped, let task else { return }
-                if let data { self.respond(task,data:data,mimeType:"image/jpeg",statusCode:200) }
-                else { self.respond(task,data:Data(),mimeType:"text/plain",statusCode:404) }
-            }
-        }
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
+        panels.removeValue(forKey:ObjectIdentifier(task))?.cancel(nil)
     }
 
     private func taskMethod(_ task: WKURLSchemeTask) -> String { task.request.httpMethod ?? "GET" }
@@ -280,19 +220,11 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
 
         // Remove leading slash for path construction
         let relativePath = String(filePath.dropFirst())
-        let fileURL = webRoot.appendingPathComponent(relativePath).standardizedFileURL
+        let fileURL = webRoot.appendingPathComponent(relativePath).resolvingSymlinksInPath().standardizedFileURL
         guard fileURL.path.hasPrefix(webRoot.standardizedFileURL.path + "/") else { respond(task,data:Data(),mimeType:"text/plain",statusCode:403); return }
 
         guard FileManager.default.fileExists(atPath: fileURL.path),
               let data = try? Data(contentsOf: fileURL) else {
-            // For SPA routing, serve index.html for non-file paths
-            if !relativePath.contains(".") {
-                let indexURL = webRoot.appendingPathComponent("index.html")
-                if let indexData = try? Data(contentsOf: indexURL) {
-                    respond(task, data: indexData, mimeType: "text/html", statusCode: 200)
-                    return
-                }
-            }
             respond(task, data: "Not Found".data(using: .utf8)!, mimeType: "text/plain", statusCode: 404)
             return
         }
@@ -301,86 +233,13 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         respond(task, data: data, mimeType: mimeType, statusCode: 200)
     }
 
-    // MARK: - API Handlers
-
-    private func handleAPIRequest(_ task: WKURLSchemeTask, path: String) {
-        switch path {
-        case "/api/load-mtmr":
-            handleLoadMTMR(task)
-        case "/api/save-mtmr":
-            handleSaveMTMR(task)
-        case "/api/config-path":
-            handleConfigPath(task)
-        case "/api/health":
-            respondJSON(task, dict: [
-                "success": true,
-                "message": "MTMR Designer (bundled) is running",
-                "timestamp": ISO8601DateFormatter().string(from: Date()),
-            ])
-        case "/api/check-mtmr-running":
-            respondJSON(task, dict: ["success": true, "isRunning": true])
-        case "/api/launch-mtmr":
-            respondJSON(task, dict: ["success": true, "message": "MTMR is already running"])
-        default:
-            respond(task, data: "Not Found".data(using: .utf8)!, mimeType: "text/plain", statusCode: 404)
-        }
-    }
-
-    private func handleLoadMTMR(_ task: WKURLSchemeTask) {
-        let configPath = standardConfigPath
-
-        guard FileManager.default.fileExists(atPath: configPath) else {
-            respondJSON(task, dict: ["success": true, "data": [], "message": "No config file found, returning empty array"] as [String: Any])
-            return
-        }
-
-        do {
-            let content = try String(contentsOfFile: configPath, encoding: .utf8)
-            // Parse JSON (strip comments by using a simple approach)
-            if let data = content.data(using: .utf8),
-               let json = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                respondJSON(task, dict: ["success": true, "data": json, "message": "Successfully loaded MTMR configuration"] as [String: Any])
-            } else {
-                respondJSON(task, dict: ["success": true, "data": [], "message": "Loaded empty configuration"] as [String: Any])
-            }
-        } catch {
-            respondJSON(task, dict: ["success": false, "error": "Failed to read MTMR config: \(error.localizedDescription)"], statusCode: 500)
-        }
-    }
-
-    private func handleSaveMTMR(_ task: WKURLSchemeTask) {
-        guard let body = task.request.httpBody ?? readStreamBody(task.request.httpBodyStream),
-              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-              let items = json["data"] as? [[String: Any]] else {
-            respondJSON(task, dict: ["success": false, "error": "Invalid data format: expected { data: [...] }"], statusCode: 400)
-            return
-        }
-
-        let configPath = standardConfigPath
-        let dir = (configPath as NSString).deletingLastPathComponent
-
-        do {
-            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            let data = try JSONSerialization.data(withJSONObject: items, options: [.prettyPrinted])
-            try data.write(to: URL(fileURLWithPath: configPath))
-            respondJSON(task, dict: ["success": true, "message": "Successfully updated MTMR configuration"])
-        } catch {
-            respondJSON(task, dict: ["success": false, "error": "Failed to write config: \(error.localizedDescription)"], statusCode: 500)
-        }
-    }
-
-    private func handleConfigPath(_ task: WKURLSchemeTask) {
-        respondJSON(task, dict: ["success": true, "path": standardConfigPath, "message": "MTMR configuration file path"])
-    }
-
-    // MARK: - Response Helpers
-
     private func respond(_ task: WKURLSchemeTask, data: Data, mimeType: String, statusCode: Int) {
         let url = task.request.url ?? URL(string: "\(AppSchemeHandler.scheme)://app/")!
         let response = HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: [
             "Content-Type": mimeType,
             "Content-Length": "\(data.count)",
-            "Access-Control-Allow-Origin": "*",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'self' mtmr-app://app; img-src 'self' mtmr-app://app data:; style-src 'self' mtmr-app://app 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'",
         ])!
         task.didReceive(response)
         task.didReceive(data)
@@ -404,8 +263,9 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         let bufferSize = 4096
         let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
         defer { buffer.deallocate() }
-        while stream.hasBytesAvailable {
+        while true {
             let read = stream.read(buffer, maxLength: bufferSize)
+            guard read >= 0, data.count + read <= maxBodyBytes else { return nil }
             if read > 0 { data.append(buffer, count: read) }
             else { break }
         }

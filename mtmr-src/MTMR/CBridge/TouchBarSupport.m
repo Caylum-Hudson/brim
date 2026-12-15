@@ -13,26 +13,23 @@
 
 static io_connect_t get_event_driver(void)
 {
-    static  mach_port_t sEventDrvrRef = 0;
-    mach_port_t masterPort, service, iter;
-    kern_return_t    kr;
-    
-    if (!sEventDrvrRef)
-    {
-        kr = IOMasterPort( bootstrap_port, &masterPort );
-        kr = IOServiceGetMatchingServices( masterPort, IOServiceMatching( kIOHIDSystemClass ), &iter );
-        service = IOIteratorNext( iter );
-        kr = IOServiceOpen( service, mach_task_self(),
-                           kIOHIDParamConnectType, &sEventDrvrRef );
-        IOObjectRelease( service );
-        IOObjectRelease( iter );
-    }
-    return sEventDrvrRef;
+    static io_connect_t driver = IO_OBJECT_NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass));
+        if (service == IO_OBJECT_NULL) return;
+        if (IOServiceOpen(service, mach_task_self(), kIOHIDParamConnectType, &driver) != KERN_SUCCESS)
+            driver = IO_OBJECT_NULL;
+        IOObjectRelease(service);
+    });
+    return driver;
 }
 
 
 static void HIDReleaseAuxKey( const UInt8 auxKeyCode )
 {
+    io_connect_t driver = get_event_driver();
+    if (driver == IO_OBJECT_NULL) return;
     NXEventData   event;
     kern_return_t kr;
     IOGPoint      loc = { 0, 0 };
@@ -42,14 +39,16 @@ static void HIDReleaseAuxKey( const UInt8 auxKeyCode )
     bzero(&event, sizeof(NXEventData));
     event.compound.subType = NX_SUBTYPE_AUX_CONTROL_BUTTONS;
     event.compound.misc.L[0] = evtInfo;
-    kr = IOHIDPostEvent( get_event_driver(), NX_SYSDEFINED, loc, &event, kNXEventDataVersion, 0, FALSE );
+    kr = IOHIDPostEvent( driver, NX_SYSDEFINED, loc, &event, kNXEventDataVersion, 0, FALSE );
+    if (kr != KERN_SUCCESS) return;
     
     // Key release event
     evtInfo = auxKeyCode << 16 | NX_KEYUP << 8;
     bzero(&event, sizeof(NXEventData));
     event.compound.subType = NX_SUBTYPE_AUX_CONTROL_BUTTONS;
     event.compound.misc.L[0] = evtInfo;
-    kr = IOHIDPostEvent( get_event_driver(), NX_SYSDEFINED, loc, &event, kNXEventDataVersion, 0, FALSE );
+    kr = IOHIDPostEvent( driver, NX_SYSDEFINED, loc, &event, kNXEventDataVersion, 0, FALSE );
+    if (kr != KERN_SUCCESS) return;
 }
 
 + (void)HIDPostAuxKey: (UInt8)keyCode {

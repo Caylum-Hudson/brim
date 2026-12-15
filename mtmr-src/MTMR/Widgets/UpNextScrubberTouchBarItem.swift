@@ -36,13 +36,9 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
         activity = NSBackgroundActivityScheduler(identifier: "\(identifier.rawValue).updateCheck")
         pastSearchCutoff = from * 3600
         futureSearchCutoff = to * 3600
-        self.maxToShow = maxToShow
+        self.maxToShow = max(1,maxToShow)
         self.autoResize = autoResize
         UpNextItem.df.dateFormat = "HH:mm"
-        // Error handling
-        if (maxToShow <= 0) {
-            fatalError("Error on UpNext bar item.  maxToShow property must be greater than 0.")
-        }
         // Init super
         super.init(identifier: identifier)
         view = scrollView
@@ -69,32 +65,23 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
     }
     
     private func updateView() -> Void {
-        items = []
-        var upcomingEvents = self.getUpcomingEvents()
-        upcomingEvents.sort(by: {$0.startDate.compare($1.startDate) == .orderedAscending})
-        var index = 1
-        DispatchQueue.main.async {
-            for event in upcomingEvents {
-                // Create UpNextItem
-                let item = UpNextItem(event: event)
-                item.backgroundColor = self.getBackgroundColor(startDate: event.startDate)
-                // Bind tap event
-                item.actions.append(ItemAction(trigger: .singleTap) { [weak self] in
-                    self?.switchToApp(event: event)
-                })
-                // Add to view
-                self.items.append(item)
-                // Check if should display any more
-                if (index == self.maxToShow) {
-                    break;
-                }
-                index += 1
-            }
-            self.reloadData()
-            self.updateSize()
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.updateView() }
+            return
         }
+        let events = getUpcomingEvents().sorted { $0.startDate < $1.startDate }
+        items = events.prefix(maxToShow).map { event in
+            let item = UpNextItem(event:event)
+            item.backgroundColor = getBackgroundColor(startDate:event.startDate)
+            item.actions.append(ItemAction(trigger:.singleTap) { [weak self] in
+                self?.switchToApp(event:event)
+            })
+            return item
+        }
+        reloadData()
+        updateSize()
     }
-    
+
     private func reloadData() {
         let stackView = NSStackView(views: items.compactMap { $0.view })
         stackView.spacing = 5
@@ -140,7 +127,9 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
             bundleIdentifier = UpNextCalenderSource.bundleIdentifier
         }
         
-        NSWorkspace.shared.launchApplication(withBundleIdentifier: bundleIdentifier, options: [.default], additionalEventParamDescriptor: nil, launchIdentifier: nil)
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
+            NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        }
 
         // NB: if you can't open app which on another space, try to check mark
         // "When switching to an application, switch to a Space with open windows for the application"
@@ -173,22 +162,20 @@ private class UpNextItem : CustomButtonTouchBarItem {
     }
     
     private static func getTitle(event: UpNextEventModel) -> String {
-        var title = ""
-        let startDateString = UpNextItem.df.string(for: event.startDate)
+        let startDateString = UpNextItem.df.string(for: event.startDate) ?? ""
         switch event.sourceType {
         case .iCalendar:
-            title = String.init(format: "🗓 %@ - %@ ", event.title, startDateString!)
+            return "🗓 \(event.title) - \(startDateString) "
         }
-        return title
     }
     
     private static func getIdentifier(event: UpNextEventModel) -> String {
-        var identifier : String
+        let prefix: String
         switch event.sourceType {
         case .iCalendar:
-            identifier = "com.mtmr.iCalendarEvent"
+            prefix = "com.mtmr.iCalendarEvent"
         }
-        return identifier + "." + event.title
+        return "\(prefix).\(UUID().uuidString)"
     }
 }
 
@@ -228,18 +215,17 @@ class UpNextCalenderSource : IUpNextSource {
         changeObserver = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: eventStore, queue: .main) { [weak self] _ in
             self?.handleUpdate()
         }
-        let authStatus = EKEventStore.authorizationStatus(for: .event)
-        if (authStatus != .authorized) {
-            eventStore.requestAccess(to: .event){ granted, error in
-                self.hasPermission = granted;
-                self.handleUpdate()
-                if(!granted) {
-                     NSLog("Error: MTMR UpNextBarWidget not given calendar access.")
-                     return
-                 }
-            }
+        if EKEventStore.authorizationStatus(for:.event) == .authorized {
+            hasPermission = true
         } else {
-            self.handleUpdate()
+            let completion: (Bool, Error?) -> Void = { [weak self] granted, _ in
+                DispatchQueue.main.async {
+                    self?.hasPermission = granted
+                    self?.handleUpdate()
+                }
+            }
+            if #available(macOS 14, *) { eventStore.requestFullAccessToEvents(completion:completion) }
+            else { eventStore.requestAccess(to:.event,completion:completion) }
         }
 
     }

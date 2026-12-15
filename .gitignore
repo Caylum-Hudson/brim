@@ -23,8 +23,9 @@ dist-ssr
 *.sln
 *.sw?
 
-# Added by pubsafe
-CLAUDE.md
+local-build/qa/
+local-build/packages/
+local-build/*.png
 
 local-build/objects/
 local-build/module-cache/

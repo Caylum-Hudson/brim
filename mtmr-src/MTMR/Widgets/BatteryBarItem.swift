@@ -88,6 +88,7 @@ class BatteryInfo: NSObject {
 
         for ps in psList {
             if let psDesc = IOPSGetPowerSourceDescription(psInfo, ps).takeUnretainedValue() as? [String: Any] {
+                guard psDesc[kIOPSTypeKey] as? String == kIOPSInternalBatteryType else { continue }
                 if let current = psDesc[kIOPSCurrentCapacityKey] as? Int {
                     self.current = current
                 }
@@ -147,7 +148,7 @@ class BatteryInfo: NSObject {
         let newTitle = NSMutableAttributedString(string: title as String, attributes: [.foregroundColor: color, .font: NSFont.systemFont(ofSize: 15), .baselineOffset: 1])
         let newTitleSecond = NSMutableAttributedString(string: timeRemaining as String, attributes: [NSAttributedString.Key.foregroundColor: color, NSAttributedString.Key.font: NSFont.systemFont(ofSize: 8, weight: .regular), NSAttributedString.Key.baselineOffset: 7])
         newTitle.append(newTitleSecond)
-        newTitle.setAlignment(.center, range: NSRange(location: 0, length: title.count))
+        newTitle.setAlignment(.center, range: NSRange(location: 0, length: title.utf16.count))
         return newTitle
     }
 }

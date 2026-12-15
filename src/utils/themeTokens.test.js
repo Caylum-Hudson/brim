@@ -28,4 +28,7 @@ test('theme tokens follow the selected background and maintain readable foregrou
   assert.ok(contrast(midtone['--studio-text'],midtone['--studio-bg']) >= 4.5);
   assert.ok(contrast(midtone['--studio-muted'],midtone['--studio-bg']) >= 4.5);
   assert.ok(contrast(midtone['--studio-accent-text-color'],midtone['--studio-bg']) >= 4.5);
+  const raisedMidtone = themeTokens('#6e6e6e', '#95ead4');
+  assert.ok(contrast(raisedMidtone['--studio-text'], raisedMidtone['--studio-surface-raised']) >= 4.5);
+  assert.ok(contrast(raisedMidtone['--studio-muted'], raisedMidtone['--studio-surface-raised']) >= 4.5);
 });

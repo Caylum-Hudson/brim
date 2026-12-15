@@ -1,4 +1,5 @@
 import { cpSync } from 'node:fs'
+import path from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -8,10 +9,10 @@ export default defineConfig(({command}) => ({
     name: 'bundle-widget-icons',
     apply: 'build',
     writeBundle({ dir }) {
-      cpSync('public/control-icons', dir + '/control-icons', { recursive: true })
+      cpSync('public/control-icons', path.join(dir, 'control-icons'), { recursive: true })
     },
   }],
-  // Leave the upstream script presets out of the installed app.
+  // Production builds bundle only the control icons copied above.
   publicDir: command === 'build' ? false : 'public',
   base: './', // Use relative paths for bundled app
   server: {

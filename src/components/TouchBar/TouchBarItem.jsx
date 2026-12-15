@@ -1,3 +1,4 @@
+import {validColor} from '../../utils/workspaceValidation.js';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { getElementDefinition } from '../../data/elementDefinitions';
@@ -116,11 +117,6 @@ function getItemDisplay(item, definition) {
 
 export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu, dragScale = 1 }) {
   const definition = getElementDefinition(item.type);
-  
-  // Debug: Log when definition is not found
-  if (!definition) {
-    console.log('TouchBarItem - No definition found for type:', item.type, 'item:', item);
-  }
 
   const {
     attributes,
@@ -130,6 +126,15 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
     transition,
     isDragging,
   } = useSortable({ id: item.id });
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !isDragging) {
+      e.preventDefault();
+      onSelect();
+      return;
+    }
+    listeners?.onKeyDown?.(e);
+  };
 
   const style = {
     transform: CSS.Transform.toString(transform ? {...transform, x:transform.x / dragScale, y:transform.y / dragScale} : transform),
@@ -145,6 +150,9 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
         className={`touchbar-item unknown ${isSelected ? 'selected' : ''}`}
         onClick={onSelect}
         onContextMenu={onContextMenu}
+        {...attributes}
+        {...listeners}
+        onKeyDown={handleKeyDown}
       >
         <span className="touchbar-item-title">Unknown: {item.type}</span>
       </div>
@@ -177,7 +185,7 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
   const itemStyle = {
     ...style,
     width: Number.isFinite(item.width) ? `${item.width}px` : undefined,
-    background: item.background || undefined,
+    backgroundColor: validColor(item.background) ? item.background : undefined,
   };
 
   // Render content based on display type
@@ -238,8 +246,8 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
       );
       return (
         <div className="dock-preview" style={{gap: fittedItemSpacing}}>
-          {apps.map(app => (
-            <span key={app.bundleId} className={`dock-app${app.running ? ' active' : ''}`}
+          {apps.map((app, index) => (
+            <span key={app.bundleId || `dock-app-${index}`} className={`dock-app${app.running ? ' active' : ''}`}
               title={app.name} style={{width: fittedIconSize}}>
               <img src={app.iconData} alt={app.name}/>
             </span>
@@ -269,6 +277,7 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
         : item.type === 'battery' ? 'Battery percentage appears on the physical Touch Bar' : ['cpu', 'ramUsage', 'gpuUsage', 'boardTemperature', 'cpuTemperature'].includes(item.type) ? 'Illustrative preview only' : undefined}
       {...attributes}
       {...listeners}
+      onKeyDown={handleKeyDown}
       aria-label={`${getControlInfo(item.type,item)?.label || definition.label}${item.title ? `: ${item.title}` : item.type === 'systemMonitor' ? `: ${selectedSystemMonitorMetrics(item).join(', ') || 'icon only'}` : ''} — ${item.type === 'systemMonitor' && item.runtimePreview ? 'live readings from the current Touch Bar' : 'editor preview'}`}
     >
       {renderContent()}

@@ -28,7 +28,7 @@ import {screenDeltaToLogical, screenXToLogical} from './utils/previewProjection.
 import {matchSystemMonitorRuntimePreviews} from './utils/systemMonitorRuntimePreview.js';
 
 export function AppContent({dockPreviewOverride = null} = {}) {
-  const { updateKeepControlStrip, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
+  const { native, updateKeepControlStrip, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const {
     addItem, selectItem, items, reorderItems, moveItem, updateItem, selectedItemId,
     profiles, profileId, resolvePageId, groupPath
@@ -37,7 +37,7 @@ export function AppContent({dockPreviewOverride = null} = {}) {
   const layoutItems = items.map(item => item.type === 'systemMonitor' && item.autoFitContent && matchedMonitorPreviews.has(item.id)
     ? {...item,runtimePreview:matchedMonitorPreviews.get(item.id)} : item);
   const dockForPreview = items.find(item => item.type === 'dock');
-  const liveDockPreview = useDockPreview(dockForPreview ? (dockForPreview.filter ?? '') : undefined, Boolean(dockForPreview) && !dockPreviewOverride);
+  const liveDockPreview = useDockPreview(dockForPreview ? (dockForPreview.filter ?? '') : undefined, native && Boolean(dockForPreview) && !dockPreviewOverride);
   const dockPreview = dockPreviewOverride || liveDockPreview;
   const [activeId, setActiveId] = useState(null);
   const [activeType, setActiveType] = useState(null);
@@ -92,6 +92,7 @@ export function AppContent({dockPreviewOverride = null} = {}) {
     if(positioned && dragged) {
       if (!over) { setActiveId(null); setActiveType(null); return; }
       const frame=layoutFrames(layoutItems,layoutOptions).get(dragged.id);
+      if (!frame) { setActiveId(null); setActiveType(null); return; }
       const delta=projection?screenDeltaToLogical(event.delta.x,projection):event.delta.x;
       const placement=snapPosition(layoutItems,dragged.id,frame.x+delta,frame.width,undefined,layoutOptions);
       updateItem(dragged.id,{studioPosition:placement.x});

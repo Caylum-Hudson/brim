@@ -7,8 +7,6 @@ final class StudioStore {
     var file: URL { directory.appendingPathComponent("workspace.json") }
     var workspace: [String: Any] = [:]
     private(set) var workspaceLoadError: String?
-    var photoFiles: [String: URL] = [:]
-    var pendingPhotoFiles: [String] = []
     var activeProfile = "default"
     var keepControlStrip: Bool { AppSettings.showControlStripState }
     var apiWorkspace: [String:Any] {
@@ -48,7 +46,7 @@ final class StudioStore {
                   !bundleIdentifier.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
                 throw NSError(domain:"Studio",code:8,userInfo:[NSLocalizedDescriptionKey:"Enabled app profiles need a bundle identifier."])
             }
-            bundleIdentifiers.append(bundleIdentifier)
+            bundleIdentifiers.append(bundleIdentifier.trimmingCharacters(in:.whitespacesAndNewlines))
         }
         guard Set(bundleIdentifiers).count == bundleIdentifiers.count else {
             throw NSError(domain:"Studio",code:7,userInfo:[NSLocalizedDescriptionKey:"Enabled app profiles must use unique bundle identifiers."])
@@ -76,16 +74,19 @@ final class StudioStore {
         }
         try Self.validateUniqueProfileBundleIdentifiers(profiles)
         // Validate every layout before replacing the saved configuration.
-        for (_, profile) in profiles {
+        for (id, profile) in profiles {
+            guard !["__proto__","constructor","prototype"].contains(id) else { throw CocoaError(.fileReadCorruptFile) }
             guard let items = profile["items"] as? [[String:Any]] else { throw NSError(domain:"Studio",code:2,userInfo:[NSLocalizedDescriptionKey:"Invalid profile items."]) }
-            let encoded = try JSONSerialization.data(withJSONObject: safeItems(items))
-            guard encoded.barItemDefinitions() != nil else { throw NSError(domain:"Studio",code:3,userInfo:[NSLocalizedDescriptionKey:"A profile contains an unsupported runtime control."]) }
+            guard validates(items) else { throw NSError(domain:"Studio",code:3,userInfo:[NSLocalizedDescriptionKey:"A profile contains an unsupported runtime control."]) }
+            if let legacy = profile["legacyItems"] {
+                guard let archived = legacy as? [[String:Any]], validates(archived, archived:true) else {
+                    throw NSError(domain:"Studio",code:9,userInfo:[NSLocalizedDescriptionKey:"Unsupported control in archived layout."])
+                }
+            }
             if let pageLayouts = profile["resolvePageLayouts"] {
                 guard let layouts = pageLayouts as? [String:[[String:Any]]] else { throw NSError(domain:"Studio",code:4,userInfo:[NSLocalizedDescriptionKey:"Invalid Resolve page layouts."]) }
                 for (page, pageItems) in layouts {
-                    guard ResolvePageDetection.labels[page] != nil,
-                          let pageData = try? JSONSerialization.data(withJSONObject:safeItems(pageItems)),
-                          pageData.barItemDefinitions() != nil else {
+                    guard ResolvePageDetection.labels[page] != nil, validates(pageItems, archived:true) else {
                         throw NSError(domain:"Studio",code:5,userInfo:[NSLocalizedDescriptionKey:"A Resolve page layout contains an unsupported control."])
                     }
                 }
@@ -126,20 +127,83 @@ final class StudioStore {
         workspace = updatedWorkspace
         AppSettings.showControlStripState = enabled
     }
-    func safeItems(_ items: [[String:Any]]) -> [[String:Any]] {
+    static func allowedURL(_ string: String) -> URL? {
+        guard let url = URL(string:string), let scheme = url.scheme?.lowercased() else { return nil }
+        if scheme == "mailto" { return url.path.isEmpty ? nil : url }
+        guard ["http","https"].contains(scheme), url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
+    static func safeRegex(_ pattern: String) -> NSRegularExpression? {
+        guard !pattern.isEmpty, pattern.count <= 128 else { return nil }
+        // Reject nested quantifiers such as (a+)+, (a*)*, (a|aa)+ that trigger backtracking ReDoS.
+        if pattern.range(of: #"\([^)]*[+*?][^)]*\)[+*?{]"#, options: .regularExpression) != nil { return nil }
+        return try? NSRegularExpression(pattern: pattern)
+    }
+
+    private static let controlTypes: Set<String> = [
+        "volume","mute","volumeDown","volumeUp","previous","play","next","brightness","brightnessDown",
+        "brightnessUp","illuminationDown","illuminationUp","timeButton","pomodoro","battery","systemMonitor",
+        "inputsource","dock","staticButton","group","escape","delete","exitTouchbar","cpu","ramUsage",
+        "gpuUsage","cpuTemperature","boardTemperature","weather","yandexWeather","currency","upnext",
+        "music","nightShift","darkMode","dnd","network","close"
+    ]
+    private static let controlKeys: Set<String> = [
+        "type","title","width","align","bordered","background","matchAppId","studioId","studioPreviewSignature",
+        "studioPosition","studioGap","autoFitContent","image","actions","action","longAction","keycode","longKeycode",
+        "modifiers","longModifiers","url","longUrl","items","formatTemplate","locale","timeZone","workTime",
+        "restTime","metrics","autoResize","filter","refreshInterval","units","api_key","icon_type","from","to",
+        "maxToShow","flip","full","disableMarquee"
+    ]
+
+    func validates(_ items: [[String:Any]], archived: Bool = false) -> Bool {
+        let safe = safeItems(items, archived:archived)
+        guard NSArray(array:items).isEqual(to:safe),
+              let data = try? JSONSerialization.data(withJSONObject:safe) else { return false }
+        return data.barItemDefinitions() != nil
+    }
+
+    private func archivedControl(_ type: String) -> Bool {
+        ["resolveColorDial","resolveNumericDial","resolveTimelineJog"].contains(type)
+    }
+
+    func safeItems(_ items: [[String:Any]], archived: Bool = false) -> [[String:Any]] {
         items.compactMap { original in
-            var item = original
-            let type = item["type"] as? String ?? ""
-            let target = (item["matchAppId"] as? String ?? "").lowercased()
-            let key = type.lowercased()
-            if key.contains("script") || key == "swipe" || key.hasPrefix("resolve") ||
-                key.hasPrefix("lightroom") || target.contains("davinciresolve") || target.contains("lightroom") { return nil }
-            for key in ["action", "longAction"] {
-                if let value = item[key] as? String, !["hidKey","keyPress","openUrl","none"].contains(value) { item.removeValue(forKey:key) }
+            let target = (original["matchAppId"] as? String ?? "").lowercased()
+            guard let type = original["type"] as? String, Self.controlTypes.contains(type) || (archived && archivedControl(type)),
+                  archived || (!target.contains("davinciresolve") && !target.contains("lightroom")) else { return nil }
+            var item = original.filter { Self.controlKeys.contains($0.key) ||
+                (archived && ["parameter","channel","sensitivity","step","binding"].contains($0.key)) }
+            for (key, link) in [("action","url"),("longAction","longUrl")] {
+                let validURL = Self.allowedURL(item[link] as? String ?? "") != nil
+                if !validURL { item.removeValue(forKey:link) }
+                if let action = item[key] as? String,
+                   !["hidKey","keyPress","none"].contains(action) && !(action == "openUrl" && validURL) {
+                    item.removeValue(forKey:key)
+                }
             }
-            for key in ["actionAppleScript", "longActionAppleScript", "actionShellScript", "longActionShellScript"] { item.removeValue(forKey:key) }
-            if let actions = item["actions"] as? [[String:Any]] { item["actions"] = actions.filter { ["hidKey","keyPress","openUrl"].contains($0["action"] as? String ?? "") } }
-            if let children = item["items"] as? [[String:Any]] { item["items"] = safeItems(children) }
+            if let actions = item["actions"] as? [[String:Any]] {
+                item["actions"] = actions.compactMap { action -> [String:Any]? in
+                    guard let name = action["action"] as? String,
+                          ["hidKey","keyPress","openUrl"].contains(name),
+                          name != "openUrl" || Self.allowedURL(action["url"] as? String ?? "") != nil else { return nil }
+                    return action.filter { ["trigger","action","keycode","modifiers"].contains($0.key) || ($0.key == "url" && name == "openUrl") }
+                }
+            } else { item.removeValue(forKey:"actions") }
+            if let image = item["image"] as? [String:String] {
+                item["image"] = image.filter { key, value in
+                    key == "base64" || (key == "studioSymbol" && value.range(of:"^[a-zA-Z0-9_-]+$",options:.regularExpression) != nil)
+                }
+            } else { item.removeValue(forKey:"image") }
+            if let pattern = item["matchAppId"] as? String, Self.safeRegex(pattern) == nil {
+                item.removeValue(forKey:"matchAppId")
+            }
+            if type == "dock", let filter = item["filter"] as? String, !filter.isEmpty, Self.safeRegex(filter) == nil {
+                item.removeValue(forKey:"filter")
+            }
+            if type == "group", let children = item["items"] as? [[String:Any]] {
+                item["items"] = safeItems(children, archived:archived)
+            } else { item.removeValue(forKey:"items") }
             return item
         }
     }
@@ -154,7 +218,11 @@ final class StudioStore {
             return (try? JSONSerialization.data(withJSONObject:starter))?.barItemDefinitions()
         }
         let matching = bundle.flatMap { bundleIdentifier in
-            profiles.first { $0.key != "default" && $0.value["bundleId"] as? String == bundleIdentifier && $0.value["enabled"] as? Bool != false }
+            profiles.first {
+                $0.key != "default" &&
+                ($0.value["bundleId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) == bundleIdentifier &&
+                $0.value["enabled"] as? Bool != false
+            }
         }
         activeProfile = matching?.key ?? "default"
         let matchingProfile = matching?.value
@@ -163,18 +231,6 @@ final class StudioStore {
         guard let items = selectedProfile?["items"] as? [[String:Any]],
               let data = try? JSONSerialization.data(withJSONObject:safeItems(items)) else { return nil }
         return data.barItemDefinitions()
-    }
-    func choose(kind: String) -> [String:Any] {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = kind == "folder"
-        panel.canChooseFiles = kind != "folder"
-        panel.allowsMultipleSelection = false
-        if kind == "app" { panel.allowedFileTypes = ["app"]; panel.directoryURL = URL(fileURLWithPath:"/Applications") }
-        guard panel.runModal() == .OK, let url = panel.url else { return ["success":true,"cancelled":true] }
-        var result: [String:Any] = ["success":true,"path":url.path,"name":url.deletingPathExtension().lastPathComponent]
-        if kind == "app" { result["bundleId"] = Bundle(url:url)?.bundleIdentifier }
-        if kind == "image", let png = Self.thumbnailPNG(at:url) { result["image"] = "data:image/png;base64," + png.base64EncodedString() }
-        return result
     }
 
     static func thumbnailPNG(at url: URL, maxPixelSize: Int = 512) -> Data? {
@@ -186,43 +242,5 @@ final class StudioStore {
                 kCGImageSourceCreateThumbnailWithTransform:true
               ] as CFDictionary) else { return nil }
         return NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:])
-    }
-    func photos(folder: String, selected: [String]? = nil) -> [String:Any] {
-        let result = Self.scanPhotos(folder:folder,selected:selected)
-        if result.response["success"] as? Bool == true { photoFiles = result.files }
-        return result.response
-    }
-
-    static func scanPhotos(folder: String, selected: [String]? = nil, shouldCancel: () -> Bool = { false }) -> (response: [String:Any], files: [String:URL]) {
-        let url = URL(fileURLWithPath:folder)
-        do {
-            let files = try selected.map { $0.map { URL(fileURLWithPath:$0) } } ?? FileManager.default.contentsOfDirectory(at:url,includingPropertiesForKeys:[.contentModificationDateKey],options:.skipsHiddenFiles)
-            var photoFiles: [String:URL] = [:]
-            var output: [[String:Any]] = []
-            for file in files where ["jpg","jpeg","png","heic","tif","tiff","webp","gif"].contains(file.pathExtension.lowercased()) {
-                if shouldCancel() { return (["success":false,"error":"Photo scan cancelled."],[:]) }
-                let dimensions: (Any,Any)? = autoreleasepool {
-                    guard let source=CGImageSourceCreateWithURL(file as CFURL,nil),
-                          let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [String:Any],
-                          let width=properties[kCGImagePropertyPixelWidth as String],
-                          let height=properties[kCGImagePropertyPixelHeight as String] else { return nil }
-                    return (width,height)
-                }
-                guard let dimensions else { continue }
-                let id = UUID().uuidString
-                photoFiles[id] = file
-                let date = (try? file.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate
-                output.append(["id":id,"name":file.lastPathComponent,"type":file.pathExtension.lowercased(),"width":dimensions.0,"height":dimensions.1,"date":date.map { ISO8601DateFormatter().string(from:$0) } ?? ""])
-            }
-            return (["success":true,"photos":output.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") }],photoFiles)
-        } catch { return (["success":false,"error":error.localizedDescription],[:]) }
-    }
-    func thumbnail(id: String) -> Data? {
-        guard let url = photoFiles[id] else { return nil }
-        return Self.thumbnail(at:url)
-    }
-    static func thumbnail(at url: URL) -> Data? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL,nil), let cg = CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:420,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary) else { return nil }
-        return NSBitmapImageRep(cgImage:cg).representation(using:.jpeg,properties:[.compressionFactor:0.8])
     }
 }

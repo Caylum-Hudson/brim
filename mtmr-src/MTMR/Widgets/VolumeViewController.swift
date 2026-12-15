@@ -35,7 +35,7 @@ class VolumeViewController: NSCustomTouchBarItem {
         var forPropertyAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultOutputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMaster)
+            mElement: kAudioObjectPropertyElementMain)
         let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             self?.audioRouteChanged()
         }
@@ -56,7 +56,7 @@ class VolumeViewController: NSCustomTouchBarItem {
         var forPropertyAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
             mScope: kAudioDevicePropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMaster
+            mElement: kAudioObjectPropertyElementMain
         )
 
         let deviceID = currentDeviceId
@@ -72,7 +72,7 @@ class VolumeViewController: NSCustomTouchBarItem {
         var forPropertyAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
             mScope: kAudioDevicePropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMaster
+            mElement: kAudioObjectPropertyElementMain
         )
 
         if let volumeListener {
@@ -94,7 +94,7 @@ class VolumeViewController: NSCustomTouchBarItem {
             var address = AudioObjectPropertyAddress(
                 mSelector: kAudioHardwarePropertyDefaultOutputDevice,
                 mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMaster)
+                mElement: kAudioObjectPropertyElementMain)
             AudioObjectRemovePropertyListenerBlock(
                 AudioObjectID(bitPattern: kAudioObjectSystemObject), &address, .main, routeListener)
         }
@@ -102,7 +102,7 @@ class VolumeViewController: NSCustomTouchBarItem {
             var address = AudioObjectPropertyAddress(
                 mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
                 mScope: kAudioDevicePropertyScopeOutput,
-                mElement: kAudioObjectPropertyElementMaster)
+                mElement: kAudioObjectPropertyElementMain)
             AudioObjectRemovePropertyListenerBlock(currentDeviceId, &address, .main, volumeListener)
         }
         sliderItem.unbind(NSBindingName.value)
@@ -120,7 +120,7 @@ class VolumeViewController: NSCustomTouchBarItem {
         var address: AudioObjectPropertyAddress = AudioObjectPropertyAddress()
         address.mSelector = AudioObjectPropertySelector(kAudioHardwarePropertyDefaultOutputDevice)
         address.mScope = AudioObjectPropertyScope(kAudioObjectPropertyScopeGlobal)
-        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMaster)
+        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
         AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID)
         return deviceID
     }
@@ -131,7 +131,7 @@ class VolumeViewController: NSCustomTouchBarItem {
         var address: AudioObjectPropertyAddress = AudioObjectPropertyAddress()
         address.mSelector = AudioObjectPropertySelector(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
         address.mScope = AudioObjectPropertyScope(kAudioDevicePropertyScopeOutput)
-        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMaster)
+        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
         AudioObjectGetPropertyData(defaultDeviceID, &address, 0, nil, &size, &volume)
         return volume
     }
@@ -148,18 +148,18 @@ class VolumeViewController: NSCustomTouchBarItem {
         let size: UInt32 = UInt32(MemoryLayout.size(ofValue: inputVolume))
         var address: AudioObjectPropertyAddress = AudioObjectPropertyAddress()
         address.mScope = AudioObjectPropertyScope(kAudioDevicePropertyScopeOutput)
-        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMaster)
+        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
         address.mSelector = AudioObjectPropertySelector(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
         return AudioObjectSetPropertyData(defaultDeviceID, &address, 0, nil, size, &inputVolume)
     }
 
     private func setMute(mute: Int) -> OSStatus {
-        var muteVal: Int = mute
+        var muteVal: UInt32 = mute == 0 ? 0 : 1
         var address: AudioObjectPropertyAddress = AudioObjectPropertyAddress()
         address.mSelector = AudioObjectPropertySelector(kAudioDevicePropertyMute)
         let size: UInt32 = UInt32(MemoryLayout.size(ofValue: muteVal))
         address.mScope = AudioObjectPropertyScope(kAudioDevicePropertyScopeOutput)
-        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMaster)
+        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
         return AudioObjectSetPropertyData(defaultDeviceID, &address, 0, nil, size, &muteVal)
     }
 }

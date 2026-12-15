@@ -1,15 +1,47 @@
 import { parseJSON } from './jsonGenerator.js';
 import { resolveNumericBindingError } from './resolveNumericDial.js';
 
+export const validImage = value => typeof value === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+export const validColor = value => typeof value === 'string' && /^#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(value);
+const validSymbol = value => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
 const resolvePages = new Set(['media', 'photo', 'cut', 'edit', 'fusion', 'color', 'fairlight', 'deliver']);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const MAX_GROUP_DEPTH = 8;
+
+function validateRawItemShape(items, label, depth = 0) {
+  if (depth > MAX_GROUP_DEPTH) return `${label}: Submenu nesting exceeds ${MAX_GROUP_DEPTH} levels.`;
+  if (!Array.isArray(items)) return `${label} must be an array of controls.`;
+  for (const item of items) {
+    if (!isRecord(item) || typeof item.type !== 'string' || !item.type.trim()) {
+      return `${label}: Every control needs a type.`;
+    }
+    if (item.title !== undefined && typeof item.title !== 'string') return `${label}: Control title must be text.`;
+    if (item.formatTemplate !== undefined && typeof item.formatTemplate !== 'string') return `${label}: Clock format must be text.`;
+    if (item.actions !== undefined && !Array.isArray(item.actions)) return `${label}: Control actions must be a list.`;
+    if (item.type !== 'group' && item.items !== undefined) return `${label}: Only groups can contain nested items.`;
+    if (item.image !== undefined) {
+      if (!isRecord(item.image)) return `${label}: Control image must be an object.`;
+      const keys = Object.keys(item.image);
+      if (keys.some(key => !['base64', 'studioSymbol'].includes(key))) return `${label}: Unsupported control image source.`;
+      if (item.image.studioSymbol !== undefined && !validSymbol(item.image.studioSymbol)) return `${label}: Invalid control symbol name.`;
+      if (item.image.base64 !== undefined && typeof item.image.base64 !== 'string') return `${label}: Invalid control image data.`;
+    }
+    if (item.type === 'group' && item.items !== undefined) {
+      const nestedError = validateRawItemShape(item.items, label, depth + 1);
+      if (nestedError) return nestedError;
+    }
+  }
+  return null;
+}
 
 function validateItems(items, label) {
-  if (!Array.isArray(items)) return `${label} must be an array of controls.`;
+  const shapeError = validateRawItemShape(items, label);
+  if (shapeError) return shapeError;
   const result = parseJSON(JSON.stringify(items));
   if (result.error) return `${label}: ${result.error}`;
   const validateNumeric = (controls, path) => {
     for (const item of controls) {
+      if (item.background != null && !validColor(item.background)) return 'Expected a hexadecimal widget color.';
       if (item.type === 'resolveNumericDial') {
         if (item.step !== undefined && (!Number.isFinite(item.step) || item.step < 0.0001 || item.step > 1)) return `${path}: Resolve Adjustment Dial step must be between 0.0001 and 1.`;
         const bindingError = resolveNumericBindingError(item.binding);
@@ -31,15 +63,29 @@ export function workspaceImportError(workspace) {
     return 'Expected a version 1 workspace with a Default profile.';
   }
 
+  if (workspace.settings != null && !isRecord(workspace.settings)) return 'Invalid workspace settings.';
+  if (workspace.settings) {
+    const s = workspace.settings;
+    if (s.image != null && !validImage(s.image)) return 'Expected an embedded background image.';
+    if (s.accent !== undefined && !validColor(s.accent)) return 'Expected a hexadecimal accent color.';
+    if (s.background !== undefined && !validColor(s.background)) return 'Expected a hexadecimal background color.';
+    if (s.keepControlStrip !== undefined && typeof s.keepControlStrip !== 'boolean') return 'Invalid Control Strip setting.';
+    if (s.motion !== undefined && !['off', 'subtle'].includes(s.motion)) return 'Invalid motion setting.';
+    if (s.previewScalePercent !== undefined && (!Number.isFinite(s.previewScalePercent) || s.previewScalePercent < 50 || s.previewScalePercent > 100)) {
+      return 'Invalid preview scale setting.';
+    }
+  }
   const bundleIdentifiers = new Set();
   for (const [id, profile] of Object.entries(workspace.profiles)) {
+    if (['__proto__','constructor','prototype'].includes(id)) return 'Reserved profile identifier.';
     if (!isRecord(profile)) return `Profile ${id} must be an object.`;
+    if (profile.name !== undefined && typeof profile.name !== 'string') return `Profile ${id} name must be text.`;
     if (id !== 'default' && profile.enabled !== false && (typeof profile.bundleId !== 'string' || !profile.bundleId.trim())) {
       return `Enabled app profile ${id} needs a bundle identifier.`;
     }
     if (id !== 'default' && profile.enabled !== false) {
-      if (bundleIdentifiers.has(profile.bundleId)) return `Enabled app profiles cannot share bundle identifier ${profile.bundleId}.`;
-      bundleIdentifiers.add(profile.bundleId);
+      if (bundleIdentifiers.has(profile.bundleId.trim())) return `Enabled app profiles cannot share bundle identifier ${profile.bundleId}.`;
+      bundleIdentifiers.add(profile.bundleId.trim());
     }
     const itemError = validateItems(profile.items, `Profile ${id}`);
     if (itemError) return itemError;
@@ -75,6 +121,7 @@ export function restoreWorkspaceProfiles(workspace) {
       : undefined;
     return [id, {
       ...profile,
+      ...(typeof profile.bundleId === "string" ? {bundleId:profile.bundleId.trim()} : {}),
       items: items.items,
       ...(resolvePageLayouts ? { resolvePageLayouts } : {}),
     }];

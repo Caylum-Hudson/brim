@@ -17,6 +17,10 @@ package = json.loads(package_path.read_text())
 lock = json.loads(lock_path.read_text())
 info = plistlib.loads(plist_path.read_bytes())
 previous_version = package['version']
+if lock.get('version') != previous_version or lock.get('packages', {}).get('', {}).get('version') != previous_version:
+    raise SystemExit('package-lock.json version does not match package.json')
+if info.get('CFBundleShortVersionString') != previous_version:
+    raise SystemExit('Info.plist version does not match package.json')
 previous_build = int(info.get('CFBundleVersion', '0'))
 package['version'] = version
 lock['version'] = version
@@ -24,6 +28,20 @@ lock['packages']['']['version'] = version
 info['CFBundleShortVersionString'] = version
 # The shipped native build and source plist use the same build number.
 info['CFBundleVersion'] = str(previous_build + (version != previous_version))
+targets = (
+    ('README.md', re.compile(rf'(· )v{re.escape(previous_version)}(\*\*)'), rf'\g<1>v{version}\g<2>'),
+    ('docs/index.html', re.compile(rf'(Free download · )v{re.escape(previous_version)}( · )'), rf'\g<1>v{version}\g<2>'),
+)
+updates = {}
+for filename, pattern, replacement in targets:
+    path = root / filename
+    text = path.read_text()
+    updated, count = pattern.subn(replacement, text, count=1)
+    if count != 1:
+        raise SystemExit(f'Version marker mismatch in {filename}')
+    updates[path] = updated
+for path, text in updates.items():
+    path.write_text(text)
 package_path.write_text(json.dumps(package, indent=2) + '\n')
 lock_path.write_text(json.dumps(lock, indent=2) + '\n')
 plist_path.write_bytes(plistlib.dumps(info, sort_keys=False))

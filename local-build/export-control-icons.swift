@@ -1,5 +1,9 @@
 import AppKit
 import Foundation
+guard CommandLine.arguments.count > 1 else {
+    fputs("Usage: export-control-icons <icons-directory>\n", stderr)
+    exit(1)
+}
 let directory = URL(fileURLWithPath: CommandLine.arguments[1])
 let data = try Data(contentsOf: directory.appendingPathComponent("symbols.json"))
 let symbols = try JSONDecoder().decode([String:String].self, from:data)

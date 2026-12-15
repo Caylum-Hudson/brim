@@ -14,8 +14,8 @@ export function library() {
   return {enabled:false,widgets:[]};
 }
 export function valid(w) {
-  return typeof w?.name==='string' && w.name.trim().length>0 && w.name.length<=12 &&
-    Object.hasOwn(keys,w.key) && Array.isArray(w.mods) && w.mods.length>0 &&
+  return typeof w?.name==='string' && w.name.trim().length>0 && w.name.trim().length<=12 &&
+    Object.hasOwn(keys,w.key) && Array.isArray(w.mods) && w.mods.length>0 && new Set(w.mods).size===w.mods.length &&
     w.mods.every(m=>Object.hasOwn(modifiers,m));
 }
 export function shortcut(w) {
@@ -23,6 +23,6 @@ export function shortcut(w) {
 }
 export function button(w) {
   if (!valid(w)) throw new Error('Invalid shortcut');
-  return {title:w.name.trim(),width:Math.max(58,24+w.name.length*10),
+  return {title:w.name.trim(),width:Math.max(58,24+w.name.trim().length*10),
     actions:[{trigger:'singleTap',action:'keyPress',keycode:keys[w.key],modifiers:[...w.mods]}]};
 }

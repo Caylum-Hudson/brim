@@ -36,4 +36,5 @@ extern void DFRSystemModalShowsCloseBoxWhenFrontMost(BOOL);
 extern BOOL StudioPresentCompactOverlay(NSTouchBar *, NSTouchBarItemIdentifier);
 extern BOOL StudioMinimizeCompactOverlay(NSTouchBar *);
 extern BOOL StudioDismissCompactOverlay(NSTouchBar *);
+extern BOOL StudioDismissAnyCompactOverlay(void);
 extern BOOL StudioCompactOverlaySelfTest(void);

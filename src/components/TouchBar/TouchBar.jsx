@@ -5,10 +5,10 @@ import {
 } from '@dnd-kit/sortable';
 import { useDroppable, useDndContext } from '@dnd-kit/core';
 import { useApp } from '../../context/AppContext';
-import { cloneWithoutRuntimeIdentity } from '../../utils/jsonGenerator';
+import { duplicateControl } from '../../utils/jsonGenerator';
 import TouchBarItem from './TouchBarItem';
 import './TouchBar.css';
-import {BAR_WIDTH,isPrecise,layoutFrames,overlappingItems,spacingGap,setConsistentSpacing,autoDockDisplayWidth,contentFitWidth,distributeItemsEvenly,layoutContentScale,saveLayoutPositions} from '../../utils/positionLayout';
+import {nextSpacedPosition, BAR_WIDTH,isPrecise,layoutFrames,overlappingItems,spacingGap,setConsistentSpacing,contentFitWidth,distributeItemsEvenly,layoutContentScale,saveLayoutPositions} from '../../utils/positionLayout';
 import ControlIcon from '../ControlIcon/ControlIcon';
 import StripButton from './StripButton';
 import ControlStripPreview from './ControlStripPreview';
@@ -57,7 +57,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   const applySpacing = (value, repack = false) => {
     try {
       const source = repack ? renderItems.map(item => { const next={...item}; delete next.studioGap; return next; }) : renderItems;
-      const arranged = setConsistentSpacing(source,value);
+      const arranged = setConsistentSpacing(source, value, layoutOptions);
       reorderItems(saveLayoutPositions(items,arranged,{clearGaps:repack}));
       setSpacingError('');
     } catch (error) { setSpacingError(error.message); }
@@ -82,7 +82,10 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
       setPlacementStatus('');
     }
   };
-  const disableSpacing = () => reorderItems(items.map(item => { const next={...item}; delete next.studioGap; return next; }));
+  const disableSpacing = () => {
+    setSpacingError('');
+    reorderItems(items.map(item => { const next={...item}; delete next.studioGap; return next; }));
+  };
   const containerRef = useRef(null);
 
   // Make the touchbar a droppable area
@@ -121,18 +124,11 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   const previewOuterWidth = previewWidth + 2;
   const previewOuterHeight = previewContentHeight + 2;
   const previewScaleStyle = {width:previewWidth,transform:`scale(${projection.fitScale})`,transformOrigin:'top left',marginRight:(projection.fitScale-1)*previewOuterWidth,marginBottom:(projection.fitScale-1)*previewOuterHeight};
-  const dockItem = renderItems.find(item=>item.type==='dock');
-  const automaticOtherWidth = renderItems.filter(item=>item.type!=='dock').reduce((total,item)=>total+contentFitWidth(item),0);
-  const automaticGaps = ['left','center','right'].reduce((total,alignment)=>{
-    const count=renderItems.filter(item=>(item.align||'center')===alignment&&item.type!=='dock').length;
-    return total+Math.max(0,count-1)*4;
-  },0);
-  const automaticAvailableWidth = Math.max(0,visibleRightEdge-12-automaticOtherWidth-automaticGaps);
-  const automaticDockWidth = autoDockDisplayWidth(renderItems, dockItem?.id, dockPreview.preferredWidth, automaticAvailableWidth);
-  const previewItem = item => {
-    const logicalWidth=item.type==='dock'?(precise?frames.get(item.id).width:(automaticDockWidth ?? item.width)):(precise?frames.get(item.id).width:contentFitWidth(item));
-    return {...item,width:projectedFrames.get(item.id)?.width ?? logicalWidth,...(item.type==='dock'?{dockApps:dockPreview.apps,dockIconSize:dockPreview.iconSize,dockItemSpacing:dockPreview.itemSpacing}:{})};
-  };
+  const previewItem = item => ({
+    ...item,
+    width: projectedFrames.get(item.id)?.width ?? contentFitWidth(item),
+    ...(item.type==='dock'?{dockApps:dockPreview.apps,dockIconSize:dockPreview.iconSize,dockItemSpacing:dockPreview.itemSpacing}:{}),
+  });
   const projectedItems = renderItems.map(item => {
     const frame=projectedFrames.get(item.id);
     return <div className="positioned-control" key={item.id} style={{left:frame.x,width:frame.width}}><TouchBarItem item={previewItem(item)} dragScale={projection.fitScale} isSelected={selectedItemId===item.id} onSelect={()=>chooseControl(item)} onContextMenu={e=>handleContextMenu(e,item.id)}/></div>;
@@ -169,9 +165,9 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   // Handle keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.defaultPrevented || e.target.closest?.('input,textarea,select,[contenteditable=true]')) return;
+      if (e.defaultPrevented || e.target.isContentEditable || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedItemId && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        if (selectedItemId && items.some(item => item.id === selectedItemId) && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
           removeItem(selectedItemId);
         }
       }
@@ -185,7 +181,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selectedItemId, removeItem, selectItem]);
+  }, [selectedItemId, items, removeItem, selectItem]);
 
   return (
     <div className="touchbar-container" ref={containerRef}>
@@ -205,7 +201,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
 
       {spacingError && <p className="layout-warning" role="alert">{spacingError}</p>}
       </div></details></div>
-      {!precise && overlappingItems(items,layoutOptions) && <p role="alert" className="layout-warning">Widgets overlap. Use Auto-place evenly or remove a widget.</p>}
+      {!precise && overlappingItems(renderItems,layoutOptions) && <p role="alert" className="layout-warning">Widgets overlap. Use Auto-place evenly or remove a widget.</p>}
       {placementError && <p className="layout-warning auto-place-feedback" role="alert">{placementError}</p>}
       {placementStatus && <p className="auto-place-feedback" role="status">{placementStatus}</p>}
       {expanded && <div className="expanded-slider-preview">
@@ -229,7 +225,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
             </div>
             </div>
           </div>
-          {overlappingItems(items,layoutOptions)&&<p className="layout-warning" role="status">Some controls overlap or need more room. Move them apart or adjust their widths so all content stays visible.</p>}
+          {overlappingItems(renderItems,layoutOptions)&&<p className="layout-warning" role="status">Some controls overlap or need more room. Move them apart or adjust their widths so all content stays visible.</p>}
         </>
       ) : <div className={`touchbar-frame preview-projected ${showControlStrip?'with-control-strip':''} ${isOver ? 'drag-over' : ''}`} style={previewScaleStyle}>
         <div className={`touchbar-screen preview-projected ${showControlStrip?'with-control-strip':''}`} style={{width:previewWidth,height:previewContentHeight}}>
@@ -248,17 +244,24 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
       {/* Context Menu */}
       {contextMenu && (
         <div
-          className="context-menu"
+          className="context-menu" role="menu" aria-label="Widget actions"
+          onKeyDown={event => {
+            if (event.key === 'Escape') setContextMenu(null);
+            if (!['ArrowUp','ArrowDown'].includes(event.key)) return;
+            event.preventDefault();
+            const buttons = [...event.currentTarget.querySelectorAll('button')];
+            buttons[(buttons.indexOf(event.target) + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length].focus();
+          }}
           style={{
             position: 'fixed',
-            left: Math.min(contextMenu.x,window.innerWidth-170),
-            top: Math.min(contextMenu.y,window.innerHeight-145),
+            left: Math.max(8,Math.min(contextMenu.x,window.innerWidth-170)),
+            top: Math.max(8,Math.min(contextMenu.y,window.innerHeight-145)),
             zIndex: 1000,
           }}
           onClick={(e) => e.stopPropagation()}
         >
           <button
-            className="context-menu-item"
+            autoFocus role="menuitem" className="context-menu-item"
             onClick={() => {
               selectItem(contextMenu.itemId);
               setContextMenu(null);
@@ -267,7 +270,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
             Edit
           </button>
           <button
-            className="context-menu-item"
+            role="menuitem" className="context-menu-item"
             onClick={() => {
               duplicateItem(contextMenu.itemId);
               setContextMenu(null);
@@ -277,7 +280,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
           </button>
           <div className="context-menu-divider" />
           <button
-            className="context-menu-item danger"
+            role="menuitem" className="context-menu-item danger"
             onClick={() => {
               removeItem(contextMenu.itemId);
               setContextMenu(null);
@@ -293,7 +296,14 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   function duplicateItem(itemId) {
     const item = items.find((i) => i.id === itemId);
     if (item) {
-      addItem(item.type, cloneWithoutRuntimeIdentity(item));
+      const copy = duplicateControl(item);
+      if (precise) {
+        const scaledWidth = Math.ceil(contentFitWidth(copy) / (contentScale || 1));
+        const x = nextSpacedPosition(renderItems, scaledWidth, spacingGap(items) ?? 4, layoutOptions);
+        if (x === null) { setPlacementError('Make space on the bar before duplicating this widget.'); return; }
+        copy.studioPosition = x;
+      }
+      addItem(item.type, copy);
     }
   }
 }

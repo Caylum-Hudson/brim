@@ -1,10 +1,5 @@
-import {build} from 'esbuild';
-import fs from 'node:fs';
 import assert from 'node:assert/strict';
-globalThis.localStorage={getItem(){return null},setItem(){}};
-const source=fs.readFileSync('src/context/AppContext.jsx','utf8')+'\nexport {appReducer,initialState};';
-await build({stdin:{contents:source,resolveDir:process.cwd()+'/src/context',loader:'jsx'},bundle:true,platform:'node',format:'esm',outfile:'local-build/test-state.generated.mjs'});
-const {appReducer,initialState}=await import('./test-state.generated.mjs');
+import {appReducer, initialState} from '../src/context/appReducer.js';
 let s=structuredClone(initialState);
 const reducer=a=>s=appReducer(s,a);
 reducer({type:'ADD_ITEM',payload:{item:{id:'outer',type:'group',items:[{id:'inner',type:'group',items:[]}]}}});

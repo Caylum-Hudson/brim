@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {widgetContentWidth} from './widgetSizing.js';
-import {autoDockDisplayWidth, fitDockIcons, layoutFrames, distributeItemsEvenly, layoutContentScale, combineLegacySystemMetrics, saveLayoutPositions} from './positionLayout.js';
+import {autoDockDisplayWidth, fitDockIcons, layoutFrames, distributeItemsEvenly, layoutContentScale, combineLegacySystemMetrics, saveLayoutPositions, setConsistentSpacing, nextSpacedPosition} from './positionLayout.js';
 
 test('auto Dock preview fits its live width before the next control', () => {
   const items = [
@@ -189,4 +189,22 @@ test('capacity uses native bounds, counts the right strip once, and reserves edi
 test('native Dock neighbour clearance is retained instead of silently shrinking icons', () => {
   const items=[{id:'dock',type:'dock',autoResize:true,width:100},{id:'button',type:'volume',width:100}];
   assert.throws(()=>distributeItemsEvenly(items,{availableWidth:203,dockPreferredWidth:86}),/Remove/);
+});
+
+test('unknown alignment always receives a centered frame', () => {
+  const item = {id:'a',type:'play',width:50};
+  assert.deepEqual(layoutFrames([{...item,align:'invalid'}]),layoutFrames([{...item,align:'center'}]));
+});
+
+test('consistent spacing and next spaced placement honor native contentScale', () => {
+  const items = [
+    {id:'a',type:'timeButton',formatTemplate:'MMM d',width:24,studioPosition:0},
+    {id:'b',type:'play',width:60,studioPosition:160},
+  ];
+  const scaled = setConsistentSpacing(items, 12, {contentScale: 0.5});
+  const unscaled = setConsistentSpacing(items, 12, {contentScale: 1});
+  assert.ok(scaled[1].studioPosition >= unscaled[1].studioPosition);
+  const nextScaled = nextSpacedPosition(scaled, 60, 12, {contentScale: 0.5});
+  const nextUnscaled = nextSpacedPosition(unscaled, 60, 12, {contentScale: 1});
+  assert.ok(nextScaled > nextUnscaled);
 });

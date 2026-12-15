@@ -1,22 +1,31 @@
 import DeveloperMode from './components/DeveloperMode';
 import PackBrowser from './components/Palette/PackBrowser';
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useEffectEvent, useState, useEffect, useRef } from 'react';
 import { useApp } from './context/AppContext';
 import { RuntimePermissionsProvider } from './context/RuntimePermissions';
 import { getPermissionLabel } from './data/controlAvailability';
 import { AppContent } from './App';
 import { generateJSON } from './utils/jsonGenerator';
-import { workspaceImportError } from './utils/workspaceValidation';
+import { workspaceImportError, validImage } from './utils/workspaceValidation';
 import { themeTokens } from './utils/themeTokens.js';
 import './StudioShell.css';
 import './StudioTheme.css';
 import './Glass.css';
 import appMetadata from '../package.json';
+const keepEqual = next => previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
+function readPreference(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writePreference(key, value) {
+  try { localStorage.setItem(key, value); }
+  catch { console.warn('Could not save local Studio preferences.'); }
+}
 const native = location.protocol === 'mtmr-app:';
 async function api(route, data) {
   if (!native) throw new Error('Open Touch Bar Studio.app to use Mac integration.');
-  const result = await fetch('/api/' + route, data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {}).then(r=>r.json());
-  if (!result.success) throw new Error(result.error || 'The Mac action failed.');
+  const response = await fetch('/api/' + route, data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {});
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) throw new Error(result?.error || `The Mac action failed (${response.status}).`);
   return result;
 }
 function download(name, data) {
@@ -28,13 +37,11 @@ export default function StudioShell() {
   const app = useApp();
   const {restoreWorkspace}=app;
   const [tab,setTab] = useState('Studio');
-  const [settings,setSettings] = useState(()=> {try{return {...defaults,...JSON.parse(localStorage.getItem('studio-settings'))};}catch{return defaults;}});
+  const [settings,setSettings] = useState(()=> {try{return {...defaults,...JSON.parse(readPreference('studio-settings'))};}catch{return defaults;}});
   const [status,setStatus] = useState('');
   const [saving,setSaving] = useState(false);
   const [workspaceLoadError,setWorkspaceLoadError] = useState('');
   const [workspaceReplacementPrepared,setWorkspaceReplacementPrepared] = useState(false);
-  const workspaceReplacementPreparedRef=useRef(workspaceReplacementPrepared);
-  workspaceReplacementPreparedRef.current=workspaceReplacementPrepared;
   const [active,setActive] = useState('default');
   const [enabled,setEnabled] = useState(null);
   const [toggling,setToggling] = useState(false);
@@ -48,7 +55,6 @@ export default function StudioShell() {
   const controlStripBusyRef=useRef(false);
   const studioRequestRef=useRef(null);
   const refreshStudioRef=useRef(null);
-  const initialStudioLoadedRef=useRef(false);
   const studioWorkspaceFetchedRef=useRef(false);
   useEffect(()=>{
     if(!status) return;
@@ -64,22 +70,28 @@ export default function StudioShell() {
     return ()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',close);};
   },[]);
   const importRef=useRef(null);
-  useEffect(()=>{localStorage.setItem('studio-settings',JSON.stringify(settings));},[settings]);
+  useEffect(()=>{writePreference('studio-settings',JSON.stringify(settings));},[settings]);
   useEffect(()=>{
     if(!native)return;
     const refreshStudio=()=>{
       if(studioRequestRef.current)return studioRequestRef.current;
       const includeWorkspace=!studioWorkspaceFetchedRef.current;
       const request=api(includeWorkspace?'studio':'studio?statusOnly=1').then(r=>{
-        if(includeWorkspace)studioWorkspaceFetchedRef.current=true;
-        const loadError=typeof r.workspaceLoadError==='string'?r.workspaceLoadError:'';
-        setWorkspaceLoadError(loadError);
-        if(!loadError)setWorkspaceReplacementPrepared(false);
-        if(loadError&&!workspaceReplacementPreparedRef.current)setStatus(`Saved workspace needs attention. ${loadError} Import a backup before replacing it.`);
-        if(!initialStudioLoadedRef.current&&r.workspace?.profiles?.default){restoreWorkspace(r.workspace);if(r.workspace.settings)setSettings(s=>({...s,...defaults,...r.workspace.settings}));initialStudioLoadedRef.current=true;}
-        setLayoutCapacity(r.layoutCapacity || null);
-        setSystemMonitorPreviews(Array.isArray(r.systemMonitorPreviews)?r.systemMonitorPreviews:[]);
-        setActiveStudioGroupPath(Array.isArray(r.studioGroupPath)?r.studioGroupPath:[]);
+        if (includeWorkspace) {
+          const hasStoredWorkspace = r.workspace && Object.keys(r.workspace).some(key => key !== 'settings');
+          const validationError = hasStoredWorkspace ? workspaceImportError(r.workspace) : null;
+          const loadError = r.workspaceLoadError || validationError || '';
+          setWorkspaceLoadError(loadError);
+          if (loadError) setStatus('Saved workspace needs attention. ' + loadError);
+          else if (r.workspace?.profiles) {
+            restoreWorkspace(r.workspace);
+            setSettings(current => ({...defaults,...current,...r.workspace.settings}));
+          }
+          studioWorkspaceFetchedRef.current = true;
+        }
+        setLayoutCapacity(keepEqual(r.layoutCapacity || null));
+        setSystemMonitorPreviews(keepEqual(Array.isArray(r.systemMonitorPreviews) ? r.systemMonitorPreviews : []));
+        setActiveStudioGroupPath(keepEqual(Array.isArray(r.studioGroupPath) ? r.studioGroupPath : []));
         setActive(r.activeProfile);
         setEnabled(r.enabled);
         setKeyboardAccess(r.accessibilityTrusted ?? r.keyboardAccess ?? null);
@@ -102,7 +114,10 @@ export default function StudioShell() {
   },[restoreWorkspace]);
   const run=async fn=>{try{await fn();}catch(e){setStatus(e.message);}};
   const profile=app.profiles[app.profileId];
-  const workspace=()=>({version:1,profiles:Object.fromEntries(Object.entries(app.profiles).map(([id,p])=>[id,{...p,items:JSON.parse(generateJSON(p.items)),...(p.resolvePageLayouts?{resolvePageLayouts:Object.fromEntries(Object.entries(p.resolvePageLayouts).map(([page,items])=>[page,JSON.parse(generateJSON(items))]))}:{})}])),settings});
+  const workspace=()=>({version:1,profiles:Object.fromEntries(Object.entries(app.profiles).map(([id,p])=>{
+    const {legacyItems, ...rest} = p;
+    return [id,{...rest,items:JSON.parse(generateJSON(p.items)),...(Array.isArray(legacyItems)?{legacyItems:JSON.parse(generateJSON(legacyItems))}:{}),...(p.resolvePageLayouts?{resolvePageLayouts:Object.fromEntries(Object.entries(p.resolvePageLayouts).map(([page,items])=>[page,JSON.parse(generateJSON(items))]))}:{})}];
+  })),settings});
   const save=()=>run(async()=>{
     if(saving || (native && !studioWorkspaceFetchedRef.current)) return;
     if(!native){setStatus('Preview saved in this browser. Open the Mac app to use the physical bar.');return;}
@@ -123,7 +138,7 @@ export default function StudioShell() {
     setStatus(result.enabled?'Saved and applied to your Touch Bar.':'Saved. Turn on the Touch Bar to use this layout.');
     } finally { setSaving(false); }
   });
-  const updateControlStrip=async value=>{
+  const updateControlStrip=useCallback(async value=>{
     if(controlStripBusyRef.current)return;
     if(!native){setSettings(s=>({...s,keepControlStrip:value}));return;}
     const previous=settings.keepControlStrip===true;
@@ -137,25 +152,26 @@ export default function StudioShell() {
     }catch(error){
       setSettings(s=>({...s,keepControlStrip:previous}));setControlStripError(error.message);setStatus('Could not update the macOS Control Strip setting.');
     }finally{controlStripBusyRef.current=false;setControlStripBusy(false);}
-  };
+  },[settings.keepControlStrip]);
+  const updatePreviewScalePercent = useCallback(value=>setSettings(current=>({...current,previewScalePercent:value})),[]);
   const recheckAccessibility=()=>{refreshStudioRef.current?.().catch(e=>setControlStripError(e.message));};
   const toggleTouchBar=()=>run(async()=>{
     setToggling(true);
     try {const result=await api('touchbar',{enabled:!enabled});setEnabled(result.enabled);setStatus(result.enabled?'Custom Touch Bar on':'Custom Touch Bar off · macOS controls restored');}
     finally {setToggling(false);}
   });
-  useEffect(()=>{
-    const onKey=e=>{
+  const onKey = useEffectEvent(e => {
       if(!(e.metaKey || e.ctrlKey)) return;
       if(e.key.toLowerCase()==='s'){e.preventDefault();save();}
-      if(e.key.toLowerCase()==='z' && tab==='Studio' && !e.target.closest?.('input,select,textarea,[contenteditable=true]')){
+      if(e.key.toLowerCase()==='z' && tab==='Studio' && !e.target.isContentEditable && !e.target.closest?.('input,select,textarea,[contenteditable]')){
         e.preventDefault();
         if(e.shiftKey) app.redo(); else app.undo();
       }
-    };
+  });
+  useEffect(()=>{
     window.addEventListener('keydown',onKey);
     return ()=>window.removeEventListener('keydown',onKey);
-  });
+  },[]);
   const [profileIcon,setProfileIcon]=useState(null);
   const currentBundle=profile?.bundleId;
   useEffect(()=>{
@@ -167,18 +183,12 @@ export default function StudioShell() {
     return ()=>{stale=true;};
   },[currentBundle]);
   const addProfile=()=>run(async()=>{
-    const choice=await api('choose?kind=app');
+    const choice=await api('choose?kind=app',{});
     if(choice.cancelled)return;
     if(!choice.bundleId)throw Error('Choose an installed Mac app.');
-    const existing=Object.keys(app.profiles).find(id=>app.profiles[id].bundleId===choice.bundleId);
-    const id=existing || crypto.randomUUID();
-    if(!existing){
-      const items=JSON.parse(JSON.stringify(app.profiles.default.items));
-      app.setProfiles({...app.profiles,[id]:{id,name:choice.name,bundleId:choice.bundleId,enabled:true,items}});
-    }
-    app.switchProfile(id);
+    app.addProfile({...choice, id:crypto.randomUUID()});
     setProfileOpen(false);
-    setStatus(existing?'Opened the existing app layout.':'Copied the default bar. Apply & Save to activate this layout.');
+    setStatus('App layout opened. Apply & Save to activate it.');
   });
   const removeProfile=()=>{
     if(!confirm('Delete the layout for '+profile.name+'? This also removes any archived pages in that layout.')) return;
@@ -202,7 +212,7 @@ export default function StudioShell() {
     if(error)throw Error(error);
     if(!confirm('Replace your current edits with this backup? Apply & Save will make the imported layout active.'))return;
     app.restoreWorkspace(data);
-    if(data.settings)setSettings({...defaults,...data.settings,keepControlStrip:settings.keepControlStrip});
+    if(data.settings)setSettings(current=>({...defaults,...data.settings,keepControlStrip:current.keepControlStrip}));
     setWorkspaceReplacementPrepared(true);
     setTab('Studio');
     setStatus('Imported. Apply & Save to activate. The Mac’s Control Strip setting is unchanged.');
@@ -211,19 +221,19 @@ export default function StudioShell() {
   const tokens=themeTokens(settings.background,settings.accent);
   const [showHelp,setShowHelp]=useState(false);
   // Device preference: loading an older workspace must not reset the setup choice.
-  const [glass,setGlass]=useState(()=>localStorage.getItem('studio-liquid-glass') !== 'off');
+  const [glass,setGlass]=useState(()=>readPreference('studio-liquid-glass') !== 'off');
   function chooseGlass(enabled) {
-    localStorage.setItem('studio-liquid-glass',enabled?'on':'off');
+    writePreference('studio-liquid-glass',enabled?'on':'off');
     setGlass(enabled);
   }
-  const [firstRun,setFirstRun]=useState(()=>native && !localStorage.getItem('studio-welcome-seen'));
+  const [firstRun,setFirstRun]=useState(()=>native && !readPreference('studio-welcome-seen'));
   const finishSetup=()=>{
-    localStorage.setItem('studio-welcome-seen','1');
+    writePreference('studio-welcome-seen','1');
     setFirstRun(false);
   };
   return <div className="studio-shell" data-motion={settings.motion} data-glass={glass?'on':'off'}
     style={{...tokens,colorScheme:tokens['--studio-text']==='#000000'?'light':'dark',
-      backgroundImage:settings.image?'linear-gradient(var(--studio-bg) 0%,transparent 200%),url('+settings.image+')':undefined}}>
+      backgroundImage:validImage(settings.image)?'linear-gradient(var(--studio-bg) 0%,transparent 200%),url("'+settings.image+'")':undefined}}>
     <header className="studio-header">
       <div className="brand">
         <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
@@ -281,7 +291,19 @@ export default function StudioShell() {
             </button>)}
             <button onClick={addProfile}>+ Add app layout…</button>
             {app.profileId!=='default' && <>
-              <label><input type="checkbox" checked={profile.enabled!==false} onChange={e=>app.setProfiles({...app.profiles,[app.profileId]:{...profile,enabled:e.target.checked}})}/> Use when this app is active</label>
+              <label><input type="checkbox" checked={profile.enabled!==false} onChange={e=>{
+                const nextEnabled = e.target.checked;
+                if (nextEnabled) {
+                  const bundleId = typeof profile.bundleId === 'string' ? profile.bundleId.trim() : '';
+                  if (!bundleId) { setStatus('This layout needs an app bundle identifier before it can be enabled.'); return; }
+                  const conflict = Object.entries(app.profiles).find(([otherId, other]) =>
+                    otherId !== 'default' && otherId !== app.profileId && other.enabled !== false &&
+                    typeof other.bundleId === 'string' && other.bundleId.trim() === bundleId
+                  );
+                  if (conflict) { setStatus(`Disable the existing layout for ${conflict[1].name || bundleId} first.`); return; }
+                }
+                app.setProfiles({...app.profiles,[app.profileId]:{...profile,enabled:nextEnabled}});
+              }}/> Use when this app is active</label>
               <button className="danger" onClick={removeProfile}>Delete this layout</button>
             </>}
           </div>}
@@ -303,7 +325,7 @@ export default function StudioShell() {
           native={native} keepControlStrip={settings.keepControlStrip===true} updateKeepControlStrip={updateControlStrip}
           controlStripBusy={controlStripBusy} layoutCapacity={layoutCapacity} systemMonitorPreviews={systemMonitorPreviews}
           activeStudioGroupPath={activeStudioGroupPath} activeRuntimeProfile={active} activeRuntimeEnabled={enabled===true}
-          previewScalePercent={settings.previewScalePercent ?? 100} updatePreviewScalePercent={value=>setSettings(current=>({...current,previewScalePercent:value}))}>
+          previewScalePercent={settings.previewScalePercent ?? 100} updatePreviewScalePercent={updatePreviewScalePercent}>
           <AppContent/>
         </RuntimePermissionsProvider>
       </div>
@@ -322,16 +344,16 @@ export default function StudioShell() {
         <label>Liquid Glass<input type="checkbox" role="switch" checked={glass}
           onChange={event=>chooseGlass(event.target.checked)}/></label>
         <p>Use translucent panels and soft highlights. The Touch Bar stays black.</p>
-        <label>Accent color<input type="color" value={settings.accent} onChange={e=>setSettings({...settings,accent:e.target.value})}/></label>
-        <label>Background color<input type="color" value={settings.background} onChange={e=>setSettings({...settings,background:e.target.value})}/></label>
-        <label>Motion<select value={settings.motion} onChange={e=>setSettings({...settings,motion:e.target.value})}><option value="off">Off</option><option value="subtle">Subtle fade</option></select></label>
-        <button onClick={()=>run(async()=>{const r=await api('choose?kind=image');if(r.image)setSettings({...settings,image:r.image});})}>Choose background…</button>
-        <button onClick={()=>setSettings({...settings,background:defaults.background,accent:defaults.accent,image:null})}>Reset colors & image</button>
+        <label>Accent color<input type="color" value={settings.accent} onChange={e=>setSettings(current=>({...current,accent:e.target.value}))}/></label>
+        <label>Background color<input type="color" value={settings.background} onChange={e=>setSettings(current=>({...current,background:e.target.value}))}/></label>
+        <label>Motion<select value={settings.motion} onChange={e=>setSettings(current=>({...current,motion:e.target.value}))}><option value="off">Off</option><option value="subtle">Subtle fade</option></select></label>
+        <button onClick={()=>run(async()=>{const r=await api('choose?kind=image',{});if(r.image)setSettings(current=>({...current,image:r.image}));})}>Choose background…</button>
+        <button onClick={()=>setSettings(current=>({...current,background:defaults.background,accent:defaults.accent,image:null}))}>Reset colors & image</button>
       </section>
       <section><h2>Keyboard access</h2>
         <p>Accessibility lets buttons send keyboard and media shortcuts. Full Disk Access is unnecessary.</p>
-        <label>Accessibility <strong>{getPermissionLabel(keyboardAccess)}</strong></label>
-        <label>Keyboard events <strong>{getPermissionLabel(eventPostingAllowed)}</strong></label>
+        <p>Accessibility <strong>{getPermissionLabel(keyboardAccess)}</strong></p>
+        <p>Keyboard events <strong>{getPermissionLabel(eventPostingAllowed)}</strong></p>
         <button onClick={()=>run(()=>api('keyboard-permission',{}))}>Review Accessibility settings</button>
         <button onClick={recheckAccessibility}>Recheck access</button>
       </section>

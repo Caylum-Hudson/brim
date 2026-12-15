@@ -1,7 +1,9 @@
+import {useId, useState} from 'react';
 import { useApp } from '../../context/AppContext';
 import { getElementDefinition } from '../../data/elementDefinitions';
 import './Properties.css';
-import {BAR_WIDTH,contentFitWidth,contentMinimumWidth,clampPosition,layoutContentScale} from '../../utils/positionLayout';
+import {BAR_WIDTH,contentFitWidth,contentMinimumWidth,clampPosition,isPrecise,layoutContentScale,nextSpacedPosition,spacingGap} from '../../utils/positionLayout';
+import {duplicateControl} from '../../utils/jsonGenerator';
 import {SYSTEM_MONITOR_METRICS, selectedSystemMonitorMetrics} from '../../utils/systemMonitor';
 import {systemMonitorWidthForSelection,widgetWidthForContent} from '../../utils/widgetSizing';
 import {getControlInfo} from '../../data/controlCatalog';
@@ -10,7 +12,7 @@ import { useRuntimePermissions } from '../../context/useRuntimePermissions';
 import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntimePreview.js';
 
 export default function PropertiesPanel() {
-  const { getSelectedItem, updateItem, removeItem, deselectItem, enterGroup, combineSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
+  const { items, getSelectedItem, addItem, updateItem, removeItem, deselectItem, enterGroup, combineSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { accessibilityAccess, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const item = getSelectedItem();
   const liveMonitorPreview = item?.type === 'systemMonitor' && item.autoFitContent
@@ -18,22 +20,37 @@ export default function PropertiesPanel() {
     : null;
   const definition = item ? getElementDefinition(item.type) : null;
   const control = item ? getControlInfo(item.type, item) : null;
-  const fittedWidth = item ? contentFitWidth(item) : 0;
-  const canFitToContent = item && ['timeButton','systemMonitor'].includes(item.type);
   const contentScale = layoutContentScale(layoutCapacity, {
     submenu: groupPath.length > 0,
   }) || 1;
+  const liveItem = item && liveMonitorPreview ? { ...item, runtimePreview: liveMonitorPreview } : item;
+  const fittedWidth = liveItem ? Math.ceil(contentFitWidth(liveItem) / contentScale) : 0;
+  const scaledMinimumWidth = liveItem ? Math.ceil(contentMinimumWidth(liveItem) / contentScale) : 0;
+  const canFitToContent = item && ['timeButton','systemMonitor'].includes(item.type);
 
   if (!item) return null;
+  const needsKeyboardAccess = accessibilityAccess === false && (
+    (control && getControlStatus(control, false).includes('not granted')) ||
+    item.actions?.some(action => action.action === 'keyPress')
+  );
   const configurable = ['systemMonitor','timeButton','pomodoro','dock','group'].includes(item.type);
-  return <div className="properties-panel">
+  const duplicateSelected = () => {
+    const copy = duplicateControl(item);
+    if (isPrecise(items)) {
+      const scaledCopyWidth = Math.ceil(contentFitWidth(copy) / contentScale);
+      const x = nextSpacedPosition(items, scaledCopyWidth, spacingGap(items) ?? 4, { contentScale });
+      if (x !== null) copy.studioPosition = x;
+    }
+    addItem(item.type, copy);
+  };
+  return <div key={item.id} className="properties-panel">
     <div className="properties-header">
-      <h2>{control?.label || definition?.label || item.type}</h2>
+      <h2>{control?.label || (item.type === 'staticButton' && item.title) || definition?.label || item.type}</h2>
       <button className="plain" aria-label="Close widget settings" onClick={deselectItem}>×</button>
     </div>
     <div className="properties-content">
       {control && <p>{control.benefit}</p>}
-      {control && accessibilityAccess===false && getControlStatus(control,false).includes('not granted') &&
+      {needsKeyboardAccess &&
         <p className="layout-warning">Enable keyboard access in Settings for this shortcut.</p>}
       {configurable && <TypeSpecificProperties item={item} updateItem={updateItem} enterGroup={enterGroup} contentScale={contentScale}/>}
         {['cpu','ramUsage','gpuUsage','cpuTemperature'].includes(item.type) && (
@@ -56,7 +73,7 @@ export default function PropertiesPanel() {
             value={item.autoFitContent && item.type === 'systemMonitor' ? '' : item.width || ''}
             onChange={(value) => {
               const width=value ? Math.min(1085,Math.max(24,Number(value))) : undefined;
-              updateItem(item.id,{width,...(item.type === 'systemMonitor'?{autoFitContent:false}:{}),...(Number.isFinite(item.studioPosition)?{studioPosition:clampPosition(item.studioPosition,Math.max(width||64,contentMinimumWidth(item)))}:{})});
+              updateItem(item.id,{width,...(item.type === 'systemMonitor'?{autoFitContent:false}:{}),...(Number.isFinite(item.studioPosition)?{studioPosition:clampPosition(item.studioPosition,Math.max(width||64,scaledMinimumWidth))}:{})});
             }}
             placeholder={item.autoFitContent && item.type === 'systemMonitor' ? 'Live' : 'Auto'}
             action={canFitToContent ? <button type="button" className="fit-content-button" onClick={() => {
@@ -89,6 +106,7 @@ export default function PropertiesPanel() {
           />
           <PropertyInput
             label="Background"
+            action={item.background && <button type="button" onClick={()=>updateItem(item.id,{background:undefined})}>Clear</button>}
             type="color"
             value={item.background || '#000000'}
             onChange={(value) => updateItem(item.id, { background: value || undefined })}
@@ -97,22 +115,36 @@ export default function PropertiesPanel() {
       </details>
     </div>
     <div className="properties-actions">
-      <button className="danger" onClick={()=>removeItem(item.id)}>Remove widget</button>
-      <button onClick={deselectItem}>Done</button>
+      <button type="button" className="danger" onClick={()=>removeItem(item.id)}>Remove widget</button>
+      <button type="button" onClick={duplicateSelected}>Duplicate</button>
+      <button type="button" onClick={deselectItem}>Done</button>
     </div>
   </div>;
 }
 
 function PropertyInput({ label, type, value, onChange, placeholder, action, min, step }) {
+  const [draft,setDraft] = useState(null);
+  const id = useId();
+  const numeric = type === 'number';
+  function commit() {
+    if (draft === null) return;
+    if (draft === '' || Number.isFinite(Number(draft))) onChange(draft);
+    setDraft(null);
+  }
   return (
     <div className="property-field">
-      <label className="property-label">{label}</label>
+      <label htmlFor={id} className="property-label">{label}</label>
       <div className={action ? 'property-input-row with-action' : 'property-input-row'}>
         <input
-          aria-label={label}
+          id={id} aria-label={label}
           type={type}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
+          value={draft ?? value}
+          onChange={e => numeric ? setDraft(e.target.value) : onChange(e.target.value)}
+          onBlur={commit}
+          onKeyDown={e => {
+            if (numeric && e.key === 'Enter') e.currentTarget.blur();
+            if (numeric && e.key === 'Escape') setDraft(null);
+          }}
           placeholder={placeholder}
           min={min}
           step={step}
@@ -125,10 +157,11 @@ function PropertyInput({ label, type, value, onChange, placeholder, action, min,
 }
 
 function PropertySelect({ label, value, options, onChange }) {
+  const id = useId();
   return (
     <div className="property-field">
-      <label className="property-label">{label}</label>
-      <select aria-label={label}
+      <label htmlFor={id} className="property-label">{label}</label>
+      <select id={id} aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="property-select"
@@ -144,11 +177,12 @@ function PropertySelect({ label, value, options, onChange }) {
 }
 
 function PropertyToggle({ label, value, onChange }) {
+  const id = useId();
   return (
     <div className="property-field property-toggle">
-      <label className="property-label">{label}</label>
+      <label htmlFor={id} className="property-label">{label}</label>
       <button
-        aria-pressed={value} aria-label={label} className={`toggle-button ${value ? 'active' : ''}`}
+        id={id} aria-pressed={value} aria-label={label} className={`toggle-button ${value ? 'active' : ''}`}
         onClick={() => onChange(!value)}
       >
         {value ? 'On' : 'Off'}

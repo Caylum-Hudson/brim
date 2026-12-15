@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import ServiceManagement
 
 
 
@@ -15,7 +16,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var isBlockedApp: Bool = false
     private var mainTouchBarToggle: NSMenuItem?
 
-    private var fileSystemSource: DispatchSourceFileSystemObject?
 
     func applicationDidFinishLaunching(_: Notification) {
         NSLog("MTMR 2026: App Starting Up...")
@@ -54,8 +54,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         editEntry.submenu = editMenu
         mainMenu.addItem(editEntry)
         NSApp.mainMenu = mainMenu
-        NSApp.servicesProvider = self
-        NSUpdateDynamicServices()
         createMenu()
         NSLog("MTMR 2026: Menu Created.")
 
@@ -96,31 +94,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// Generates a template menu bar icon with "MD" text inside a circle.
+    /// Generates a template menu bar icon matching the Touch Bar Studio waveform logo.
     func createMenuBarIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
-            let inset: CGFloat = 0.5
-            let circleRect = rect.insetBy(dx: inset, dy: inset)
-            let path = NSBezierPath(ovalIn: circleRect)
-            path.lineWidth = 1.2
-            NSColor.black.setStroke()
-            path.stroke()
-
-            let text = "MD" as NSString
-            let font = NSFont.systemFont(ofSize: 9.0, weight: .semibold)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: NSColor.black,
+            let scale = min(rect.width, rect.height) / 36.0
+            let bars: [(CGFloat, CGFloat, CGFloat)] = [
+                (8, 16, 20), (13, 11, 25), (18, 14, 22), (23, 12, 24), (28, 16, 20),
             ]
-            let textSize = text.size(withAttributes: attrs)
-            let textRect = NSRect(
-                x: (rect.width - textSize.width) / 2,
-                y: (rect.height - textSize.height) / 2,
-                width: textSize.width,
-                height: textSize.height
-            )
-            text.draw(in: textRect, withAttributes: attrs)
+            NSColor.black.setStroke()
+            for (x, y1, y2) in bars {
+                let path = NSBezierPath()
+                path.lineWidth = 2.8 * scale
+                path.lineCapStyle = .round
+                path.move(to: NSPoint(x: x * scale, y: (36.0 - y1) * scale))
+                path.line(to: NSPoint(x: x * scale, y: (36.0 - y2) * scale))
+                path.stroke()
+            }
             return true
         }
         image.isTemplate = true
@@ -143,35 +133,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .font: NSFont.systemFont(ofSize: 11),
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
-        let linkAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11),
-            .foregroundColor: NSColor.linkColor,
-            .cursor: NSCursor.pointingHand,
-        ]
+        func link(_ text: String, _ urlString: String) -> NSAttributedString {
+            NSAttributedString(string: text, attributes: [
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: NSColor.linkColor,
+                .link: URL(string: urlString)!,
+                .cursor: NSCursor.pointingHand,
+            ])
+        }
 
-        credits.append(NSAttributedString(string: "MTMR Designer", attributes: titleAttrs))
-        credits.append(NSAttributedString(string: "\nby Jose", attributes: bodyAttrs))
-        credits.append(NSAttributedString(string: " (", attributes: bodyAttrs))
-        credits.append(NSAttributedString(string: "github.com/josmanvis", attributes: [
-            .font: NSFont.systemFont(ofSize: 11),
-            .foregroundColor: NSColor.linkColor,
-            .link: URL(string: "https://github.com/josmanvis")!,
-            .cursor: NSCursor.pointingHand,
-        ]))
-        credits.append(NSAttributedString(string: ")\n\n", attributes: bodyAttrs))
-
-        credits.append(NSAttributedString(string: "Based on MTMR", attributes: titleAttrs))
-        credits.append(NSAttributedString(string: "\nby Anton Palgunov", attributes: bodyAttrs))
-        credits.append(NSAttributedString(string: " (", attributes: bodyAttrs))
-        credits.append(NSAttributedString(string: "github.com/Toxblh", attributes: [
-            .font: NSFont.systemFont(ofSize: 11),
-            .foregroundColor: NSColor.linkColor,
-            .link: URL(string: "https://github.com/Toxblh/MTMR")!,
-            .cursor: NSCursor.pointingHand,
-        ]))
+        credits.append(NSAttributedString(string: "Touch Bar Studio", attributes: titleAttrs))
+        credits.append(NSAttributedString(string: "\n", attributes: bodyAttrs))
+        credits.append(link("github.com/Caylum-Hudson/touch-bar-studio", "https://github.com/Caylum-Hudson/touch-bar-studio"))
+        credits.append(NSAttributedString(string: "\n\nBuilt on MTMR Designer by Jose (", attributes: bodyAttrs))
+        credits.append(link("github.com/josmanvis", "https://github.com/josmanvis"))
+        credits.append(NSAttributedString(string: ") and MTMR by Anton Palgunov (", attributes: bodyAttrs))
+        credits.append(link("github.com/Toxblh/MTMR", "https://github.com/Toxblh/MTMR"))
         credits.append(NSAttributedString(string: ")", attributes: bodyAttrs))
 
-        // Center the text
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.alignment = .center
         credits.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: credits.length))
@@ -185,21 +164,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func updateIsBlockedApp() {
+        let nextBlocked: Bool
         if let frontmostAppId = TouchBarController.shared.frontmostApplicationIdentifier {
-            isBlockedApp = AppSettings.blacklistedAppIds.firstIndex(of: frontmostAppId) != nil
+            nextBlocked = AppSettings.blacklistedAppIds.contains(frontmostAppId)
         } else {
-            isBlockedApp = false
+            nextBlocked = false
         }
+        guard nextBlocked != isBlockedApp else { return }
+        isBlockedApp = nextBlocked
         createMenu()
-    }
-
-    @objc func openPreferences(_: Any?) {
-        let task = Process()
-        let appSupportDirectory = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first!.appending("/MTMR")
-        let presetPath = appSupportDirectory.appending("/items.json")
-        task.launchPath = "/usr/bin/open"
-        task.arguments = [presetPath]
-        task.launch()
     }
 
     @objc func toggleControlStrip(_ item: NSMenuItem) {
@@ -238,25 +211,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         TouchBarController.shared.basicView?.legacyGesturesEnabled = item.state == .on
     }
 
-    @objc func openPreset(_: Any?) {
-        let dialog = NSOpenPanel()
-
-        dialog.title = "Choose a items.json file"
-        dialog.showsResizeIndicator = true
-        dialog.showsHiddenFiles = true
-        dialog.canChooseDirectories = false
-        dialog.canCreateDirectories = false
-        dialog.allowsMultipleSelection = false
-        dialog.allowedFileTypes = ["json"]
-        dialog.directoryURL = NSURL.fileURL(withPath: NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first!.appending("/MTMR"), isDirectory: true)
-
-        if dialog.runModal() == .OK, let path = dialog.url?.path {
-            TouchBarController.shared.reloadPreset(path: path)
-        }
-    }
-
     @objc func toggleStartAtLogin(_: Any?) {
-        LaunchAtLoginController().setLaunchAtLogin(!LaunchAtLoginController().launchAtLogin, for: NSURL.fileURL(withPath: Bundle.main.bundlePath))
+        do {
+            let service = SMAppService.mainApp
+            switch service.status {
+            case .enabled: try service.unregister()
+            case .requiresApproval: SMAppService.openSystemSettingsLoginItems()
+            default: try service.register()
+            }
+        } catch { NSApp.presentError(error) }
         createMenu()
     }
 
@@ -276,7 +239,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let startAtLogin = NSMenuItem(title: "Start at login", action: #selector(toggleStartAtLogin(_:)), keyEquivalent: "L")
-        startAtLogin.state = LaunchAtLoginController().launchAtLogin ? .on : .off
+        startAtLogin.state = SMAppService.mainApp.status == .enabled ? .on : .off
 
         let toggleBlackList = NSMenuItem(title: "Use native bar in current app", action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
         toggleBlackList.state = isBlockedApp ? .on : .off
@@ -307,45 +270,4 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = menu
     }
 
-    func reloadOnDefaultConfigChanged() {
-        if !FileManager.default.fileExists(atPath: standardConfigPath) {
-            try? FileManager.default.createDirectory(atPath: appSupportDirectory, withIntermediateDirectories: true, attributes: nil)
-            if let defaultPreset = Bundle.main.path(forResource: "defaultPreset", ofType: "json") {
-                try? FileManager.default.copyItem(atPath: defaultPreset, toPath: standardConfigPath)
-            } else if !FileManager.default.fileExists(atPath: standardConfigPath) {
-                try? "[]".write(toFile: standardConfigPath, atomically: true, encoding: .utf8)
-            }
-        }
-
-        let file = NSURL.fileURL(withPath: standardConfigPath)
-
-        let fd = open(file.path, O_EVTONLY)
-        guard fd >= 0 else {
-            NSLog("MTMR 2026: Failed to open file descriptor for config path %@", file.path)
-            return
-        }
-
-        fileSystemSource?.cancel()
-
-        fileSystemSource = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .delete, .rename], queue: DispatchQueue(label: "DefaultConfigChanged"))
-
-        fileSystemSource?.setEventHandler(handler: { [weak self] in
-            print("Config changed, reloading...")
-            DispatchQueue.main.async {
-                TouchBarController.shared.reloadPreset(path: file.path)
-            }
-            if let data = self?.fileSystemSource?.data, data.contains(.delete) || data.contains(.rename) {
-                self?.fileSystemSource?.cancel()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    self?.reloadOnDefaultConfigChanged()
-                }
-            }
-        })
-
-        fileSystemSource?.setCancelHandler(handler: {
-            close(fd)
-        })
-
-        fileSystemSource?.resume()
-    }
 }

@@ -17,6 +17,8 @@ The [Mac download](https://github.com/Caylum-Hudson/touch-bar-studio/releases/la
 
 - **Choose Glass or Solid.** [First-run setup](docs/screenshots/glass-Setup.jpg) starts with Glass selected. Change it later in **Settings → Appearance → Liquid Glass**. Your choice stays on this Mac.
 - **Find a widget.** Press **⌘F** in Studio or [Browse](docs/screenshots/glass-Browse.jpg). Press **Esc** to clear the search. Browse lists each widget by name and lets you hide or show a pack without removing its widgets from your bar.
+- **Matching Mac app & menu bar icon.** The desktop app icon and menu bar icon now match the Touch Bar Studio waveform mark above.
+- **Hardened runtime & smoother editing.** Optimized universal builds with Hardened Runtime, strict workspace and bridge validation, modern Start at login (`SMAppService`), keyboard widget selection (`Enter`) and Duplicate in Properties, and fixes for Touch Bar stability when switching apps.
 - **Check the layout.** The preview uses larger symbols, a borderless clock and running-app dots under Dock icons. The screenshots use sample data.
 
 ## What belongs on your bar?
@@ -76,6 +78,8 @@ npm ci --ignore-scripts &&
 open "../Touch Bar Studio.app"
 ```
 
+For browser-only development, run `npm run dev`. Use `npm run build` followed by `npm start` to preview the production bundle. Mac integration is available inside the app. Run `npm run lint` and `npm test` for the cross-platform checks.
+
 To produce a universal installer, run `./scripts/package-mac.sh` from the project directory after installing the dependencies. It builds in a temporary directory, verifies the disk image and writes the DMG and SHA-256 checksum to `local-build/release/`. The manual GitHub Actions workflow also produces these files as an artifact.
 
 </details>
@@ -84,4 +88,4 @@ To produce a universal installer, run `./scripts/package-mac.sh` from the projec
 
 [Build and verification notes](VERIFICATION.md) · [Change history](CHANGELOG.md) · [Report a problem](https://github.com/Caylum-Hudson/touch-bar-studio/issues)
 
-Touch Bar Studio builds on [MTMR Designer](https://github.com/josmanvis/mtmr-designer) and the bundled [MTMR runtime](https://github.com/Toxblh/MTMR). See the [original documentation](docs/UPSTREAM-README.md), [MTMR license](mtmr-src/LICENSE) and individual source notices, including the inherited GPL and LaunchAtLogin notices.
+Touch Bar Studio builds on [MTMR Designer](https://github.com/josmanvis/mtmr-designer) and the bundled [MTMR runtime](https://github.com/Toxblh/MTMR). See the [MIT license](LICENSE), [original documentation](docs/UPSTREAM-README.md), [MTMR license](mtmr-src/LICENSE) and individual source notices.
