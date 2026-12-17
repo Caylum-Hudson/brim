@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { restoreWorkspaceProfiles, workspaceImportError } from './workspaceValidation.js';
 
+test('automatic System Monitor width survives a saved workspace reload', () => {
+  const monitor = {type:'systemMonitor',autoFitContent:true,width:null};
+  const workspace = {version:1,profiles:{default:{items:[monitor]}}};
+  assert.equal(workspaceImportError(workspace),null);
+  monitor.width = false;
+  assert.match(workspaceImportError(workspace),/width/);
+});
+
 const validWorkspace = () => ({
   version: 1,
   profiles: {
@@ -98,4 +106,38 @@ test('wrong-typed control, profile, image, and settings fields are rejected', ()
     mutate(workspace);
     assert.ok(workspaceImportError(workspace), 'expected malformed workspace to be rejected');
   }
+});
+
+test('positions and sizes accept the bar edges and reject invalid values before import', () => {
+  const workspace = validWorkspace();
+  for (const item of [{width:1,studioPosition:0}, {width:1085,studioPosition:1085}]) {
+    workspace.profiles.default.items = [{type:'play',...item}];
+    assert.equal(workspaceImportError(workspace),null);
+  }
+  for (const item of [{width:0.5},{width:1086},{studioPosition:-1},{studioPosition:1085.1},
+    {studioPosition:true},{studioPosition:Infinity},{background:null},{background:'fff'}]) {
+    workspace.profiles.default.items = [{type:'group',items:[{type:'play',...item}]}];
+    assert.ok(workspaceImportError(workspace));
+  }
+});
+
+test('layout budgets include nested groups, inactive profiles and archived pages', () => {
+  const leaf = {type:'play'};
+  let nested = leaf;
+  for (let i=0;i<8;i++) nested = {type:'group',items:[nested]};
+  const workspace = {version:1,profiles:{default:{items:[nested]}}};
+  assert.equal(workspaceImportError(workspace),null);
+  workspace.profiles.default.items = [{type:'group',items:[nested]}];
+  assert.match(workspaceImportError(workspace),/nesting/);
+  const full = Array(256).fill(leaf);
+  workspace.profiles.default.items = [{type:'group',items:full}];
+  assert.match(workspaceImportError(workspace),/256/);
+  workspace.profiles.default.items = full;
+  for (let i=1;i<8;i++) workspace.profiles[i] = {enabled:false,items:full};
+  assert.equal(workspaceImportError(workspace),null);
+  workspace.profiles.default.resolvePageLayouts = {edit:[leaf]};
+  assert.match(workspaceImportError(workspace),/2048/);
+  delete workspace.profiles.default.resolvePageLayouts;
+  workspace.profiles.default.legacyItems = [leaf];
+  assert.match(workspaceImportError(workspace),/2048/);
 });

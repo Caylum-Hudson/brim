@@ -66,6 +66,11 @@ extension String {
         return output
     }
 
+    var studioColor: NSColor? {
+        guard hasPrefix("#"), [4,5,7,9].contains(utf8.count) else { return nil }
+        return hexColor
+    }
+
     var hexColor: NSColor? {
         let hex = hasPrefix("#") ? String(dropFirst()) : self
         guard hex.allSatisfy({ $0.isHexDigit }), let int = UInt32(hex,radix:16) else { return nil }

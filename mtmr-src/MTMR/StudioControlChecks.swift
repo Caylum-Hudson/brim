@@ -408,7 +408,69 @@ enum StudioControlChecks {
         return reference == nil
     }
 
+    private static func runLayoutLimitChecks() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let store = StudioStore(directory:directory)
+        let leaf: [String:Any] = ["type":"play","width":1,"studioPosition":0,"background":"#abc"]
+        var nested = [leaf]
+        for _ in 0..<8 { nested = [["type":"group","items":nested]] }
+        precondition(store.validates(nested))
+        precondition(!store.validates([["type":"group","items":nested]]))
+        let full = Array(repeating:leaf,count:256)
+        precondition(store.validates(full))
+        precondition(!store.validates([["type":"group","items":full]]))
+        precondition(store.validates([["type":"play","width":1085,"studioPosition":1085,"background":"#01234567"]]))
+        let autoMonitor: [String:Any] = ["type":"systemMonitor","autoFitContent":true,"width":NSNull()]
+        precondition(store.validates([autoMonitor]))
+        try! StudioStore.validateLayoutLimits(["version":1,"profiles":["default":["items":[autoMonitor]]]])
+        for invalid in [["width":0.5],["width":1086],["studioPosition":-1],["studioPosition":1085.1],
+                        ["studioPosition":true],["background":"#xyz"],["background":"fff"],["background":NSNull()]] as [[String:Any]] {
+            let item = leaf.merging(invalid) { _, new in new }
+            precondition(!store.validates([item]))
+            let data = try! JSONSerialization.data(withJSONObject:[item])
+            precondition(data.barItemDefinitions() == nil)
+        }
+        let profiles = Dictionary(uniqueKeysWithValues:(0..<8).map { ($0 == 0 ? "default" : String($0), ["items":full]) })
+        var workspace: [String:Any] = ["version":1,"profiles":profiles,"settings":["accent":"#95ead4"]]
+        try! StudioStore.validateLayoutLimits(workspace)
+        var extra = profiles
+        extra["default"]?["legacyItems"] = [leaf]
+        workspace["profiles"] = extra
+        precondition((try? StudioStore.validateLayoutLimits(workspace)) == nil)
+        workspace["profiles"] = ["default":["items":[leaf]]]
+        try! FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        let original = try! JSONSerialization.data(withJSONObject:workspace)
+        try! original.write(to:store.file)
+        for key in ["accent","background"] {
+            workspace["settings"] = [key:"invalid"]
+            precondition((try? store.save(workspace)) == nil)
+            precondition((try! Data(contentsOf:store.file)) == original)
+        }
+        try! JSONSerialization.data(withJSONObject:workspace).write(to:store.file)
+        precondition(StudioStore(directory:directory).workspaceLoadError != nil)
+        print("PASS: native layout limits, archived totals, colors, coordinates and rejected-save preservation.")
+    }
+
+    private static func runFocusDebounceChecks() {
+        let debounce = StudioFocusDebouncer()
+        var applied: [String] = []
+        for app in ["editor", "browser", "native"] {
+            debounce.schedule { applied.append(app) }
+        }
+        precondition(applied.isEmpty)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.18))
+        precondition(applied == ["native"])
+        debounce.schedule { applied.append("stale") }
+        debounce.cancel()
+        RunLoop.current.run(until:Date().addingTimeInterval(0.15))
+        precondition(applied == ["native"])
+        print("PASS: a focus burst applies only the last app and explicit cancellation prevents a stale swap.")
+    }
+
     static func runFocusRefreshPolicyChecks() {
+        runLayoutLimitChecks()
+        runFocusDebounceChecks()
         let flags=GenericKeyPress.eventFlags(for:["option","shift"])
         precondition(flags.contains(.maskAlternate) && flags.contains(.maskShift) && !flags.contains(.maskCommand), "Shortcut modifiers should be combined as simultaneous event flags")
         let controller=TouchBarController.shared

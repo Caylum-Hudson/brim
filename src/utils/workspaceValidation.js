@@ -7,14 +7,23 @@ const validSymbol = value => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.tes
 const resolvePages = new Set(['media', 'photo', 'cut', 'edit', 'fusion', 'color', 'fairlight', 'deliver']);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const MAX_GROUP_DEPTH = 8;
+const MAX_LAYOUT_ITEMS = 256;
+const MAX_WORKSPACE_ITEMS = 2048;
 
-function validateRawItemShape(items, label, depth = 0) {
+function validateRawItemShape(items, label, budget, depth = 0) {
   if (depth > MAX_GROUP_DEPTH) return `${label}: Submenu nesting exceeds ${MAX_GROUP_DEPTH} levels.`;
   if (!Array.isArray(items)) return `${label} must be an array of controls.`;
+  budget.layout += items.length;
+  budget.workspace += items.length;
+  if (budget.layout > MAX_LAYOUT_ITEMS) return 'Each layout supports up to 256 controls including nested groups.';
+  if (budget.workspace > MAX_WORKSPACE_ITEMS) return 'A workspace supports up to 2048 controls including archived layouts.';
   for (const item of items) {
     if (!isRecord(item) || typeof item.type !== 'string' || !item.type.trim()) {
       return `${label}: Every control needs a type.`;
     }
+    if (item.width != null && (!Number.isFinite(item.width) || item.width < 1 || item.width > 1085)) return 'Widget width must be between 1 and 1085.';
+    if (item.studioPosition !== undefined && (!Number.isFinite(item.studioPosition) || item.studioPosition < 0 || item.studioPosition > 1085)) return 'Widget X position must be between 0 and 1085.';
+    if (item.background !== undefined && !validColor(item.background)) return 'Expected a hexadecimal widget color.';
     if (item.title !== undefined && typeof item.title !== 'string') return `${label}: Control title must be text.`;
     if (item.formatTemplate !== undefined && typeof item.formatTemplate !== 'string') return `${label}: Clock format must be text.`;
     if (item.actions !== undefined && !Array.isArray(item.actions)) return `${label}: Control actions must be a list.`;
@@ -27,21 +36,21 @@ function validateRawItemShape(items, label, depth = 0) {
       if (item.image.base64 !== undefined && typeof item.image.base64 !== 'string') return `${label}: Invalid control image data.`;
     }
     if (item.type === 'group' && item.items !== undefined) {
-      const nestedError = validateRawItemShape(item.items, label, depth + 1);
+      const nestedError = validateRawItemShape(item.items, label, budget, depth + 1);
       if (nestedError) return nestedError;
     }
   }
   return null;
 }
 
-function validateItems(items, label) {
-  const shapeError = validateRawItemShape(items, label);
+function validateItems(items, label, budget) {
+  budget.layout = 0;
+  const shapeError = validateRawItemShape(items, label, budget);
   if (shapeError) return shapeError;
   const result = parseJSON(JSON.stringify(items));
   if (result.error) return `${label}: ${result.error}`;
   const validateNumeric = (controls, path) => {
     for (const item of controls) {
-      if (item.background != null && !validColor(item.background)) return 'Expected a hexadecimal widget color.';
       if (item.type === 'resolveNumericDial') {
         if (item.step !== undefined && (!Number.isFinite(item.step) || item.step < 0.0001 || item.step > 1)) return `${path}: Resolve Adjustment Dial step must be between 0.0001 and 1.`;
         const bindingError = resolveNumericBindingError(item.binding);
@@ -63,7 +72,7 @@ export function workspaceImportError(workspace) {
     return 'Expected a version 1 workspace with a Default profile.';
   }
 
-  if (workspace.settings != null && !isRecord(workspace.settings)) return 'Invalid workspace settings.';
+  if (workspace.settings !== undefined && !isRecord(workspace.settings)) return 'Invalid workspace settings.';
   if (workspace.settings) {
     const s = workspace.settings;
     if (s.image != null && !validImage(s.image)) return 'Expected an embedded background image.';
@@ -75,6 +84,7 @@ export function workspaceImportError(workspace) {
       return 'Invalid preview scale setting.';
     }
   }
+  const budget = {workspace:0};
   const bundleIdentifiers = new Set();
   for (const [id, profile] of Object.entries(workspace.profiles)) {
     if (['__proto__','constructor','prototype'].includes(id)) return 'Reserved profile identifier.';
@@ -87,14 +97,18 @@ export function workspaceImportError(workspace) {
       if (bundleIdentifiers.has(profile.bundleId.trim())) return `Enabled app profiles cannot share bundle identifier ${profile.bundleId}.`;
       bundleIdentifiers.add(profile.bundleId.trim());
     }
-    const itemError = validateItems(profile.items, `Profile ${id}`);
+    const itemError = validateItems(profile.items, `Profile ${id}`, budget);
     if (itemError) return itemError;
 
+    if (profile.legacyItems !== undefined) {
+      const legacyError = validateItems(profile.legacyItems, 'Archived layout', budget);
+      if (legacyError) return legacyError;
+    }
     if (profile.resolvePageLayouts !== undefined) {
       if (!isRecord(profile.resolvePageLayouts)) return `Resolve page layouts in profile ${id} must be an object.`;
       for (const [page, items] of Object.entries(profile.resolvePageLayouts)) {
         if (!resolvePages.has(page)) return `Resolve page ${page} is not recognized.`;
-        const pageError = validateItems(items, `Resolve ${page} layout in profile ${id}`);
+        const pageError = validateItems(items, `Resolve ${page} layout in profile ${id}`, budget);
         if (pageError) return pageError;
       }
     }

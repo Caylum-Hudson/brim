@@ -13,6 +13,26 @@ struct ExactItem {
     let presetItem: BarItemDefinition
 }
 
+/// Coalesce workspace notifications on the main queue. Read the actual frontmost
+/// application when the delay expires, since launch events can precede activation.
+final class StudioFocusDebouncer {
+    private var pending: DispatchWorkItem?
+
+    func schedule(_ refresh: @escaping () -> Void) {
+        cancel()
+        let work = DispatchWorkItem(block:refresh)
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline:.now() + .milliseconds(90), execute:work)
+    }
+
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+
+    deinit { cancel() }
+}
+
 extension ItemType {
     var identifierBase: String {
         switch self {
@@ -284,8 +304,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         return StudioLayout.frames(definitions,preferredContentWidths:preferredContentWidths)
     }
 
+    private let focusDebouncer = StudioFocusDebouncer()
+
     @objc func activeApplicationChanged(_: Notification) {
-        refreshFrontmostLayout()
+        focusDebouncer.schedule { [weak self] in self?.refreshFrontmostLayout() }
     }
 
     private func refreshFrontmostLayout() {
@@ -312,6 +334,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func setEnabled(_ enabled: Bool) {
+        focusDebouncer.cancel()
         if !enabled { cancelExpandedNativeSlider(restorePreviousBar: false) }
         AppSettings.touchBarEnabled = enabled
         resetStudioNavigation()
@@ -359,6 +382,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func reloadStandardConfig() {
+        focusDebouncer.cancel()
         if let items = selectedRuntimeItems(bundleIdentifier:frontmostApplicationIdentifier) {
             lastFocusConfigurationSignature = focusConfigurationSignature(bundleIdentifier: frontmostApplicationIdentifier)
             createAndUpdatePreset(newJsonItems:items)

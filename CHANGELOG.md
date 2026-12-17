@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased · 15 December 2026
+## 0.16.0 — Glass, guided setup and per-app controls · 18 December 2026
+
+- Preserve automatic System Monitor widths in saved workspaces and ignore tiny temporary bar measurements that magnified the preview.
+- Rapid app switches now wait 90 ms for the last change before refreshing the Touch Bar to reduce flicker.
+- The editor and native app check hexadecimal colors, positions (0–1085), widths (1–1085), group depth (8 levels), and control counts (256 per layout including nested controls, 2,048 across the workspace including inactive profiles and archives).
+- Export your workspace before updating. If validation fails, correct the reported values or reduce the layout size before retrying. Rejected changes leave the saved files intact.
 
 - Choose Glass or Solid during setup or in Appearance. Glass is the default.
 - Search with ⌘F and manage pack visibility in Browse.
@@ -11,7 +16,7 @@
 - Hardened the native WebKit bridge (CSP, `WKNavigationDelegate` origin isolation, 10 MB body limit, async cancellation-safe file dialogs, strict workspace/URL/regex/numeric validation, and removal of unused legacy server/file routes).
 - Fixed Touch Bar widget recreation on app switch, replaced `LaunchAtLoginController` with `SMAppService`, eliminated `SystemMetrics` main-thread lock contention and `StudioCompactOverlay` transition leaks, and fixed CoreAudio mute, Dock, Calendar, and widget lifecycle bugs.
 - Improved editor reliability and accessibility: added an Error Boundary, strict workspace schema validation, consistent native `contentScale` spacing/clamping, keyboard widget selection (`Enter`) and Duplicate in Properties, and WCAG contrast fixes.
-- Cleaned up build, packaging, and CI: enabled `-O` optimization and Hardened Runtime entitlements, unified `Info.plist`, added `npm test` (86 tests + state/control/staging checks), fixed `npm run lint` and `npm run dev`, added GitHub Actions push/PR CI, and removed obsolete bundles and dead code.
+- Cleaned up build, packaging, and CI: enabled `-O` optimization and Hardened Runtime entitlements, unified `Info.plist`, added `npm test` (94 tests + state/control/staging checks), fixed `npm run lint` and `npm run dev`, added GitHub Actions push/PR CI, and removed obsolete bundles and dead code.
 
 ## 0.15.0 — Developer mode · 15 December 2026
 

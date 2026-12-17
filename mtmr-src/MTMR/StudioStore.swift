@@ -25,6 +25,7 @@ final class StudioStore {
                 workspaceLoadError = "The saved workspace is not a valid version 1 workspace."
                 return
             }
+            try Self.validateLayoutLimits(json)
             workspace = json
             if let keepControlStrip = (json["settings"] as? [String:Any])?["keepControlStrip"] as? Bool {
                 AppSettings.showControlStripState = keepControlStrip
@@ -59,7 +60,7 @@ final class StudioStore {
         let data = try Data(contentsOf: file)
         let isValid = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any]
         let backup: URL
-        if let isValid, Self.isWorkspace(isValid) {
+        if let isValid, (try? Self.validateLayoutLimits(isValid)) != nil {
             backup = directory.appendingPathComponent("workspace.previous.json")
         } else {
             backup = directory.appendingPathComponent("workspace.unreadable-\(UUID().uuidString).json")
@@ -72,6 +73,7 @@ final class StudioStore {
         if workspaceLoadError != nil && !allowReplacingUnreadable {
             throw NSError(domain:"Studio",code:6,userInfo:[NSLocalizedDescriptionKey:"The saved workspace could not be read. Import a workspace or explicitly confirm replacement before saving."])
         }
+        try Self.validateLayoutLimits(data)
         try Self.validateUniqueProfileBundleIdentifiers(profiles)
         // Validate every layout before replacing the saved configuration.
         for (id, profile) in profiles {
@@ -156,6 +158,73 @@ final class StudioStore {
         "maxToShow","flip","full","disableMarquee"
     ]
 
+    // Count groups and their descendants before filtering or decoding any widgets.
+    static let maxLayoutItems = 256
+    static let maxWorkspaceItems = 2048
+    static let maxGroupDepth = 8
+
+    private static func layoutCount(_ items: [[String:Any]], depth: Int = 0, remaining: Int = maxLayoutItems) throws -> Int {
+        guard depth <= maxGroupDepth, items.count <= remaining else {
+            throw NSError(domain:"Studio", code:10, userInfo:[NSLocalizedDescriptionKey:
+                "Each layout supports up to 256 controls including groups, with up to 8 levels of submenus."])
+        }
+        var count = items.count
+        for item in items {
+            if let children = item["items"] {
+                guard item["type"] as? String == "group", let nested = children as? [[String:Any]] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                count += try layoutCount(nested, depth:depth + 1, remaining:remaining - count)
+            }
+            if let color = item["background"], (color as? String)?.studioColor == nil {
+                throw NSError(domain:"Studio", code:11, userInfo:[NSLocalizedDescriptionKey:"Invalid hexadecimal widget color."])
+            }
+            for (key, minimum) in [("width",1.0), ("studioPosition",0.0)] {
+                guard let value = item[key] else { continue }
+                // Older editors serialize automatic width as JSON null.
+                if key == "width", value is NSNull { continue }
+                guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                      (minimum...Double(StudioLayout.width)).contains(number.doubleValue) else {
+                    throw NSError(domain:"Studio", code:12, userInfo:[NSLocalizedDescriptionKey:
+                        "Widget widths must be 1–1085 and X positions must be 0–1085."])
+                }
+            }
+        }
+        return count
+    }
+
+    static func validateLayoutLimits(_ data: [String:Any]) throws {
+        guard isWorkspace(data), let profiles = data["profiles"] as? [String:[String:Any]] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if let raw = data["settings"] {
+            guard let settings = raw as? [String:Any] else { throw CocoaError(.fileReadCorruptFile) }
+            for key in ["background","accent"] where settings[key] != nil {
+                guard (settings[key] as? String)?.studioColor != nil else {
+                    throw NSError(domain:"Studio", code:13, userInfo:[NSLocalizedDescriptionKey:
+                        "Expected a hexadecimal background or accent color."])
+                }
+            }
+        }
+        var total = 0
+        func check(_ raw: Any?) throws {
+            guard let items = raw as? [[String:Any]] else { throw CocoaError(.fileReadCorruptFile) }
+            total += try layoutCount(items)
+            guard total <= maxWorkspaceItems else {
+                throw NSError(domain:"Studio", code:14, userInfo:[NSLocalizedDescriptionKey:
+                    "A workspace supports up to 2048 controls including archived layouts."])
+            }
+        }
+        for profile in profiles.values {
+            try check(profile["items"])
+            if let legacy = profile["legacyItems"] { try check(legacy) }
+            if let raw = profile["resolvePageLayouts"] {
+                guard let pages = raw as? [String:Any] else { throw CocoaError(.fileReadCorruptFile) }
+                for page in pages.values { try check(page) }
+            }
+        }
+    }
+
     func validates(_ items: [[String:Any]], archived: Bool = false) -> Bool {
         let safe = safeItems(items, archived:archived)
         guard NSArray(array:items).isEqual(to:safe),
@@ -168,6 +237,11 @@ final class StudioStore {
     }
 
     func safeItems(_ items: [[String:Any]], archived: Bool = false) -> [[String:Any]] {
+        guard (try? Self.layoutCount(items)) != nil else { return [] }
+        return filteredItems(items, archived:archived)
+    }
+
+    private func filteredItems(_ items: [[String:Any]], archived: Bool) -> [[String:Any]] {
         items.compactMap { original in
             let target = (original["matchAppId"] as? String ?? "").lowercased()
             guard let type = original["type"] as? String, Self.controlTypes.contains(type) || (archived && archivedControl(type)),
@@ -202,7 +276,7 @@ final class StudioStore {
                 item.removeValue(forKey:"filter")
             }
             if type == "group", let children = item["items"] as? [[String:Any]] {
-                item["items"] = safeItems(children, archived:archived)
+                item["items"] = filteredItems(children, archived:archived)
             } else { item.removeValue(forKey:"items") }
             return item
         }

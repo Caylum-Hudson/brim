@@ -5,13 +5,13 @@
 
 ![Studio with four widget groups above a Touch Bar containing media buttons, a focus timer, Spotlight and Apple’s Control Strip](docs/screenshots/everyday-arranged.png)
 
-**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.15.0**
+**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.16.0**
 
 Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview, choose **Auto-place evenly**, then **Apply & Save**. Use the Touch Bar switch to return to Apple’s layout at any time.
 
-## Coming next · source preview
+## What’s new in v0.16.0
 
-The [Mac download](https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg) is v0.15.0. [Build from source](#build-from-source) to try these changes now.
+Rapid app switches now trigger a single layout refresh once you settle on an app. Export your workspace before updating and check the [new layout limits](CHANGELOG.md) if you use large or hand-edited layouts.
 
 ![Liquid Glass Studio with Mission Control selected and the Touch Bar preview below the widget library](docs/screenshots/glass-Studio.jpg)
 

@@ -115,7 +115,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   const layoutOptions={dockPreferredWidth:dockPreview.preferredWidth,visibleRightEdge,contentScale:contentScale || 1};
   const frames=layoutFrames(renderItems,layoutOptions);
   const reservedWidth = groupPath.length ? 62 : 0;
-  const physicalWidth = layoutCapacity?.physicalWidth > 0 ? layoutCapacity.physicalWidth : BAR_WIDTH;
+  const physicalWidth = contentScale ? layoutCapacity.physicalWidth : BAR_WIDTH;
   const projection = previewProjection(physicalWidth, {reserved:reservedWidth, availableWidth:containerWidth, extraWidth:(showControlStrip?176:0)+2, calibration:previewScalePercent/100});
   const projectedFrames = new Map([...frames].map(([id, frame]) => [id, projectFrame(frame, projection)]));
   const previewWidth = physicalWidth + (showControlStrip ? 176 : 0);

@@ -774,15 +774,19 @@ struct GeneralParameters: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         var result: [GeneralParameters.CodingKeys: GeneralParameter] = [:]
 
-        if let value = try container.decodeIfPresent(CGFloat.self, forKey: .studioPosition), value.isFinite {
+        if container.contains(.studioPosition) {
+            let value = try container.decode(CGFloat.self, forKey:.studioPosition)
+            guard (0...StudioLayout.width).contains(value) else {
+                throw DecodingError.dataCorruptedError(forKey:.studioPosition, in:container, debugDescription:"X position must be between 0 and 1085")
+            }
             result[.studioPosition] = .studioPosition(value)
         }
         if let value = try container.decodeIfPresent(String.self, forKey: .studioId) { result[.studioId] = .studioId(value) }
         if let value = try container.decodeIfPresent(String.self, forKey: .studioPreviewSignature) { result[.studioPreviewSignature] = .studioPreviewSignature(value) }
         if let value = try container.decodeIfPresent(Bool.self, forKey: .autoFitContent) { result[.autoFitContent] = .autoFitContent(value) }
 
-        if let value = try container.decodeIfPresent(CGFloat.self, forKey: .width) {
-            guard value.isFinite, value > 0, value <= 1085 else {
+        if let value = try container.decodeIfPresent(CGFloat.self, forKey:.width) {
+            guard (1...StudioLayout.width).contains(value) else {
                 throw DecodingError.dataCorruptedError(forKey: .width, in: container, debugDescription: "width must be between 1 and 1085")
             }
             result[.width] = .width(value)
@@ -799,7 +803,10 @@ struct GeneralParameters: Decodable {
             result[.bordered] = .bordered(borderedFlag)
         }
 
-        if let backgroundColor = try container.decodeIfPresent(String.self, forKey: .background)?.hexColor {
+        if container.contains(.background) {
+            guard let backgroundColor = try container.decode(String.self, forKey:.background).studioColor else {
+                throw DecodingError.dataCorruptedError(forKey:.background, in:container, debugDescription:"Expected a hexadecimal widget color")
+            }
             result[.background] = .background(backgroundColor)
         }
 

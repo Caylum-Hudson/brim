@@ -155,7 +155,9 @@ export function saveLayoutPositions(sourceItems, measuredItems, {clearGaps = fal
 
 /** Convert AppKit's base custom bounds into this editor level's logical scale. */
 export function layoutContentScale(capacity, {submenu = false, resolveProfile = false} = {}) {
-  if (!capacity || !Number.isFinite(capacity.physicalWidth) || capacity.physicalWidth <= 0) return null;
+  // AppKit can report a tiny placeholder before the bar is presented.
+  // Ignore it for both placement and preview magnification.
+  if (!capacity || !Number.isFinite(capacity.physicalWidth) || capacity.physicalWidth < BAR_WIDTH / 2) return null;
   const reserved = submenu ? 62 : resolveProfile ? 94 : 0;
   return capacity.physicalWidth / BAR_WIDTH * (BAR_WIDTH - reserved) / BAR_WIDTH;
 }

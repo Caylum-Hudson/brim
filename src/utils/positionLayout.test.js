@@ -183,6 +183,8 @@ test('capacity uses native bounds, counts the right strip once, and reserves edi
   assert.equal(layoutContentScale(capacity,{submenu:true,resolveProfile:true}),760/1085*1023/1085);
   assert.equal(layoutContentScale(capacity,{resolveProfile:true}),760/1085*991/1085);
   assert.equal(layoutContentScale(null),null);
+  assert.equal(layoutContentScale({physicalWidth:130}),null);
+  assert.equal(layoutContentScale({physicalWidth:685}),685/1085);
 });
 
 

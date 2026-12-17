@@ -159,6 +159,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
                       let object = try JSONSerialization.jsonObject(with:data) as? [String:Any],
                       object["version"] as? Int == 1, object["profiles"] is [String:Any] else { throw URLError(.badServerResponse) }
+                try StudioStore.validateLayoutLimits(object)
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = "Touch Bar Studio.json"
                 panel.allowedContentTypes = [.json]
