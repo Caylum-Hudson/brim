@@ -19,12 +19,12 @@ class BasicView: NSCustomTouchBarItem, NSGestureRecognizerDelegate {
     init(identifier: NSTouchBarItem.Identifier, items: [NSTouchBarItem], frames: [CGRect]? = nil, frameProvider: (([Int: CGFloat]) -> [CGRect])? = nil) {
         super.init(identifier: identifier)
         let views = items.compactMap { $0.view }
-        let stackView = NSStackView(views: views)
-        stackView.spacing = 8
-        stackView.orientation = .horizontal
         if let frames = frames, let frameProvider = frameProvider {
             view = StudioPositionedView(views:views,frames:frames,frameProvider:frameProvider)
         } else {
+            let stackView = NSStackView(views: views)
+            stackView.spacing = 8
+            stackView.orientation = .horizontal
             view = stackView
         }
 

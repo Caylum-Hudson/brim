@@ -206,6 +206,91 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
 }
 
 class CustomHeightButton: NSButton {
+    private var pressedAt: TimeInterval?
+    private var pendingClick: DispatchWorkItem?
+
+    deinit {
+        pendingClick?.cancel()
+        pendingClick = nil
+    }
+
+    func cancelSimulatorInteraction() {
+        pendingClick?.cancel()
+        pendingClick = nil
+        pressedAt = nil
+        highlight(false)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if !(newWindow is StudioSimulator) {
+            cancelSimulatorInteraction()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window is StudioSimulator || super.acceptsFirstMouse(for: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard window is StudioSimulator else { super.mouseDown(with: event); return }
+        pendingClick?.cancel()
+        pendingClick = nil
+        pressedAt = event.timestamp
+        highlight(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard window is StudioSimulator else { super.mouseDragged(with: event); return }
+        highlight(bounds.contains(convert(event.locationInWindow, from: nil)))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard window is StudioSimulator else { super.mouseUp(with: event); return }
+        highlight(false)
+        defer { pressedAt = nil }
+        guard let start = pressedAt, bounds.contains(convert(event.locationInWindow, from: nil)),
+              let item = (cell as? CustomButtonCell)?.parentItem else { return }
+        let has = { (trigger: Action.Trigger) in item.actions.contains { $0.trigger == trigger } }
+        if event.timestamp - start >= 0.4 && has(.longTap) {
+            item.callActions(for: .longTap)
+            return
+        }
+        let clicks = event.clickCount
+        if !has(.doubleTap) && !has(.tripleTap) {
+            item.callActions(for: .singleTap)
+            return
+        }
+        if clicks == 3 && has(.tripleTap) {
+            item.callActions(for: .tripleTap)
+            return
+        }
+        if clicks == 2 && !has(.tripleTap) && has(.doubleTap) {
+            item.callActions(for: .doubleTap)
+            return
+        }
+        let delayedTrigger: Action.Trigger?
+        if clicks == 1 {
+            delayedTrigger = .singleTap
+        } else if clicks == 2 && has(.tripleTap) && has(.doubleTap) {
+            delayedTrigger = .doubleTap
+        } else {
+            delayedTrigger = nil
+        }
+        if let trigger = delayedTrigger {
+            var workItem: DispatchWorkItem?
+            let click = DispatchWorkItem { [weak self, weak item] in
+                if let self, self.pendingClick === workItem {
+                    self.pendingClick = nil
+                }
+                item?.callActions(for: trigger)
+            }
+            workItem = click
+            pendingClick = click
+            DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: click)
+        }
+    }
+
     override var intrinsicContentSize: NSSize {
         var size = super.intrinsicContentSize
         size.height = 30
@@ -219,6 +304,16 @@ class CustomButtonCell: NSButtonCell {
     init(parentItem: CustomButtonTouchBarItem) {
         super.init(textCell: "")
         self.parentItem = parentItem
+    }
+
+    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {
+        guard controlView.window is StudioSimulator else {
+            super.drawBezel(withFrame:frame,in:controlView)
+            return
+        }
+        let color = parentItem?.backgroundColor ?? NSColor(white:0.22,alpha:1)
+        (isHighlighted ? color.highlight(withLevel:0.3) ?? color : color).setFill()
+        NSBezierPath(roundedRect:frame.insetBy(dx:0,dy:0.5),xRadius:5,yRadius:5).fill()
     }
 
     override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {

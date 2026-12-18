@@ -95,3 +95,33 @@ BOOL StudioCompactOverlaySelfTest(void) {
         class_getMethodImplementation(type, update) == (IMP)StudioSkipCloseUpdate &&
         class_getMethodImplementation(native, update) == nativeCloseImplementation;
 }
+
+NSView *StudioCreateTouchBarHost(NSTouchBar *bar, NSRect bounds) {
+    NSCAssert(NSThread.isMainThread, @"Touch Bar host creation must run on the main thread");
+    if (!bar) return nil;
+    Class type = NSClassFromString(@"NSTouchBarView");
+    if (!type || ![type isSubclassOfClass:NSView.class] ||
+        !HasSignature(type, "setTouchBars:", "v24@0:8@16")) return nil;
+    @try {
+        NSView *view = [[type alloc] initWithFrame:bounds];
+        ((void (*)(id, SEL, NSArray *))objc_msgSend)(view, sel_registerName("setTouchBars:"), @[bar]);
+        [view layoutSubtreeIfNeeded];
+        return view;
+    } @catch (NSException *exception) {
+        NSLog(@"Touch Bar host unavailable: %@", exception.name);
+        return nil;
+    }
+}
+
+void StudioDetachTouchBarHost(NSView *host) {
+    NSCAssert(NSThread.isMainThread, @"Touch Bar host detach must run on the main thread");
+    if (!host) return;
+    Class type = NSClassFromString(@"NSTouchBarView");
+    if (!type || ![host isKindOfClass:type] ||
+        !HasSignature(type, "setTouchBars:", "v24@0:8@16")) return;
+    @try {
+        ((void (*)(id, SEL, NSArray *))objc_msgSend)(host, sel_registerName("setTouchBars:"), @[]);
+    } @catch (NSException *exception) {
+        NSLog(@"Touch Bar host detach error: %@", exception.name);
+    }
+}

@@ -12,6 +12,13 @@ const TIP_SECTIONS = [
         action: 'settings',
       },
       {
+        badge: 'Sessions',
+        heading: 'Start studying or working with one tap',
+        body: 'In Studio, add Study mode or Work mode. Pick apps, paste links one per line and choose an Apple Shortcut. For quiet study time, create a shortcut with Set Focus, then choose Do Not Disturb and a duration. Use Review & run to try the combination before saving.',
+        actionLabel: 'Open Studio',
+        action: 'studio',
+      },
+      {
         badge: 'Per-app',
         heading: 'Give any app its own custom layout',
         body: 'Click Default bar in the top-left of Studio and choose + Add app layout… to pick any installed Mac app. Studio switches automatically when you focus that app, and you can toggle “Use when this app is active” without deleting the layout.',

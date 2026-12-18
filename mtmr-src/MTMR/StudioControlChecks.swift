@@ -126,7 +126,16 @@ enum StudioControlChecks {
                 const result = await fetch('/api/studio?statusOnly=1');
                 const status = await result.json();
                 const removed = await fetch('/api/open');
-                return result.ok && status.success && !status.workspace && Array.isArray(status.nativeBarApps) && removed.status === 404;
+                const badSimMethod = await fetch('/api/simulator');
+                const badShortcutMethod = await fetch('/api/choose-shortcut');
+                const appsRes = await fetch('/api/installed-apps');
+                const appsPayload = await appsRes.json();
+                const badAppsMethod = await fetch('/api/installed-apps', { method: 'POST' });
+                return result.ok && status.success && !status.workspace && Array.isArray(status.nativeBarApps) &&
+                    Object.prototype.hasOwnProperty.call(status, 'simulatorRenderer') &&
+                    appsRes.ok && appsPayload.success && Array.isArray(appsPayload.apps) && appsPayload.apps.length > 0 &&
+                    removed.status === 404 && badSimMethod.status === 405 && badShortcutMethod.status === 405 &&
+                    badAppsMethod.status === 405;
                 """, arguments:[:], in:nil, in:.page) { result in
                 pending = false
                 ready = (try? result.get() as? Bool) == true
@@ -134,6 +143,44 @@ enum StudioControlChecks {
             }
         }
         precondition(ready, "Bundled editor or read-only Studio bridge did not load")
+        // Exercise React's real controls in the isolated editor without starting a session.
+        var sessionResult: Bool?
+        web.callAsyncJavaScript("""
+            const wait = () => new Promise(resolve => setTimeout(resolve, 80));
+            document.querySelector('[aria-label="Close tutorial"]').click();
+            await wait();
+            document.querySelector('[aria-label="Add Study mode"]').click();
+            await wait();
+            const editor = document.querySelector('.session-editor');
+            if (!editor || !editor.querySelector('.session-test').disabled) return false;
+            const addAppBtn = Array.from(editor.querySelectorAll('button')).find(b => b.textContent.trim() === '+ Add app');
+            if (!addAppBtn) return false;
+            addAppBtn.click();
+            await wait();
+            const firstOption = editor.querySelector('.session-app-option');
+            if (!firstOption) return false;
+            firstOption.click();
+            await wait();
+            const field = editor.querySelector('textarea');
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'https://example.org');
+            field.dispatchEvent(new Event('input',{bubbles:true}));
+            await wait();
+            const items = JSON.parse(localStorage.getItem('touchbar-studio-profiles')).default.items;
+            const study = items.find(item => item.actions?.[0]?.action === 'launchSession');
+            return !editor.querySelector('.session-test').disabled &&
+                Array.isArray(study?.actions[0].session.apps) && study.actions[0].session.apps.length === 1 &&
+                study?.actions[0].session.websites[0] === 'https://example.org' &&
+                !!document.querySelector('[aria-label="Add Work mode"]');
+            """, arguments:[:], in:nil, in:.page) { result in
+                sessionResult = (try? result.get() as? Bool) == true
+                if case let .failure(error) = result { print(error.localizedDescription) }
+            }
+        let sessionDeadline = Date().addingTimeInterval(10)
+        while sessionResult == nil && Date() < sessionDeadline {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+        }
+        precondition(sessionResult == true, "Could not configure a Study session")
+        print("PASS: WebKit adds a Study button, edits its links and enables review.")
         print("PASS: bundled editor renders in WebKit, status fetch succeeds, removed routes return 404.")
     }
 
@@ -233,6 +280,68 @@ enum StudioControlChecks {
         precondition(!StudioWorkspaceResponsePolicy.includesWorkspace(method:"GET",statusOnly:true))
         precondition(StudioWorkspaceResponsePolicy.includesWorkspace(method:"POST",statusOnly:true))
         let store = StudioStore.shared
+        let session: [String:Any] = ["apps":["com.apple.Safari"],"websites":["https://learn.canterbury.ac.nz"],"shortcut":"Study time"]
+        func sessionButton(_ settings: [String:Any]) -> [String:Any] {
+            ["type":"staticButton","title":"Study","actions":[["trigger":"singleTap","action":"launchSession","session":settings]]]
+        }
+        precondition(store.validates([sessionButton(session)]))
+        for invalid in [["apps":["/Applications/Test.app"]],["websites":["file:///tmp/a"]],
+                        ["websites":["shortcuts://run-shortcut?name=X"]],["shortcut":"--help"],
+                        ["websites":["https://user:password@example.org"]],
+                        ["websites":["https://@example.org"]],
+                        ["websites":["https://:@example.org"]],
+                        ["websites":["https://example.org:0"]],
+                        ["websites":["https://example.org:65536"]],
+                        ["websites":["https://example.org:99999"]],
+                        ["websites":["https://[invalid]"]],
+                        ["websites":["https://example.org/\u{202E}exe"]],
+                        ["websites":["https://example.org/\u{FEFF}a"]],
+                        ["shortcut":"Study\u{202E}time"],
+                        ["shortcut":"Study\u{2066}time"],
+                        ["shortcut":"\u{FEFF}Study"],
+                        ["shortcut":"Study\u{2028}time"],
+                        ["shortcut":"Study\ntime"],
+                        ["shortcut":String(repeating:"a",count:101)],
+                        ["shortcut":String(repeating:"😀",count:101)],
+                        ["apps":(1...13).map { "com.example.app\($0)" }],
+                        ["websites":(1...21).map { "https://example.org/\($0)" }],
+                        ["apps":["com.apple.Safari","com.apple.Safari"]],
+                        ["websites":["https://example.org","https://example.org"]],
+                        ["websites":["https://example.org/" + String(repeating:"a",count:2040)]],
+                        ["extra":"x"]] as [[String:Any]] {
+            precondition(!store.validates([sessionButton(session.merging(invalid) { _, replacement in replacement })]))
+        }
+        // Valid boundaries & IPv6 parity
+        precondition(store.validates([sessionButton([
+            "apps": (1...12).map { "com.example.app\($0)" },
+            "websites": ["https://[::1]:8080", "https://example.org:65535"] + (3...20).map { "https://example.org/\($0)" },
+            "shortcut": String(repeating: "😀", count: 100)
+        ])]))
+        // Legacy action piggybacking on a launchSession button must be rejected at both StudioStore and Decodable layers.
+        for legacy in [
+            ["action": "openUrl", "url": "https://evil.example"],
+            ["longAction": "keyPress", "longKeycode": 0],
+            ["url": "https://evil.example"],
+            ["keycode": 0],
+            ["modifiers": ["command"]]
+        ] as [[String: Any]] {
+            let piggybacked = sessionButton(session).merging(legacy) { _, next in next }
+            precondition(!store.validates([piggybacked]), "Legacy action keys cannot piggyback on launchSession")
+            let rawData = try! JSONSerialization.data(withJSONObject: [piggybacked])
+            precondition(rawData.barItemDefinitions() == nil, "Decodable must reject legacy action keys on launchSession")
+        }
+        // Unknown keys in LaunchSession Decodable & non-JSON objects in LaunchSession.parse
+        let extraKeyJSON = #"{"apps":["com.apple.Safari"],"websites":[],"shortcut":"","extra":true}"#.data(using: .utf8)!
+        precondition((try? JSONDecoder().decode(LaunchSession.self, from: extraKeyJSON)) == nil)
+        let nullDesktopJSON = #"{"apps":["com.apple.Safari"],"websites":[],"shortcut":"","newDesktop":null}"#.data(using: .utf8)!
+        precondition((try? JSONDecoder().decode(LaunchSession.self, from: nullDesktopJSON)) == nil)
+        precondition(LaunchSession.parse(["apps": [Date()], "websites": [], "shortcut": ""]) == nil)
+        precondition(LaunchSession.parse(["apps":[],"websites":[],"shortcut":""]) == nil)
+        let nilDesktop = LaunchSession(apps: ["com.apple.Safari"], websites: [], shortcut: "", newDesktop: nil)
+        let falseDesktop = LaunchSession(apps: ["com.apple.Safari"], websites: [], shortcut: "", newDesktop: false)
+        precondition(nilDesktop.approvalKey != nil && nilDesktop.approvalKey == falseDesktop.approvalKey,
+                     "newDesktop: nil and newDesktop: false must share one approval key")
+        print("PASS: session buttons decode and invalid/piggybacked/over-limit/duplicate/BiDi launch destinations are rejected without launching anything.")
         precondition(!store.validates([["type":"group","items":[["type":"staticButton","title":"X","action":"openUrl","url":"file:///tmp/test"]]]]))
         precondition(!store.validates([["type":"staticButton","title":"X","executablePath":"unused"]]))
         precondition(!store.validates([["type":"group","items":"invalid"]]))
@@ -715,6 +824,167 @@ enum StudioControlChecks {
         print("PASS: actual AppKit Date and CPU buttons fit at narrow canvas scale, keep saved X positions, and update transiently without rebuilding the positioned view.")
     }
 
+    static func checkSimulator() {
+        let savedWidth = UserDefaults.standard.object(forKey: "studio.simulatorWidth")
+        defer {
+            if let savedWidth { UserDefaults.standard.set(savedWidth, forKey: "studio.simulatorWidth") }
+            else { UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth") }
+        }
+        UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth")
+        let screen = NSRect(x:100,y:40,width:900,height:700)
+        let frame = StudioSimulator.panelFrame(in:screen)
+        precondition(screen.contains(frame) && frame.midX == screen.midX && frame.minY == 48)
+        let panel = StudioSimulator()
+        defer { panel.clear() }
+        let item = CustomButtonTouchBarItem(identifier:.init("simulator.click"),title:"Study")
+        var taps = 0
+        var holds = 0
+        item.actions = [ItemAction(trigger:.singleTap) { taps += 1 },ItemAction(trigger:.longTap) { holds += 1 }]
+        let row = NSView(frame:NSRect(x:0,y:0,width:1085,height:30))
+        row.addSubview(item.view)
+        item.view.frame = NSRect(x:0,y:0,width:100,height:30)
+        let nativeBar = NSTouchBar()
+        let nativeItem = NSCustomTouchBarItem(identifier:.init("simulator.row"))
+        nativeItem.view = row
+        nativeBar.templateItems = [nativeItem]
+        nativeBar.defaultItemIdentifiers = [nativeItem.identifier]
+        panel.show(row,keepStrip:true,touchBar:nativeBar)
+        print("Simulator renderer: \(panel.renderer)")
+        precondition(!panel.canBecomeKey && panel.isVisible && row.bounds.width == panel.frame.width-196)
+        func click(_ type:NSEvent.EventType, _ timestamp:TimeInterval, clickCount: Int = 1, targetView: NSView = item.view) {
+            let event = NSEvent.mouseEvent(with:type,location:targetView.convert(NSPoint(x:30,y:15),to:nil),
+                modifierFlags:[],timestamp:timestamp,windowNumber:panel.windowNumber,context:nil,eventNumber:1,clickCount:clickCount,pressure:1)!
+            panel.sendEvent(event)
+        }
+        click(.leftMouseDown,1)
+        click(.leftMouseUp,1.1)
+        click(.leftMouseDown,2)
+        click(.leftMouseUp,2.6)
+        precondition(taps == 1 && holds == 1,"Simulator expected 1 click/hold, got \(taps)/\(holds), view \(item.view.frame), hit \(String(describing:panel.contentView?.hitTest(NSPoint(x:40,y:23))))")
+        if let file = ProcessInfo.processInfo.environment["STUDIO_SIMULATOR_TEST_IMAGE"],
+           let content = panel.contentView, let bitmap = content.bitmapImageRepForCachingDisplay(in:content.bounds) {
+            content.cacheDisplay(in:content.bounds,to:bitmap)
+            try! bitmap.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:file))
+        }
+        let strip = panel.contentView?.subviews.first { $0.identifier?.rawValue == "simulator.strip" }
+        let arrow = strip?.subviews.first as? NSButton
+        precondition(arrow?.tag == -1 && (arrow?.bounds.width ?? 0) > 20)
+        arrow?.performClick(nil)
+        precondition(row.isHidden || row.isHiddenOrHasHiddenAncestor)
+        let expanded = panel.contentView?.subviews.first { $0.identifier?.rawValue == "simulator.strip" }
+        precondition(expanded != nil && expanded!.frame.minX == 10 && abs(expanded!.frame.maxX - (panel.frame.width - 10)) < 0.5,
+                     "Expanded simulator Control Strip must have symmetric 10 pt margins")
+        (expanded?.subviews.first as? NSButton)?.performClick(nil)
+        precondition(!row.isHiddenOrHasHiddenAncestor)
+
+        // Width presets (1004 / 861) and narrow-screen clamping
+        for preset in [1004, 861] {
+            panel.setPreferredWidth(preset)
+            if let screenWidth = NSScreen.screens.first?.visibleFrame.width {
+                let expectedPanel = min(CGFloat(preset + 20), max(1, screenWidth - 16))
+                precondition(abs(panel.frame.width - expectedPanel) < 0.5, "Simulator width preset \(preset) mismatch")
+                precondition(abs(row.bounds.width - (expectedPanel - 196)) < 0.5, "Row width for preset \(preset) mismatch")
+            }
+        }
+        panel.layoutContents(forPanelWidth: 140)
+        let clampedStrip = panel.contentView?.subviews.first { $0.identifier?.rawValue == "simulator.strip" }
+        precondition((clampedStrip?.frame.minX ?? -1) >= 10, "Narrow simulator strip must never have negative minX")
+        UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth")
+
+        panel.show(row,keepStrip:false,touchBar:nativeBar)
+        precondition(row.bounds.width == panel.frame.width-20,"Full bar: \(row.frame) in \(String(describing:row.superview?.frame)), panel \(panel.frame)")
+
+        // Expanded slider inside simulator
+        var sliderBackCount = 0
+        let simSlider = ExpandedNativeSliderTouchBarItem(
+            identifier: .init("simulator.expandedSlider"),
+            slider: NSSlider(frame: .zero),
+            minimumSymbol: "speaker.fill",
+            maximumSymbol: "speaker.wave.3.fill",
+            onBack: { sliderBackCount += 1 }
+        )
+        let sliderBar = NSTouchBar()
+        sliderBar.templateItems = [simSlider]
+        sliderBar.defaultItemIdentifiers = [simSlider.identifier]
+        panel.show(simSlider.view, keepStrip: false, touchBar: sliderBar)
+        precondition(panel.isVisible && simSlider.view.bounds.width > 100)
+        simSlider.backButton.performClick(nil)
+        precondition(sliderBackCount == 1, "Expanded slider Back button must work inside simulator")
+
+        // Pending click cancellation on clear() and exact clickCount semantics
+        let multiItem = CustomButtonTouchBarItem(identifier: .init("simulator.multi"), title: "Multi")
+        var multiSingle = 0
+        var multiDouble = 0
+        multiItem.actions = [
+            ItemAction(trigger: .singleTap) { multiSingle += 1 },
+            ItemAction(trigger: .doubleTap) { multiDouble += 1 }
+        ]
+        let multiRow = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 30))
+        multiRow.addSubview(multiItem.view)
+        multiItem.view.frame = NSRect(x: 0, y: 0, width: 100, height: 30)
+        panel.show(multiRow, keepStrip: false, touchBar: nil)
+        click(.leftMouseDown, 10, clickCount: 2, targetView: multiItem.view)
+        click(.leftMouseUp, 10.05, clickCount: 2, targetView: multiItem.view)
+        click(.leftMouseDown, 10.1, clickCount: 3, targetView: multiItem.view)
+        click(.leftMouseUp, 10.15, clickCount: 3, targetView: multiItem.view)
+        precondition(multiDouble == 1 && multiSingle == 0, "3rd rapid click must not re-fire doubleTap")
+        click(.leftMouseDown, 11, clickCount: 1, targetView: multiItem.view)
+        click(.leftMouseUp, 11.05, clickCount: 1, targetView: multiItem.view)
+        panel.clear()
+        RunLoop.current.run(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.12))
+        precondition(multiSingle == 0, "Pending simulator click must be cancelled when simulator clears")
+
+        // Simulator submenu (.group) must not inherit JSON button actions, and session-only simulator flag must not touch UserDefaults
+        let savedSimDefault = UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.simulator")
+        let savedEnabledDefault = UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.touchBarEnabled")
+        AppSettings.enableSimulatorForSessionOnly()
+        defer { AppSettings.clearSessionOverrides() }
+        precondition(AppSettings.simulatorEnabled && AppSettings.touchBarEnabled)
+        precondition((UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.simulator") as? Bool) == (savedSimDefault as? Bool),
+                     "Session-only simulator override must not overwrite UserDefaults")
+        precondition((UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.touchBarEnabled") as? Bool) == (savedEnabledDefault as? Bool),
+                     "Session-only touchBarEnabled override must not overwrite UserDefaults")
+        let groupJSON = #"[{"type":"group","title":"Folder","studioId":"grp-1","action":"openUrl","url":"https://example.org","actions":[{"trigger":"singleTap","action":"openUrl","url":"https://example.org"}],"items":[{"type":"staticButton","title":"Child"}]}]"#.data(using: .utf8)!
+        let groupDef = groupJSON.barItemDefinitions()![0]
+        let controller = TouchBarController.shared
+        let createdGroup = controller.createItem(forIdentifier: .init("simulator.group"), definition: groupDef) as? CustomButtonTouchBarItem
+        precondition(createdGroup != nil && createdGroup!.actions.count == 1,
+                     "Simulator .group button must only have its submenu action, never inherited JSON actions")
+        let priorItems = controller.jsonItems
+        controller.createAndUpdatePreset(newJsonItems: [groupDef])
+        createdGroup?.callActions(for: .singleTap)
+        precondition(controller.studioGroupPath == ["grp-1"] && controller.jsonItems.count == 2,
+                     "Tapping a simulator group should enter its submenu with a leading Back button")
+        controller.leaveSubmenu()
+        precondition(controller.studioGroupPath.isEmpty && controller.jsonItems.count == 1,
+                     "Leaving a simulator submenu should restore the parent layout")
+        controller.createAndUpdatePreset(newJsonItems: priorItems)
+        controller.clearSimulatorIfPresent()
+
+        precondition(SessionDesktop.addedIndex(before:["A","Fullscreen"],after:["A","B","Fullscreen"]) == 1)
+        precondition(SessionDesktop.addedIndex(before:["Desktop"],after:["Desktop 1","Desktop 2"]) == 1)
+        precondition(SessionDesktop.addedIndex(before:["Desktop","Safari"],after:["Desktop 1","Desktop 2","Safari"]) == 1)
+        precondition(SessionDesktop.addedIndex(before:["Desktop"],after:["Desktop 1","Desktop 1"]) == nil)
+        precondition(SessionDesktop.addedIndex(before:["A",""],after:["A","","B"]) == nil)
+        precondition(SessionDesktop.addedIndex(before:["A"],after:["A","A"]) == nil)
+        precondition(SessionDesktop.addedIndex(before:["A"],after:["A","B","C"]) == nil)
+        precondition(SessionDesktop.isAddDesktopLabel("Add Desktop"))
+        precondition(SessionDesktop.isAddDesktopLabel("add desktop"))
+        precondition(!SessionDesktop.isAddDesktopLabel("Desktop 1"))
+        precondition(!SessionDesktop.isAddDesktopLabel("Remove Desktop"))
+        precondition(SessionDesktop.isNewWindowMenuItemTitle("New Window"))
+        precondition(SessionDesktop.isNewWindowMenuItemTitle("New Finder Window"))
+        precondition(SessionDesktop.isNewWindowMenuItemTitle("New Viewer Window"))
+        precondition(!SessionDesktop.isNewWindowMenuItemTitle("New Private Window"))
+        precondition(!SessionDesktop.isNewWindowMenuItemTitle("New Incognito Window"))
+        precondition(!SessionDesktop.isNewWindowMenuItemTitle("New Message"))
+        precondition(!SessionDesktop.isNewWindowMenuItemTitle("New Event"))
+        precondition(!SessionDesktop.isNewWindowMenuItemTitle("New Tab"))
+        precondition(LaunchSession.parse(["apps":[],"websites":[],"shortcut":"","newDesktop":true]) != nil)
+        precondition(LaunchSession.parse(["apps":[],"websites":[],"shortcut":"","newDesktop":1]) == nil)
+        print("PASS: simulator placement, width presets (1004/861), strip clamping, expanded slider, submenu isolation, pending click cancellation, and new Space detection.")
+    }
+
     static func runNativeSliderChecks() {
         let selected = BrightnessDisplaySelection.builtInDisplay(from: [101, 202, 303]) { $0 == 202 }
         precondition(selected == 202, "Brightness selection should choose the active built-in display")
@@ -722,6 +992,7 @@ enum StudioControlChecks {
                      "Brightness selection should report no built-in display when none is present")
 
         _ = NSApplication.shared
+        checkSimulator()
         let fakeSlider = NSSlider(frame: .zero)
         var backCount = 0
         let item = ExpandedNativeSliderTouchBarItem(

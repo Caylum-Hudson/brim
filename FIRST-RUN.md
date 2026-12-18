@@ -80,6 +80,27 @@ Open **Default bar → + Add app layout…** and select an app. You’ll start w
 
 **Settings → Export workspace** saves your layouts and appearance to a JSON file. **Import workspace** loads a backup for review. Choose **Apply & Save** to activate it. Your current Control Strip preference stays in effect. Favorites and hidden packs stay on this Mac. Keep backups private if they contain personal app links or paths.
 
+## Test without a physical Touch Bar
+
+Available in the current development build (the public v0.16.0 installer predates this feature). Choose **Settings → Touch Bar Simulator** or **Show Touch Bar Simulator** from the waveform menu. The bar sits above the Dock on your main display and stays visible across Spaces. Click **Apply & Save** after editing your layout. The simulator uses your saved controls, including app-specific profiles and submenus.
+
+Right-click the bar to switch between 1,085 and 1,004 point widths or stress-test an 861 point bar. With the compact strip enabled, that last preset leaves 685 points for widgets. Check **Settings → Touch Bar Simulator** for the current renderer and widget width.
+
+Click for a tap, hold for at least 0.4 seconds and release for a long press, or drag an expanded slider. These actions are live. For example, the volume slider changes your Mac’s volume. The expandable strip is a simulation of common controls. Apple’s own app-specific bars, haptics and multi-finger gestures require hardware. To hide the panel, use the waveform menu or right-click anywhere on the bar.
+
+## Start a study or work session
+
+Available in the current development build. The public v0.16.0 installer predates this feature.
+
+1. Under **Studio → Sessions**, add **Study mode** or **Work mode**. Rename it for a course or project if you like.
+2. Click **+ Add app** for each Mac app you want, such as Notes and Calendar. Paste full website addresses into **Websites**, one per line. For example, use `https://learn.canterbury.ac.nz` and `https://outlook.office.com`. A session can launch up to 12 apps and 20 websites. A single destination works too.
+3. To silence notifications, open **Shortcuts** and create **Study time**. Add **Set Focus**, select **Do Not Disturb** or your own Focus, and choose when it should end. Configure exceptions under **System Settings → Focus**. If your Mac offers **Set Low Power Mode**, you can add that action too. Run the shortcut once to review permissions.
+4. In Studio, click **Choose from Shortcuts…** and select **Study time**. The Shortcut starts alongside the apps and links. If it fails, the other destinations can still open.
+5. Optionally enable **Open on a new Desktop**. Studio needs Accessibility access to open Mission Control and select a new Space on the main display. Leave everything else blank to create a dedicated Desktop button. Studio requests a fresh browser window for your links. For some apps such as Spotify, it may close and reopen an existing window. Save your work first. App-specific window rules can still bring you back to a previous Space.
+6. **Review & run…** launches the session after you approve it. **Apply & Save** puts the button on your Touch Bar. The first run of each new combination asks for approval on this Mac.
+
+Each tap opens the listed links in your default browser and may create duplicate tabs. Session names, shortcut names, app identifiers and links are included in workspace exports. Avoid links containing private access tokens. Tapping again starts the session again. To end it, use a timed Focus or add a separate **Finish** button with a Shortcut that turns off your chosen settings.
+
 ## Create a custom widget
 
 Developer mode is optional and starts off. It lets you create buttons that send keyboard shortcuts to the active app. No code or administrator account is needed to create a button.

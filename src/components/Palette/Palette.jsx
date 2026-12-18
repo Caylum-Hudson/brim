@@ -1,3 +1,4 @@
+import {sessionButton} from '../../utils/launchSession';
 import LibrarySearch from './LibrarySearch';
 import {library,button,shortcut} from '../../utils/customWidgets';
 import {useEffect, useState} from 'react';
@@ -27,6 +28,8 @@ export default function Palette() {
   })).filter(pack => pack.controls.length);
   const [custom] = useState(library);
   const mine = custom.enabled ? custom.widgets.filter(w=>('my widgets '+w.name+' '+shortcut(w)).toLowerCase().includes(search)) : [];
+  const sessions = ['Study','Work'].filter(name =>
+    (name.toLowerCase()+' mode session focus launch apps websites shortcuts do not disturb battery desktop space').includes(search));
   const groups = filter(visibleControlPacks(prefs));
   const hidden = filter(hiddenControlPacks(prefs));
   const favorites = controlPacks.filter(pack => prefs.installed.includes(pack.id)).flatMap(pack => pack.controls).filter(c => prefs.favorites.includes(c.key));
@@ -50,12 +53,19 @@ export default function Palette() {
           template={button(w)} onAdd={()=>addItem('staticButton',button(w))}/>)}</div>
       </section>}
       {favorites.length>0 && !search && renderGroup({id:'favorites',label:'Favorites',controls:favorites})}
+      {sessions.length>0 && <section className="widget-group">
+        <div className="group-heading"><strong>Sessions</strong></div>
+        <div className="widget-grid">{sessions.map(name=><Widget key={name} section="sessions"
+          control={{key:name==='Study'?'pomodoro':'dock',label:name+' mode',tone:name==='Study'?'teal':'blue',
+            benefit:'Launch apps, websites and an optional Apple Shortcut together.',status:'Built in'}}
+          template={sessionButton(name)} onAdd={()=>addItem('staticButton',sessionButton(name))}/>)}</div>
+      </section>}
       {groups.map(pack=>renderGroup(pack))}
       {hidden.length>0 && <details className="more-widgets" key={Boolean(search)} open={Boolean(search)}>
         <summary>More controls · {hidden.length} hidden {hidden.length===1?'pack':'packs'}</summary>
         {hidden.map(pack=>renderGroup(pack,true))}
       </details>}
-      {!mine.length && !groups.length && !hidden.length && (search || !favorites.length) && <p role="status" className="empty-state">{search?'No matching widgets. Try another name or check Browse.':'Add a widget pack in Browse to get started.'} {search && <button onClick={()=>setQuery('')}>Clear search</button>}</p>}
+      {!sessions.length && !mine.length && !groups.length && !hidden.length && (search || !favorites.length) && <p role="status" className="empty-state">{search?'No matching widgets. Try another name or check Browse.':'Add a widget pack in Browse to get started.'} {search && <button onClick={()=>setQuery('')}>Clear search</button>}</p>}
     </div>
   </div>;
 }
@@ -84,7 +94,8 @@ function Widget({template,control, section, favorite, onFavorite, onAdd}) {
   const {accessibilityAccess} = useRuntimePermissions();
   const {key,label,benefit,tone} = control;
   const {attributes,listeners,setNodeRef,isDragging} = useDraggable({
-    id: template?'palette:custom:'+label+':inputsource':'palette:'+section+':'+key, data:{type:'palette-item',elementType:template?'staticButton':key,template},
+    id: template?'palette:'+section+':'+label+':'+key:'palette:'+section+':'+key,
+    data:{type:'palette-item',elementType:template?'staticButton':key,template,label,iconKey:key},
   });
   const starLabel = favorite ? 'Remove '+label+' from favorites' : 'Add '+label+' to favorites';
   return <article data-tone={tone} className={'widget'+(isDragging?' dragging':'')} title={benefit+' '+getControlStatus(control,accessibilityAccess)}>

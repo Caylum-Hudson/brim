@@ -15,10 +15,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var isBlockedApp: Bool = false
     private var mainTouchBarToggle: NSMenuItem?
+    private var mainSimulatorToggle: NSMenuItem?
 
 
     func applicationDidFinishLaunching(_: Notification) {
         NSLog("MTMR 2026: App Starting Up...")
+        if CommandLine.arguments.contains("--show-simulator") {
+            AppSettings.enableSimulatorForSessionOnly()
+        }
         PomodoroBarItem.restoreTimersAtLaunch()
 
         // 1. Status bar icon FIRST — this must succeed before anything risky
@@ -36,6 +40,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         touchBarToggle.target = self
         appMenu.addItem(touchBarToggle)
         mainTouchBarToggle = touchBarToggle
+        let simulatorToggle = NSMenuItem(title:"",action:#selector(toggleSimulator),keyEquivalent:"")
+        simulatorToggle.target = self
+        appMenu.addItem(simulatorToggle)
+        mainSimulatorToggle = simulatorToggle
         let services = NSMenuItem(title:"Services",action:nil,keyEquivalent:"")
         services.submenu = NSMenu(title:"Services")
         appMenu.addItem(withTitle:"Keyboard Control Permission…",action:#selector(openKeyboardPermissionSettings(_:)),keyEquivalent:"").target = self
@@ -229,6 +237,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         TouchBarController.shared.setEnabled(!AppSettings.touchBarEnabled)
     }
 
+    @objc private func toggleSimulator() {
+        TouchBarController.shared.setSimulator(!AppSettings.simulatorEnabled)
+    }
+
     func createMenu() {
         let menu = NSMenu()
         let toggleTitle = AppSettings.touchBarEnabled ? "Turn Custom Touch Bar Off" : "Turn Custom Touch Bar On"
@@ -236,6 +248,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let touchBarToggle = NSMenuItem(title:toggleTitle,action:#selector(toggleCustomTouchBar(_:)),keyEquivalent:"")
         touchBarToggle.target = self
         menu.addItem(touchBarToggle)
+        let simulatorTitle = AppSettings.simulatorEnabled ? "Hide Touch Bar Simulator" : "Show Touch Bar Simulator"
+        mainSimulatorToggle?.title = simulatorTitle
+        menu.addItem(withTitle: simulatorTitle,
+                     action:#selector(toggleSimulator),keyEquivalent:"").target = self
         menu.addItem(.separator())
 
         let startAtLogin = NSMenuItem(title: "Start at login", action: #selector(toggleStartAtLogin(_:)), keyEquivalent: "L")

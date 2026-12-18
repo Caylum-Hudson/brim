@@ -1,9 +1,25 @@
 <p align="center"><img src="docs/assets/studio.svg" width="64" alt=""></p>
 <h1 align="center">Touch Bar Studio</h1>
-<p align="center">Put your favorite Mac shortcuts on the Touch Bar. Keep Apple’s controls a tap away.</p>
-<p align="center"><a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg"><strong>Download for Mac ↓</strong></a>　·　<a href="https://caylum-hudson.github.io/touch-bar-studio/">Website</a>　·　<a href="#install-on-your-mac">Install</a>　·　<a href="FIRST-RUN.md">Picture tutorial</a>　·　<a href="https://caylum-hudson.github.io/touch-bar-studio/tips.html">Tips</a>　·　<a href="FIRST-RUN.md#troubleshooting">Troubleshooting</a>　·　<a href="CHANGELOG.md">What’s new</a></p>
+<p align="center"><strong>One tap opens a fresh Mac Desktop with your apps, websites and Focus ready for study or work.</strong></p>
+<p align="center"><a href="#build-from-source"><strong>Build with Sessions</strong></a>　·　<a href="FIRST-RUN.md#start-a-study-or-work-session">Set up a session</a>　·　<a href="https://caylum-hudson.github.io/touch-bar-studio/">Website</a>　·　<a href="#install-on-your-mac">Stable download</a>　·　<a href="CHANGELOG.md">What’s new</a></p>
 
-![Studio with four widget groups above a Touch Bar containing media buttons, a focus timer, Spotlight and Apple’s Control Strip](docs/screenshots/everyday-arranged.png)
+## Turn one Touch Bar button into a study session
+
+Tap **Study** before a lecture. Studio can create a new macOS Desktop, open Notes and Calendar, and bring up your course page and inbox in a fresh browser window. Add an Apple Shortcut to silence notifications until class ends.
+
+**Sessions and the simulator are available [from source](#build-from-source).** The [stable Mac installer](#install-on-your-mac) doesn’t include them yet.
+
+[![Study mode in Touch Bar Studio with Open on a new Desktop selected, Notes and Calendar, two university links and a Study button on the bar](docs/screenshots/study-session.jpg)](FIRST-RUN.md#start-a-study-or-work-session)
+
+1. Add **Study mode** or **Work mode** under **Studio → Sessions**. Rename the button for a course or project.
+2. Choose up to **12 apps** and paste up to **20 links**, one per line. Add an Apple Shortcut for Focus, music or a timer. A single link works too.
+3. Enable **Open on a new Desktop** for a separate Space. Choose **Review & run…** to try it, then **Apply & Save**. Studio asks for approval the first time you run each combination on a Mac.
+
+New Desktop uses Accessibility to control Mission Control. Window placement depends on the app. Studio may close and reopen existing windows in some single-window apps, including Spotify. [Read the setup guide](FIRST-RUN.md#start-a-study-or-work-session) for details.
+
+**No physical Touch Bar?** Turn on [Settings → Touch Bar Simulator](FIRST-RUN.md#test-without-a-physical-touch-bar) to use your saved bar above the Dock. Click buttons, hold for a long press or drag sliders. These controls run real actions on your Mac.
+
+## Customize your everyday Touch Bar
 
 **MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.16.0**
 
@@ -70,8 +86,8 @@ You can install the app without Terminal, Node.js or developer tools. One downlo
 
 ## Build from source
 
-<details>
-<summary>Optional developer instructions</summary>
+<details open>
+<summary>Build the latest version with Sessions and the simulator</summary>
 
 Install Apple’s Command Line Tools, Python 3 and Node.js 22.12 or later with npm. Quit a running local copy before rebuilding.
 

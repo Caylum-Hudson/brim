@@ -142,6 +142,35 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var rightIdentifiers: [NSTouchBarItem.Identifier] = []
     var basicViewIdentifier = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollView.".appending(UUID().uuidString))
     var basicView: BasicView?
+    private var simulatorInstance: StudioSimulator?
+    private var simulator: StudioSimulator {
+        if let existing = simulatorInstance { return existing }
+        let panel = StudioSimulator()
+        panel.openSlider = { [weak self] volume in
+            self?.presentExpandedNativeSlider(kind: volume ? .volume : .brightness(refreshInterval: 1))
+        }
+        panel.onHide = { [weak self] in self?.setSimulator(false) }
+        simulatorInstance = panel
+        return panel
+    }
+
+    func setSimulator(_ enabled: Bool) {
+        guard enabled != AppSettings.simulatorEnabled else { return }
+        cancelExpandedNativeSlider(restorePreviousBar: false)
+        if AppSettings.simulatorEnabled {
+            simulatorInstance?.clear()
+        } else {
+            if let bar = touchBar { dismissSystemModal(bar) }
+            DFRElementSetControlStripPresenceForIdentifier(.controlStripItem, false)
+        }
+        AppSettings.simulatorEnabled = enabled
+        if enabled { AppSettings.touchBarEnabled = true }
+        resetStudioNavigation()
+        reloadStandardConfig()
+        setupControlStripPresence()
+        (NSApp.delegate as? AppDelegate)?.createMenu()
+    }
+
     private var expandedNativeSliderItem: NSTouchBarItem?
     private var expandedNativeSliderController: NSCustomTouchBarItem?
     private var barBeforeExpandedNativeSlider: NSTouchBar?
@@ -197,7 +226,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     func createAndUpdatePreset(newJsonItems: [BarItemDefinition]) {
         cancelExpandedNativeSlider(restorePreviousBar: false)
-        if let oldBar = self.touchBar {
+        if !AppSettings.simulatorEnabled, let oldBar = self.touchBar {
             dismissSystemModal(oldBar)
         }
         touchBar = NSTouchBar()
@@ -211,10 +240,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         rightIdentifiers = []
 
         loadItemDefinitions(jsonItems: jsonItems)
-        
+
         updateActiveApp()
     }
-    
+
     func didItemsChange(prevItems: [NSTouchBarItem.Identifier: NSTouchBarItem]) -> Bool {
         Set(items.keys) != Set(prevItems.keys)
     }
@@ -233,7 +262,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
         return matched
     }
-    
+
     func prepareTouchBar() {
         let targetIdentifiers = matchingIdentifiers()
         if basicView != nil, targetIdentifiers == Set(items.keys) {
@@ -241,31 +270,16 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
 
         createItems(matching: targetIdentifiers)
-        
-        let centerItems = centerIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
-            items[identifier]
-        })
 
-        let centerScrollArea = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollArea.".appending(UUID().uuidString))
-        let scrollArea = ScrollViewItem(identifier: centerScrollArea, items: centerItems)
-        
         basicViewIdentifier = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollView.".appending(UUID().uuidString))
 
         touchBar.delegate = self
         touchBar.defaultItemIdentifiers = [basicViewIdentifier]
 
-        let leftItems = leftIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
-            items[identifier]
-        })
-        let rightItems = rightIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
-            items[identifier]
-        })
-
-        basicView = BasicView(identifier: basicViewIdentifier, items:leftItems + [scrollArea] + rightItems)
         let orderedIdentifiers = leftIdentifiers + centerIdentifiers + rightIdentifiers
         let visibleIdentifiers = orderedIdentifiers.filter { items[$0] != nil }
         let definitions = visibleIdentifiers.compactMap { itemDefinitions[$0] }
-        if StudioLayout.precise(definitions) {
+        if AppSettings.simulatorEnabled || StudioLayout.precise(definitions) {
             let frames = preciseFrames(definitions)
             basicView = BasicView(identifier:basicViewIdentifier,items:visibleIdentifiers.compactMap { items[$0] },frames:frames,frameProvider:{ [weak self] preferredWidths in self?.preciseFrames(definitions,preferredContentWidths:preferredWidths) ?? frames })
             if let positionedView = basicView?.view as? StudioPositionedView {
@@ -288,6 +302,19 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                     positionedView.attachAutoResizingDock(dock,at:index)
                 }
             }
+        } else {
+            let centerItems = centerIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
+                items[identifier]
+            })
+            let centerScrollArea = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollArea.".appending(UUID().uuidString))
+            let scrollArea = ScrollViewItem(identifier: centerScrollArea, items: centerItems)
+            let leftItems = leftIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
+                items[identifier]
+            })
+            let rightItems = rightIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
+                items[identifier]
+            })
+            basicView = BasicView(identifier: basicViewIdentifier, items:leftItems + [scrollArea] + rightItems)
         }
         basicView?.legacyGesturesEnabled = AppSettings.multitouchGestures
     }
@@ -338,9 +365,11 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         if !enabled { cancelExpandedNativeSlider(restorePreviousBar: false) }
         AppSettings.touchBarEnabled = enabled
         resetStudioNavigation()
-        DFRSystemModalShowsCloseBoxWhenFrontMost(!enabled)
+        if !AppSettings.simulatorEnabled { DFRSystemModalShowsCloseBoxWhenFrontMost(!enabled) }
         if enabled {
             reloadStandardConfig()
+        } else if AppSettings.simulatorEnabled {
+            simulatorInstance?.clear()
         } else if let bar = touchBar {
             dismissSystemModal(bar)
         }
@@ -349,9 +378,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func updateActiveApp() {
-        DFRSystemModalShowsCloseBoxWhenFrontMost(!AppSettings.touchBarEnabled)
+        if !AppSettings.simulatorEnabled { DFRSystemModalShowsCloseBoxWhenFrontMost(!AppSettings.touchBarEnabled) }
         guard AppSettings.touchBarEnabled else {
-            if let bar = touchBar { dismissSystemModal(bar) }
+            if AppSettings.simulatorEnabled { simulatorInstance?.clear() }
+            else if let bar = touchBar { dismissSystemModal(bar) }
             updateControlStripPresence()
             return
         }
@@ -367,12 +397,23 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             }
         }
     }
-    
+
     // Bounds assigned by AppKit, before submenu reservations.
     // The Control Strip is a separate native region outside this view.
+    var simulatorRenderer: String? {
+        guard AppSettings.simulatorEnabled, let panel = simulatorInstance, panel.isVisible else { return nil }
+        return panel.renderer
+    }
+
     var studioLayoutCapacity: [String: Any]? {
-        guard AppSettings.touchBarEnabled, expandedNativeSliderItem == nil,
-              let width = basicView?.view.bounds.width, width.isFinite, width > 0 else { return nil }
+        guard AppSettings.touchBarEnabled, expandedNativeSliderItem == nil else { return nil }
+        if let appIdentifier = frontmostApplicationIdentifier, blacklistAppIdentifiers.contains(appIdentifier) {
+            return nil
+        }
+        if AppSettings.simulatorEnabled && simulatorInstance?.isVisible != true {
+            return nil
+        }
+        guard let width = basicView?.view.bounds.width, width.isFinite, width > 0 else { return nil }
         return ["physicalWidth": width, "logicalWidth": StudioLayout.width,
                 "keepControlStrip": AppSettings.showControlStripState]
     }
@@ -442,6 +483,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     @objc func setupControlStripPresence() {
+        if AppSettings.simulatorEnabled {
+            DFRElementSetControlStripPresenceForIdentifier(.controlStripItem, false)
+            return
+        }
         DFRSystemModalShowsCloseBoxWhenFrontMost(!AppSettings.touchBarEnabled)
         let item = NSCustomTouchBarItem(identifier: .controlStripItem)
         item.view = NSButton(image: #imageLiteral(resourceName: "StatusImage"), target: self, action: #selector(presentTouchBar))
@@ -450,12 +495,24 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func updateControlStripPresence() {
+        if AppSettings.simulatorEnabled {
+            DFRElementSetControlStripPresenceForIdentifier(.controlStripItem, false)
+            return
+        }
         let showMtmrButtonOnControlStrip = AppSettings.touchBarEnabled && touchBarContainsAnyItems()
         DFRElementSetControlStripPresenceForIdentifier(.controlStripItem, showMtmrButtonOnControlStrip)
     }
 
     @objc private func presentTouchBar() {
         guard AppSettings.touchBarEnabled else { return }
+        if AppSettings.simulatorEnabled {
+            if let expandedView = expandedNativeSliderItem?.view {
+                simulator.show(expandedView, keepStrip: false, touchBar: nil)
+            } else if let view = basicView?.view {
+                simulator.show(view, keepStrip: AppSettings.showControlStripState, touchBar: touchBar)
+            }
+            return
+        }
         if AppSettings.shouldUseCompactControlStripPresentation(
             keepControlStrip: AppSettings.showControlStripState,
             sliderExpanded: expandedNativeSliderItem != nil
@@ -468,16 +525,21 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         // the user's configured policy on the next main-loop turn so it does
         // not add an unconfigured leading control beside the user's widgets.
         DispatchQueue.main.async {
-            DFRSystemModalShowsCloseBoxWhenFrontMost(!AppSettings.touchBarEnabled)
+            if !AppSettings.simulatorEnabled { DFRSystemModalShowsCloseBoxWhenFrontMost(!AppSettings.touchBarEnabled) }
         }
         updateControlStripPresence()
     }
 
     @objc private func dismissTouchBar() {
+        if AppSettings.simulatorEnabled { simulatorInstance?.clear(); return }
         if touchBarContainsAnyItems() {
             minimizeSystemModal(touchBar)
         }
         updateControlStripPresence()
+    }
+
+    func clearSimulatorIfPresent() {
+        simulatorInstance?.clear()
     }
 
     @objc func resetControlStrip() {
@@ -573,7 +635,15 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case let .music(interval: interval, disableMarquee: disableMarquee):
             barItem = MusicBarItem(identifier: identifier, interval: interval, disableMarquee: disableMarquee)
         case let .group(items: items):
-            barItem = GroupBarItem(identifier: identifier, items: items, studioId: item.studioId)
+            if AppSettings.simulatorEnabled {
+                let button = CustomButtonTouchBarItem(identifier:identifier,title:"Group")
+                button.actions.append(ItemAction(trigger:.singleTap) { [weak self] in
+                    self?.enterSubmenu(items,studioId:item.studioId)
+                })
+                barItem = button
+            } else {
+                barItem = GroupBarItem(identifier: identifier, items: items, studioId: item.studioId)
+            }
         case .nightShift:
             barItem = NightShiftBarItem(identifier: identifier)
         case .dnd:
@@ -590,16 +660,22 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = UpNextScrubberTouchBarItem(identifier: identifier, interval: interval, from: from, to: to, maxToShow: maxToShow, autoResize: autoResize)
         }
 
-        if let action = self.action(forItem: item), let item = barItem as? CustomButtonTouchBarItem {
-            item.actions.append(ItemAction(trigger: .singleTap, action))
-        }
-        if let longAction = self.longAction(forItem: item), let item = barItem as? CustomButtonTouchBarItem {
-            item.actions.append(ItemAction(trigger: .longTap, longAction))
-        }
-        
-        if let touchBarItem = barItem as? CustomButtonTouchBarItem {
-            for action in item.actions {
-                touchBarItem.actions.append(ItemAction(trigger: action.trigger, self.closure(for: action)))
+        let isGroup: Bool = {
+            if case .group = item.type { return true }
+            return false
+        }()
+        if !isGroup {
+            if let action = self.action(forItem: item), let item = barItem as? CustomButtonTouchBarItem {
+                item.actions.append(ItemAction(trigger: .singleTap, action))
+            }
+            if let longAction = self.longAction(forItem: item), let item = barItem as? CustomButtonTouchBarItem {
+                item.actions.append(ItemAction(trigger: .longTap, longAction))
+            }
+
+            if let touchBarItem = barItem as? CustomButtonTouchBarItem {
+                for action in item.actions {
+                    touchBarItem.actions.append(ItemAction(trigger: action.trigger, self.closure(for: action)))
+                }
             }
         }
         if case let .bordered(bordered)? = item.additionalParameters[.bordered], let item = barItem as? CustomButtonTouchBarItem {
@@ -628,7 +704,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
         return barItem
     }
-    
+
     func closure(for action: Action) -> (() -> Void)? {
         switch action.value {
         case let .hidKey(keycode: keycode):
@@ -690,7 +766,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         expandedNativeSliderItem = expandedItem
         expandedNativeSliderController = sliderController
         barBeforeExpandedNativeSlider = currentBar
-        minimizeSystemModal(currentBar)
+        if !AppSettings.simulatorEnabled { minimizeSystemModal(currentBar) }
 
         let expandedBar = NSTouchBar()
         expandedBar.delegate = self
@@ -707,7 +783,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     private func cancelExpandedNativeSlider(restorePreviousBar: Bool) {
         guard expandedNativeSliderItem != nil else { return }
-        if let activeBar = touchBar { minimizeSystemModal(activeBar) }
+        if !AppSettings.simulatorEnabled, let activeBar = touchBar { minimizeSystemModal(activeBar) }
         let previousBar = barBeforeExpandedNativeSlider
         expandedNativeSliderItem = nil
         expandedNativeSliderController = nil

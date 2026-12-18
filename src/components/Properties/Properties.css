@@ -17,3 +17,25 @@
 .system-monitor-options label {padding:5px 0}
 .system-monitor-options p {margin-top:12px}
 .properties-actions {border-top:1px solid var(--studio-border)}
+
+.session-editor {font-size:12px;line-height:1.5}
+.session-editor input:not([type=checkbox]),.session-editor textarea {
+  display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:8px;
+  color:inherit;background:var(--studio-input);border:1px solid var(--studio-border);border-radius:8px;font:inherit
+}
+.session-editor textarea {resize:vertical;min-height:72px}
+.session-heading,.session-app {display:flex;align-items:center;gap:8px;margin:8px 0}
+.session-heading {justify-content:space-between;margin-top:16px}
+.session-app span {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-app button {font-size:18px}
+.session-editor ol {padding-left:18px}
+.session-editor li {margin:6px 0}
+.session-editor details,.session-editor button,.session-editor label {margin-bottom:10px}
+.session-editor .session-heading button,.session-editor .session-app button {margin-bottom:0}
+.session-editor .session-test {width:100%;margin-top:8px}
+.session-app-picker {margin:8px 0 12px;padding:10px;border:1px solid var(--studio-border);border-radius:10px;background:var(--studio-bg)}
+.session-app-picker input {margin-top:0;margin-bottom:8px}
+.session-app-picker-list {max-height:170px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.session-app-option {display:flex;flex-direction:column;align-items:flex-start;text-align:left;width:100%;padding:6px 8px;margin-bottom:0;border-radius:7px;background:var(--studio-surface)}
+.session-app-option small {font-size:10.5px;color:var(--studio-muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-app-picker > button {width:100%;margin-bottom:0}

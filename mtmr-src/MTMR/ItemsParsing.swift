@@ -35,6 +35,13 @@ struct BarItemDefinition: Decodable {
         self.isStudioResolvePagePicker = isStudioResolvePagePicker
     }
 
+    private struct AnyCodingKey: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { self.intValue = intValue; self.stringValue = "\(intValue)" }
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let type = try container.decode(String.self, forKey: .type)
@@ -43,6 +50,27 @@ struct BarItemDefinition: Decodable {
         var additionalParameters = try GeneralParameters(from: decoder).parameters
 
         let (itemType, decodedActions, action, longAction, parameters) = try parametersDecoder(decoder)
+        if decodedActions.contains(where: { $0.isLaunchSession }) {
+            guard case .staticButton = itemType,
+                  decodedActions.count == 1,
+                  case .none = action,
+                  case .none = longAction else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .actions,
+                    in: container,
+                    debugDescription: "A launchSession button must be a staticButton with one action and no legacy actions."
+                )
+            }
+            let rawKeys = try decoder.container(keyedBy: AnyCodingKey.self).allKeys.map(\.stringValue)
+            let legacyKeys: Set<String> = ["action", "longAction", "url", "longUrl", "keycode", "longKeycode", "modifiers", "longModifiers"]
+            if rawKeys.contains(where: { legacyKeys.contains($0) }) {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .actions,
+                    in: container,
+                    debugDescription: "A launchSession button cannot include legacy action keys."
+                )
+            }
+        }
         parameters.forEach { if additionalParameters[$0] == nil { additionalParameters[$0] = $1 } }
         self.init(type: itemType, actions: decodedActions, action: action, legacyLongAction: longAction, additionalParameters: additionalParameters)
     }
@@ -550,6 +578,7 @@ struct Action: Decodable {
         case appleScript
         case shellScript
         case openUrl
+        case launchSession
     }
     
     enum CodingKeys: String, CodingKey {
@@ -561,10 +590,19 @@ struct Action: Decodable {
         case executablePath
         case shellArguments
         case url
+        case session
     }
     
+    private struct AnyCodingKey: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { self.intValue = intValue; self.stringValue = "\(intValue)" }
+    }
+
     let trigger: Trigger
     let value: Value
+    let isLaunchSession: Bool
     
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -579,6 +617,7 @@ struct Action: Decodable {
                 throw DecodingError.dataCorruptedError(forKey: .keycode, in: container, debugDescription: "hidKey keycode out of range")
             }
             value = .hidKey(keycode: keycode)
+            isLaunchSession = false
 
         case .some(.keyPress):
             let keycode = try container.decode(Int.self, forKey: .keycode)
@@ -587,27 +626,45 @@ struct Action: Decodable {
             }
             let modifiers = try container.decodeIfPresent([String].self, forKey: .modifiers) ?? []
             value = modifiers.isEmpty ? .keyPress(keycode: keycode) : .modifiedKeyPress(keycode:keycode,modifiers:modifiers)
+            isLaunchSession = false
 
         case .some(.appleScript):
             let source = try container.decode(Source.self, forKey: .actionAppleScript)
             value = .appleScript(source: source)
+            isLaunchSession = false
 
         case .some(.shellScript):
             let executable = try container.decode(String.self, forKey: .executablePath)
             let parameters = try container.decodeIfPresent([String].self, forKey: .shellArguments) ?? []
             value = .shellScript(executable: executable, parameters: parameters)
+            isLaunchSession = false
 
+        case .some(.launchSession):
+            let raw = try decoder.container(keyedBy: AnyCodingKey.self)
+            let allowed: Set<String> = ["trigger", "action", "session"]
+            for key in raw.allKeys where !allowed.contains(key.stringValue) {
+                throw DecodingError.dataCorruptedError(forKey: key, in: raw, debugDescription: "Unknown launchSession action key: \(key.stringValue)")
+            }
+            let session = try container.decode(LaunchSession.self, forKey:.session)
+            guard trigger == .singleTap, session.valid else {
+                throw DecodingError.dataCorruptedError(forKey:.session, in:container, debugDescription:"Invalid launch session")
+            }
+            value = .custom(closure:{ session.launch() })
+            isLaunchSession = true
         case .some(.openUrl):
             let url = try container.decode(String.self, forKey: .url)
             value = .openUrl(url: url)
+            isLaunchSession = false
         case .none:
             value = .none
+            isLaunchSession = false
         }
     }
     
-    init(trigger: Trigger, value: Value) {
+    init(trigger: Trigger, value: Value, isLaunchSession: Bool = false) {
         self.trigger = trigger
         self.value = value
+        self.isLaunchSession = isLaunchSession
     }
 }
 

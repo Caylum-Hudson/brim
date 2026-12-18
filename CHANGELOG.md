@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add Study and Work session buttons for apps, links and an optional Apple Shortcut. New Desktop uses Mission Control and requests a fresh browser window. Some apps may close and reopen their windows.
+- Add a clickable Touch Bar simulator above the Dock with selectable widths and live Studio controls.
+- Validate session imports and ask for local approval before running a new combination. Export a backup before editing layouts with Sessions, which older builds do not support.
+
 ## 0.16.0 — Glass, guided setup and per-app controls · 18 December 2026
 
 - Preserve automatic System Monitor widths in saved workspaces and ignore tiny temporary bar measurements that magnified the preview.

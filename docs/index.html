@@ -3,8 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Touch Bar Studio for Mac</title>
-  <meta name="description" content="Arrange 27 everyday Mac widgets on your Touch Bar and keep Apple’s expandable controls. Learn to build your first layout.">
+  <title>Touch Bar Studio for Mac — Start a session in one tap</title>
+  <meta name="description" content="Start a study or work session from your Touch Bar. Open apps and websites on a fresh Mac Desktop and run an Apple Shortcut. Try Sessions in the source build.">
+  <meta property="og:title" content="Touch Bar Studio — One tap for a fresh Desktop">
+  <meta property="og:description" content="Build a Study or Work button for your Mac apps, websites and Focus. Available from source.">
+  <meta property="og:image" content="https://caylum-hudson.github.io/touch-bar-studio/screenshots/study-session.jpg">
   <meta name="theme-color" content="#121619">
   <link rel="icon" href="assets/studio.svg">
   <style>
@@ -59,27 +62,74 @@
     .glass p { max-width:64ch; margin-bottom:22px }
     .glass-links { display:flex; gap:12px 24px; flex-wrap:wrap; margin-top:22px }
     .glass .preview { box-shadow:0 10px 28px #0003 }
+    .hero { background:radial-gradient(ellipse at 50% 30%,#358e751c,transparent 68%) }
+    .hero h1 span { color:#95ead4 }
+    .hero p { max-width:660px }
+    .examples { margin:28px auto 0; max-width:660px; padding:0; border:0; min-width:0 }
+    .examples legend { font-size:14px; color:#c0cacf; margin:auto; padding-bottom:10px }
+    .example-bar { display:flex; justify-content:center; gap:5px; background:#050506; padding:8px; border:1px solid #414648; border-radius:14px; width:fit-content; max-width:100%; margin:auto }
+    .example-bar label { position:relative; cursor:pointer; color:#eee; padding:6px clamp(10px,3vw,30px); border-radius:6px; background:#323436; font-size:16px; font-weight:550 }
+    .example-bar input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer }
+    .example-bar label:has(:checked) { background:#95ead4; color:#11231f }
+    .example-bar label:focus-within { outline:2px solid white; outline-offset:2px }
+    .hero .examples p { margin:12px auto 0; color:#e1e7e6; font-size:16px; max-width:520px; min-height:3.1em }
+    .example-work,.example-class { display:none }
+    .examples:has(#work:checked) .example-study,.examples:has(#class:checked) .example-study { display:none }
+    .examples:has(#work:checked) .example-work,.examples:has(#class:checked) .example-class { display:block }
+    @supports not selector(:has(*)) { .examples { display:none } }
+    nav { flex-wrap:wrap }
+    @media(max-width:420px) { .example-bar label { font-size:14px } .hero h1 { font-size:38px } }
   </style>
 </head>
 <body>
   <header>
     <span class="brand"><img src="assets/studio.svg" alt="" width="36" height="36">Touch Bar Studio</span>
-    <nav><a href="#preview">Preview</a><a href="#install">Install</a><a href="tips.html">Tips</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio" class="nav-star">★ Star on GitHub</a></nav>
+    <nav><a href="#sessions">Sessions</a><a href="#preview">Preview</a><a href="#install">Install</a><a href="tips.html">Tips</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio" class="nav-star">★ Star on GitHub</a></nav>
   </header>
   <main>
     <div class="hero">
-      <div class="eyebrow">MacBook Pro with Touch Bar · macOS 13+</div>
-      <h1>Put your shortcuts<br>under your fingers.</h1>
-      <p>Drag a focus timer, your Dock or a screenshot button onto the Touch Bar. Keep Apple’s controls on the right.</p>
+      <div class="eyebrow">New in the source build · Sessions</div>
+      <h1>One tap.<br><span>A fresh Desktop.</span></h1>
+      <p>Give each class or project its own Touch Bar button. Open your apps and websites together in a new macOS Space, and run an Apple Shortcut to turn on Focus.</p>
+      <fieldset class="examples">
+        <legend>Pick a sample session to see what opens</legend>
+        <div class="example-bar">
+          <label><input type="radio" name="session" id="study" checked>Study</label>
+          <label><input type="radio" name="session" id="class">Lecture</label>
+          <label><input type="radio" name="session" id="work">Work</label>
+        </div>
+        <div aria-live="polite">
+          <p class="example-study">Open Notes and Calendar, bring up Learn and Outlook in a new browser window, and silence notifications for an hour.</p>
+          <p class="example-class">Join the course site, open the lecture slides and start a timer for the next 50 minutes.</p>
+          <p class="example-work">Open your editor and Terminal, load the project board and GitHub, and switch on Work Focus.</p>
+        </div>
+      </fieldset>
       <div class="actions">
-        <a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download for Mac ↓</a>
-        <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">Follow the tutorial</a>
+        <a href="https://github.com/Caylum-Hudson/touch-bar-studio#build-from-source">Build with Sessions ↗</a>
+        <a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download stable for Mac ↓</a>
       </div>
-      <p class="requirements">Free download · v0.16.0 · Intel and Apple silicon · <a href="#first-open">First-open instructions</a></p>
+      <p class="requirements">Free download · v0.16.0 · Intel and Apple silicon · <a href="#first-open">First-open instructions</a><br>Sessions and the simulator are currently available from source only.</p>
     </div>
-    <a href="screenshots/everyday-arranged.png"><img class="preview" src="screenshots/everyday-arranged.png" alt="Open the full Studio preview showing 27 widgets and an evenly spaced Touch Bar" width="1632" height="1029"></a>
+    <a href="screenshots/study-session.jpg"><img class="preview" src="screenshots/study-session.jpg" alt="Study button set to open a new Desktop with Notes, Calendar, Learn and Outlook" width="2720" height="1980" fetchpriority="high"></a>
+    <section id="sessions">
+      <div class="eyebrow">Study mode &amp; Work mode</div>
+      <h2>What goes on your Desktop?</h2>
+      <ol>
+        <li><b>01</b><h3>Choose your apps and links</h3><p>Pick up to 12 apps and 20 websites per button. A single course link works just as well.</p></li>
+        <li><b>02</b><h3>Give them their own Space</h3><p>Choose <strong>Open on a new Desktop</strong> to start in Mission Control with a fresh browser window. Leave it off to stay on your current Desktop.</p></li>
+        <li><b>03</b><h3>Set your Focus</h3><p>Choose an Apple Shortcut for Do Not Disturb, a playlist or a timer. Review the actions once, then start the session with a tap.</p></li>
+      </ol>
+      <p>New Desktop needs Accessibility access. Window placement varies by app. Studio may close and reopen some app windows, including Spotify’s.</p>
+      <div class="glass-links"><a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#start-a-study-or-work-session">Set up your first session →</a></div>
+    </section>
+    <aside class="strip">
+      <h2>No Touch Bar? Try the simulator.</h2>
+      <p>On a Mac running macOS 13 or later, turn on the simulator in Settings. Your saved bar floats above the Dock. Click a button, hold it or drag a slider to run real Mac actions.</p>
+      <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#test-without-a-physical-touch-bar">Try the simulator from source →</a>
+    </aside>
     <section id="install">
-      <h2>From download to Dock</h2>
+      <h2>Install the stable Mac app</h2>
+      <p>For MacBook Pro with a Touch Bar and macOS 13 or later. Drag widgets onto your bar and keep Apple’s controls on the right. <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">Follow the tutorial →</a></p>
       <ol>
         <li><b>01</b><h3>Open the disk image</h3><p><a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download the DMG</a> and double-click it in Finder. Everything you need is included.</p></li>
         <li><b>02</b><h3>Drag into Applications</h3><p>Drop Touch Bar Studio onto the Applications folder. Eject the disk image and open Studio from Applications.</p></li>

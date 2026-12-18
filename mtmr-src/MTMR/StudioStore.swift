@@ -241,6 +241,10 @@ final class StudioStore {
         return filteredItems(items, archived:archived)
     }
 
+    private static let legacyActionKeys: Set<String> = [
+        "action","longAction","url","longUrl","keycode","longKeycode","modifiers","longModifiers"
+    ]
+
     private func filteredItems(_ items: [[String:Any]], archived: Bool) -> [[String:Any]] {
         items.compactMap { original in
             let target = (original["matchAppId"] as? String ?? "").lowercased()
@@ -248,17 +252,33 @@ final class StudioStore {
                   archived || (!target.contains("davinciresolve") && !target.contains("lightroom")) else { return nil }
             var item = original.filter { Self.controlKeys.contains($0.key) ||
                 (archived && ["parameter","channel","sensitivity","step","binding"].contains($0.key)) }
-            for (key, link) in [("action","url"),("longAction","longUrl")] {
-                let validURL = Self.allowedURL(item[link] as? String ?? "") != nil
-                if !validURL { item.removeValue(forKey:link) }
-                if let action = item[key] as? String,
-                   !["hidKey","keyPress","none"].contains(action) && !(action == "openUrl" && validURL) {
-                    item.removeValue(forKey:key)
+            let rawActions = item["actions"] as? [[String:Any]]
+            let hasLaunchSession = rawActions?.contains { ($0["action"] as? String) == "launchSession" } == true
+            if hasLaunchSession {
+                for key in Self.legacyActionKeys { item.removeValue(forKey:key) }
+            } else {
+                for (key, link) in [("action","url"),("longAction","longUrl")] {
+                    let validURL = Self.allowedURL(item[link] as? String ?? "") != nil
+                    if !validURL { item.removeValue(forKey:link) }
+                    if let action = item[key] as? String,
+                       !["hidKey","keyPress","none"].contains(action) && !(action == "openUrl" && validURL) {
+                        item.removeValue(forKey:key)
+                    }
                 }
             }
-            if let actions = item["actions"] as? [[String:Any]] {
+            if let actions = rawActions {
                 item["actions"] = actions.compactMap { action -> [String:Any]? in
-                    guard let name = action["action"] as? String,
+                    if action["action"] as? String == "launchSession" {
+                        guard type == "staticButton",
+                              item["title"] is String,
+                              actions.count == 1,
+                              action["trigger"] as? String == "singleTap",
+                              Set(action.keys).isSubset(of:["trigger","action","session"]),
+                              LaunchSession.parse(action["session"]) != nil else { return nil }
+                        return action.filter { ["trigger","action","session"].contains($0.key) }
+                    }
+                    guard !hasLaunchSession,
+                          let name = action["action"] as? String,
                           ["hidKey","keyPress","openUrl"].contains(name),
                           name != "openUrl" || Self.allowedURL(action["url"] as? String ?? "") != nil else { return nil }
                     return action.filter { ["trigger","action","keycode","modifiers"].contains($0.key) || ($0.key == "url" && name == "openUrl") }

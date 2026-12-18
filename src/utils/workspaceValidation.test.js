@@ -141,3 +141,77 @@ test('layout budgets include nested groups, inactive profiles and archived pages
   workspace.profiles.default.legacyItems = [leaf];
   assert.match(workspaceImportError(workspace),/2048/);
 });
+
+test('staticButton requires title, groups require items array, and actions must be objects', () => {
+  const cases = [
+    [w => { w.profiles.default.items = [{type:'staticButton'}]; }, /Profile default:.*title/i],
+    [w => { w.profiles.default.items = [{type:'group'}]; }, /Profile default:.*array/i],
+    [w => { w.profiles.default.items = [{type:'group', items:null}]; }, /Profile default:.*array/i],
+    [w => { w.profiles.default.items = [{type:'play', actions:[null]}]; }, /Profile default:.*object/i],
+    [w => { w.profiles.default.items = [{type:'play', actions:['keyPress']}]; }, /Profile default:.*object/i],
+    [w => { w.profiles.default.items = [{type:'play', actions:[[]]}]; }, /Profile default:.*object/i],
+  ];
+  for (const [mutate, pattern] of cases) {
+    const workspace = validWorkspace();
+    mutate(workspace);
+    assert.match(workspaceImportError(workspace), pattern);
+  }
+});
+
+test('launchSession action envelope and multi-profile error prefixes are enforced', () => {
+  const validSession = {apps:['com.apple.Safari'], websites:[], shortcut:''};
+  const makeSessionButton = (overrides = {}, actionOverrides = {}) => ({
+    type: 'staticButton',
+    title: 'Study',
+    actions: [{trigger:'singleTap', action:'launchSession', session:validSession, ...actionOverrides}],
+    ...overrides,
+  });
+
+  // Valid session works in default, app profiles, legacyItems, and resolvePageLayouts.
+  const ok = validWorkspace();
+  ok.profiles.default.items = [makeSessionButton()];
+  ok.profiles.resolve.items = [makeSessionButton()];
+  ok.profiles.default.legacyItems = [makeSessionButton()];
+  ok.profiles.resolve.resolvePageLayouts.edit = [makeSessionButton()];
+  assert.equal(workspaceImportError(ok), null);
+
+  // Envelope violations.
+  const badButtons = [
+    makeSessionButton({type:'play'}),
+    makeSessionButton({title:undefined}),
+    makeSessionButton({}, {trigger:'doubleTap'}),
+    makeSessionButton({}, {extra:true}),
+    {
+      type:'staticButton',
+      title:'Study',
+      actions:[
+        {trigger:'singleTap', action:'launchSession', session:validSession},
+        {trigger:'doubleTap', action:'openUrl', url:'https://example.org'},
+      ],
+    },
+    makeSessionButton({action:'openUrl', url:'https://example.org'}),
+    makeSessionButton({longAction:'keyPress', longKeycode:1}),
+    makeSessionButton({modifiers:['command']}),
+    makeSessionButton({longUrl:'https://example.org'}),
+  ];
+  for (const bad of badButtons) {
+    const w = validWorkspace();
+    w.profiles.default.items = [bad];
+    assert.match(workspaceImportError(w), /^Profile default: /);
+  }
+
+  // Error prefix identifies app profile, archived layout, and Resolve page.
+  const badSession = makeSessionButton({}, {session:{apps:[], websites:[], shortcut:''}});
+
+  const inApp = validWorkspace();
+  inApp.profiles.resolve.items = [badSession];
+  assert.match(workspaceImportError(inApp), /^Profile resolve: /);
+
+  const inLegacy = validWorkspace();
+  inLegacy.profiles.default.legacyItems = [badSession];
+  assert.match(workspaceImportError(inLegacy), /^Archived layout: /);
+
+  const inResolvePage = validWorkspace();
+  inResolvePage.profiles.resolve.resolvePageLayouts.edit = [badSession];
+  assert.match(workspaceImportError(inResolvePage), /^Resolve edit layout in profile resolve: /);
+});

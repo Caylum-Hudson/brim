@@ -19,10 +19,52 @@ enum StudioWorkspaceResponsePolicy {
 class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "mtmr-app"
 
+    private final class ShortcutOperation {
+        private let lock = NSLock()
+        private var cancelled = false
+        private var timedOut = false
+        private var process: Process?
+
+        func start(_ process: Process) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !cancelled, !timedOut else { return false }
+            self.process = process
+            return true
+        }
+
+        func cancel(timedOut: Bool = false) {
+            lock.lock()
+            if timedOut { self.timedOut = true } else { self.cancelled = true }
+            let running = process
+            lock.unlock()
+            if let running, running.isRunning {
+                running.terminate()
+            }
+        }
+
+        var isCancelled: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return cancelled
+        }
+
+        var didTimeOut: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return timedOut
+        }
+    }
+
     private let webRoot: URL
     private let store: StudioStore
     private var panels: [ObjectIdentifier: NSSavePanel] = [:]
+    private var activeShortcutTaskID: ObjectIdentifier?
+    private var shortcutOperations: [ObjectIdentifier: ShortcutOperation] = [:]
+    private var shortcutTimeouts: [ObjectIdentifier: DispatchWorkItem] = [:]
+    private var activeShortcutSheet: (id: ObjectIdentifier, parent: NSWindow, sheet: NSWindow)?
     private let maxBodyBytes = 10 * 1024 * 1024
+    private let maxSmallBodyBytes = 64 * 1024
 
     init(webRoot: URL, store: StudioStore = .shared) {
         self.webRoot = webRoot.resolvingSymlinksInPath().standardizedFileURL
@@ -41,6 +83,48 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         let path = url.path
+        if path == "/api/choose-shortcut" {
+            guard taskMethod(urlSchemeTask) == "POST" else {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Method not allowed."], statusCode: 405)
+                return
+            }
+            let bodyCheck = readRequestBody(urlSchemeTask.request, limit: maxSmallBodyBytes)
+            if bodyCheck.tooLarge {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 64 KB."], statusCode: 413)
+                return
+            }
+            chooseShortcut(for: urlSchemeTask, in: webView)
+            return
+        }
+        if path == "/api/session-test" || path == "/api/session-shortcuts" {
+            guard taskMethod(urlSchemeTask) == "POST" else {
+                respondJSON(urlSchemeTask,dict:["success":false,"error":"Method not allowed."],statusCode:405)
+                return
+            }
+            let bodyResult = readRequestBody(urlSchemeTask.request, limit: maxSmallBodyBytes)
+            if bodyResult.tooLarge {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 64 KB."], statusCode: 413)
+                return
+            }
+            if path == "/api/session-shortcuts" {
+                guard let destination = URL(string: "shortcuts://") else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Could not open Shortcuts."], statusCode: 500)
+                    return
+                }
+                let opened = NSWorkspace.shared.open(destination)
+                respondJSON(urlSchemeTask,dict:["success":opened])
+                return
+            }
+            guard let data = bodyResult.data,
+                  let raw = try? JSONSerialization.jsonObject(with:data),
+                  let session = LaunchSession.parse(raw) else {
+                respondJSON(urlSchemeTask,dict:["success":false,"error":"Invalid session destinations."],statusCode:400)
+                return
+            }
+            respondJSON(urlSchemeTask,dict:["success":true])
+            DispatchQueue.main.async { session.launch(review:true) }
+            return
+        }
         if path == "/api/control-strip-settings" {
             guard taskMethod(urlSchemeTask) == "POST", let destination = URL(string:"x-apple.systempreferences:com.apple.Keyboard-Settings.extension") else { respondJSON(urlSchemeTask,dict:["success":false],statusCode:400); return }
             let opened = NSWorkspace.shared.open(destination)
@@ -54,9 +138,41 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             respondJSON(urlSchemeTask,dict:response)
             return
         }
+        if path == "/api/simulator" {
+            guard taskMethod(urlSchemeTask) == "POST" else {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Method not allowed."], statusCode: 405)
+                return
+            }
+            let bodyResult = readRequestBody(urlSchemeTask.request, limit: maxSmallBodyBytes)
+            if bodyResult.tooLarge {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 64 KB."], statusCode: 413)
+                return
+            }
+            guard let data = bodyResult.data,
+                  let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  let enabled = json["enabled"] as? Bool else {
+                respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected an enabled boolean."],statusCode:400)
+                return
+            }
+            let controller = TouchBarController.shared
+            controller.setSimulator(enabled)
+            respondJSON(urlSchemeTask, dict: [
+                "success": true,
+                "simulator": AppSettings.simulatorEnabled,
+                "enabled": AppSettings.touchBarEnabled,
+                "simulatorRenderer": controller.simulatorRenderer.map { $0 as Any } ?? NSNull(),
+                "layoutCapacity": controller.studioLayoutCapacity.map { $0 as Any } ?? NSNull()
+            ])
+            return
+        }
         if path == "/api/touchbar" {
             if taskMethod(urlSchemeTask) == "POST" {
-                guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
+                let bodyResult = readRequestBody(urlSchemeTask.request, limit: maxSmallBodyBytes)
+                if bodyResult.tooLarge {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 64 KB."], statusCode: 413)
+                    return
+                }
+                guard let data = bodyResult.data,
                       let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
                       let enabled = json["enabled"] as? Bool else {
                     respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected an enabled boolean."],statusCode:400)
@@ -69,7 +185,12 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         if path == "/api/control-strip" {
             if taskMethod(urlSchemeTask) == "POST" {
-                guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
+                let bodyResult = readRequestBody(urlSchemeTask.request, limit: maxSmallBodyBytes)
+                if bodyResult.tooLarge {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 64 KB."], statusCode: 413)
+                    return
+                }
+                guard let data = bodyResult.data,
                       let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
                       let enabled = json["enabled"] as? Bool else {
                     respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected an enabled boolean."],statusCode:400)
@@ -89,7 +210,12 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         if path == "/api/native-bar-apps" {
             if taskMethod(urlSchemeTask) == "POST" {
-                guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
+                let bodyResult = readRequestBody(urlSchemeTask.request, limit: maxSmallBodyBytes)
+                if bodyResult.tooLarge {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 64 KB."], statusCode: 413)
+                    return
+                }
+                guard let data = bodyResult.data,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let action = json["action"] as? String,
                       let rawBundleId = json["bundleId"] as? String else {
@@ -118,7 +244,12 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         if path == "/api/studio" {
             do {
                 if taskMethod(urlSchemeTask) == "POST" {
-                    guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream), let request = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw URLError(.badServerResponse) }
+                    let bodyResult = readRequestBody(urlSchemeTask.request, limit: maxBodyBytes)
+                    if bodyResult.tooLarge {
+                        respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 10 MB."], statusCode: 413)
+                        return
+                    }
+                    guard let data = bodyResult.data, let request = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw URLError(.badServerResponse) }
                     let workspace = request["workspace"] as? [String:Any] ?? request
                     try store.save(workspace,allowReplacingUnreadable:request["replaceUnreadable"] as? Bool == true)
                 }
@@ -129,6 +260,8 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 if StudioWorkspaceResponsePolicy.includesWorkspace(method:taskMethod(urlSchemeTask),statusOnly:statusOnly) {
                     response["workspace"] = store.apiWorkspace
                 }
+                response["simulator"] = AppSettings.simulatorEnabled
+                response["simulatorRenderer"] = controller.simulatorRenderer.map { $0 as Any } ?? NSNull()
                 response["layoutCapacity"] = controller.studioLayoutCapacity.map { $0 as Any } ?? NSNull()
                 response["studioGroupPath"] = controller.studioGroupPath
                 response["nativeBarApps"] = nativeBarAppRows()
@@ -156,14 +289,19 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         if path == "/api/export-workspace", taskMethod(urlSchemeTask) == "POST" {
             do {
-                guard let data = urlSchemeTask.request.httpBody ?? readStreamBody(urlSchemeTask.request.httpBodyStream),
+                let bodyResult = readRequestBody(urlSchemeTask.request, limit: maxBodyBytes)
+                if bodyResult.tooLarge {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 10 MB."], statusCode: 413)
+                    return
+                }
+                guard let data = bodyResult.data,
                       let object = try JSONSerialization.jsonObject(with:data) as? [String:Any],
                       object["version"] as? Int == 1, object["profiles"] is [String:Any] else { throw URLError(.badServerResponse) }
                 try StudioStore.validateLayoutLimits(object)
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = "Touch Bar Studio.json"
                 panel.allowedContentTypes = [.json]
-                present(panel, for: urlSchemeTask) { url in
+                present(panel, for: urlSchemeTask, in: webView) { url in
                     try JSONSerialization.data(withJSONObject:object,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
                     return ["success":true]
                 }
@@ -177,7 +315,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             let icon = NSWorkspace.shared.icon(forFile:url.path)
             icon.size = NSSize(width:32,height:32)
             guard let tiff = icon.tiffRepresentation, let bitmap = NSBitmapImageRep(data:tiff), let png = bitmap.representation(using:.png,properties:[:]) else { respondJSON(urlSchemeTask,dict:["success":false]); return }
-            respondJSON(urlSchemeTask,dict:["success":true,"iconData":"data:image/png;base64," + png.base64EncodedString()]); return
+            respondJSON(urlSchemeTask,dict:["success":true,"name":url.deletingPathExtension().lastPathComponent,"iconData":"data:image/png;base64," + png.base64EncodedString()]); return
         }
         if path == "/api/dock-preview" {
             let bundle=NSWorkspace.shared.frontmostApplication?.bundleIdentifier
@@ -199,12 +337,20 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             respondJSON(urlSchemeTask, dict: DockPreviewSnapshotCache.shared.response(filterPattern: filterPattern, sinceRevision: value("sinceRevision")))
             return
         }
+        if path == "/api/installed-apps" {
+            guard taskMethod(urlSchemeTask) == "GET" else {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Method not allowed."], statusCode: 405)
+                return
+            }
+            respondJSON(urlSchemeTask, dict: ["success": true, "apps": installedAppRows()])
+            return
+        }
         if path == "/api/choose", taskMethod(urlSchemeTask) == "POST", ["image","app"].contains(value("kind")) {
             let panel = NSOpenPanel()
             let app = value("kind") == "app"
             panel.allowedContentTypes = app ? [.applicationBundle] : [.image]
             if app { panel.directoryURL = URL(fileURLWithPath:"/Applications") }
-            present(panel, for:urlSchemeTask) { url in
+            present(panel, for:urlSchemeTask, in: webView) { url in
                 if app, let id = Bundle(url:url)?.bundleIdentifier {
                     return ["success":true,"bundleId":id,"name":url.deletingPathExtension().lastPathComponent]
                 }
@@ -222,10 +368,10 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
-    private func present(_ panel: NSSavePanel, for task: WKURLSchemeTask, result: @escaping (URL) throws -> [String:Any]) {
+    private func present(_ panel: NSSavePanel, for task: WKURLSchemeTask, in webView: WKWebView, result: @escaping (URL) throws -> [String:Any]) {
         let id = ObjectIdentifier(task)
         panels[id] = panel
-        panel.begin { [weak self, weak panel] response in
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self, weak panel] response in
             guard let self, let panel, self.panels.removeValue(forKey:id) === panel else { return }
             guard response == .OK, let url = panel.url else {
                 self.respondJSON(task,dict:["success":true,"cancelled":true])
@@ -234,10 +380,210 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             do { self.respondJSON(task,dict:try result(url)) }
             catch { self.respondJSON(task,dict:["success":false,"error":error.localizedDescription],statusCode:400) }
         }
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = webView.window {
+            panel.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            panel.begin(completionHandler: finish)
+        }
+    }
+
+    private func installedAppRows() -> [[String: String]] {
+        let fm = FileManager.default
+        let homeApps = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
+        let roots = [
+            URL(fileURLWithPath: "/Applications"),
+            URL(fileURLWithPath: "/System/Applications"),
+            URL(fileURLWithPath: "/System/Applications/Utilities"),
+            homeApps
+        ]
+        let selfBundle = Bundle.main.bundleIdentifier
+        var seen = Set<String>()
+        var rows: [[String: String]] = []
+
+        func scan(_ directory: URL, depth: Int) {
+            guard depth <= 1,
+                  let entries = try? fm.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
+                    options: [.skipsHiddenFiles]
+                  ) else { return }
+            for entry in entries {
+                if entry.pathExtension.lowercased() == "app" {
+                    guard let bundle = Bundle(url: entry),
+                          let bundleId = bundle.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !bundleId.isEmpty,
+                          bundleId != selfBundle,
+                          bundleId.utf8.count <= 255,
+                          bundleId.range(of: "\\A[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\z", options: .regularExpression) != nil,
+                          seen.insert(bundleId).inserted else { continue }
+                    let name = entry.deletingPathExtension().lastPathComponent
+                    rows.append(["bundleId": bundleId, "name": name])
+                } else if depth == 0 {
+                    let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+                    if values?.isDirectory == true, values?.isPackage != true {
+                        scan(entry, depth: depth + 1)
+                    }
+                }
+            }
+        }
+
+        for root in roots { scan(root, depth: 0) }
+        return rows.sorted {
+            $0["name", default: ""].localizedStandardCompare($1["name", default: ""]) == .orderedAscending
+        }
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
-        panels.removeValue(forKey:ObjectIdentifier(task))?.cancel(nil)
+        let id = ObjectIdentifier(task)
+        shortcutTimeouts.removeValue(forKey: id)?.cancel()
+        shortcutOperations.removeValue(forKey: id)?.cancel()
+        if let sheet = activeShortcutSheet, sheet.id == id {
+            activeShortcutSheet = nil
+            sheet.parent.endSheet(sheet.sheet, returnCode: .cancel)
+        }
+        if activeShortcutTaskID == id {
+            activeShortcutTaskID = nil
+        }
+        panels.removeValue(forKey: id)?.cancel(nil)
+    }
+
+    // Keep the full shortcut library native. Only the chosen name reaches the editor.
+    private func chooseShortcut(for task: WKURLSchemeTask, in webView: WKWebView) {
+        guard activeShortcutTaskID == nil else {
+            respondJSON(task, dict: ["success": false, "error": "Shortcut picker is already open."], statusCode: 409)
+            return
+        }
+        let id = ObjectIdentifier(task)
+        let operation = ShortcutOperation()
+        activeShortcutTaskID = id
+        shortcutOperations[id] = operation
+
+        let timeout = DispatchWorkItem { [weak self, weak operation] in
+            guard let self, let operation, self.shortcutOperations[id] === operation else { return }
+            operation.cancel(timedOut: true)
+        }
+        shortcutTimeouts[id] = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: timeout)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak webView] in
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+            process.arguments = ["list"]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+
+            var compatible: [String] = []
+            var skippedCount = 0
+            var truncated = false
+            if operation.start(process) {
+                let maxOutputBytes = 262_144
+                do {
+                    try process.run()
+                    if operation.isCancelled || operation.didTimeOut {
+                        if process.isRunning { process.terminate() }
+                    }
+                    try? output.fileHandleForWriting.close()
+                    let reader = output.fileHandleForReading
+                    var data = Data()
+                    while !operation.isCancelled && !operation.didTimeOut && data.count < maxOutputBytes {
+                        guard let chunk = try reader.read(upToCount: min(8192, maxOutputBytes - data.count)),
+                              !chunk.isEmpty else {
+                            break
+                        }
+                        data.append(chunk)
+                    }
+                    if data.count >= maxOutputBytes {
+                        if let extra = try? reader.read(upToCount: 1), !extra.isEmpty {
+                            truncated = true
+                            if process.isRunning { process.terminate() }
+                        }
+                    }
+                    try? reader.close()
+                    process.waitUntilExit()
+                    if !operation.isCancelled && !operation.didTimeOut && (process.terminationStatus == 0 || truncated) {
+                        var rawNames = String(decoding: data, as: UTF8.self)
+                            .split(whereSeparator: { $0.isNewline })
+                            .map(String.init)
+                        if truncated, let lastByte = data.last, lastByte != 0x0A && lastByte != 0x0D, !rawNames.isEmpty {
+                            rawNames.removeLast()
+                        }
+                        var seen = Set<String>()
+                        for name in rawNames {
+                            if !name.isEmpty && LaunchSession.isValidShortcut(name) {
+                                if seen.insert(name).inserted {
+                                    compatible.append(name)
+                                }
+                            } else {
+                                skippedCount += 1
+                            }
+                        }
+                        compatible.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+                    }
+                } catch {
+                    try? output.fileHandleForWriting.close()
+                    try? output.fileHandleForReading.close()
+                }
+            }
+
+            DispatchQueue.main.async { [weak self, weak webView] in
+                guard let self else { return }
+                self.shortcutTimeouts.removeValue(forKey: id)?.cancel()
+                guard self.shortcutOperations.removeValue(forKey: id) === operation,
+                      self.activeShortcutTaskID == id,
+                      !operation.isCancelled else { return }
+                if operation.didTimeOut {
+                    self.activeShortcutTaskID = nil
+                    self.respondJSON(task, dict: ["success": false, "error": "Listing shortcuts timed out. Try again or enter the shortcut name manually."], statusCode: 504)
+                    return
+                }
+                guard !compatible.isEmpty else {
+                    self.activeShortcutTaskID = nil
+                    let message = skippedCount > 0
+                        ? "Found shortcuts, but none have supported names (avoid leading hyphens, control characters, or names over 100 characters)."
+                        : "No shortcuts found. Open Shortcuts to create one or enter its name."
+                    self.respondJSON(task, dict: ["success": false, "error": message])
+                    return
+                }
+                let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
+                picker.addItems(withTitles: compatible)
+                let alert = NSAlert()
+                alert.messageText = "Choose an Apple Shortcut"
+                var info = "It will run alongside your apps and websites."
+                if skippedCount > 0 {
+                    info += " \(skippedCount) shortcut(s) with unsupported names were hidden."
+                }
+                if truncated {
+                    info += " Only the first portion of the shortcut list was loaded."
+                }
+                alert.informativeText = info
+                alert.accessoryView = picker
+                alert.addButton(withTitle: "Choose")
+                alert.addButton(withTitle: "Cancel")
+
+                let finish: (NSApplication.ModalResponse) -> Void = { [weak self] result in
+                    guard let self else { return }
+                    if self.activeShortcutSheet?.id == id { self.activeShortcutSheet = nil }
+                    guard self.activeShortcutTaskID == id else { return }
+                    self.activeShortcutTaskID = nil
+                    if result == .alertFirstButtonReturn, let name = picker.titleOfSelectedItem {
+                        self.respondJSON(task, dict: ["success": true, "name": name])
+                    } else {
+                        self.respondJSON(task, dict: ["success": true, "cancelled": true])
+                    }
+                }
+
+                NSApp.activate(ignoringOtherApps: true)
+                if let window = webView?.window {
+                    self.activeShortcutSheet = (id: id, parent: window, sheet: alert.window)
+                    alert.beginSheetModal(for: window, completionHandler: finish)
+                } else {
+                    finish(alert.runModal())
+                }
+            }
+        }
     }
 
     private func nativeBarAppRows() -> [[String: String]] {
@@ -293,8 +639,11 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         respond(task, data: data, mimeType: "application/json", statusCode: statusCode)
     }
 
-    private func readStreamBody(_ stream: InputStream?) -> Data? {
-        guard let stream = stream else { return nil }
+    private func readRequestBody(_ request: URLRequest, limit: Int) -> (data: Data?, tooLarge: Bool) {
+        if let body = request.httpBody {
+            return body.count <= limit ? (body, false) : (nil, true)
+        }
+        guard let stream = request.httpBodyStream else { return (nil, false) }
         stream.open()
         defer { stream.close() }
         var data = Data()
@@ -303,11 +652,12 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         defer { buffer.deallocate() }
         while true {
             let read = stream.read(buffer, maxLength: bufferSize)
-            guard read >= 0, data.count + read <= maxBodyBytes else { return nil }
+            if read < 0 { return (nil, false) }
+            if data.count + read > limit { return (nil, true) }
             if read > 0 { data.append(buffer, count: read) }
             else { break }
         }
-        return data
+        return (data, false)
     }
 
     // MARK: - MIME Types

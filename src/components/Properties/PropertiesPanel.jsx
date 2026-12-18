@@ -1,3 +1,4 @@
+import SessionProperties from './SessionProperties';
 import {useId, useState} from 'react';
 import { useApp } from '../../context/AppContext';
 import { getElementDefinition } from '../../data/elementDefinitions';
@@ -33,7 +34,9 @@ export default function PropertiesPanel() {
     (control && getControlStatus(control, false).includes('not granted')) ||
     item.actions?.some(action => action.action === 'keyPress')
   );
-  const configurable = ['systemMonitor','timeButton','pomodoro','dock','group'].includes(item.type);
+  const isSession = item.actions?.[0]?.action === 'launchSession';
+  const hasTypeProperties = ['systemMonitor','timeButton','pomodoro','dock','group'].includes(item.type);
+  const configurable = hasTypeProperties || isSession;
   const duplicateSelected = () => {
     const copy = duplicateControl(item);
     if (isPrecise(items)) {
@@ -49,10 +52,12 @@ export default function PropertiesPanel() {
       <button className="plain" aria-label="Close widget settings" onClick={deselectItem}>×</button>
     </div>
     <div className="properties-content">
+      {isSession &&
+        <SessionProperties key={item.id} item={item} updateItem={updateItem}/>}
       {control && <p>{control.benefit}</p>}
       {needsKeyboardAccess &&
         <p className="layout-warning">Enable keyboard access in Settings for this shortcut.</p>}
-      {configurable && <TypeSpecificProperties item={item} updateItem={updateItem} enterGroup={enterGroup} contentScale={contentScale}/>}
+      {hasTypeProperties && <TypeSpecificProperties item={item} updateItem={updateItem} enterGroup={enterGroup} contentScale={contentScale}/>}
         {['cpu','ramUsage','gpuUsage','cpuTemperature'].includes(item.type) && (
           <section className="property-section">
             <h3 className="property-section-title">System monitor</h3>

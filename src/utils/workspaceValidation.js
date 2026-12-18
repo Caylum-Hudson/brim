@@ -1,3 +1,4 @@
+import { sessionError } from './launchSession.js';
 import { parseJSON } from './jsonGenerator.js';
 import { resolveNumericBindingError } from './resolveNumericDial.js';
 
@@ -9,6 +10,7 @@ const isRecord = value => value !== null && typeof value === 'object' && !Array.
 const MAX_GROUP_DEPTH = 8;
 const MAX_LAYOUT_ITEMS = 256;
 const MAX_WORKSPACE_ITEMS = 2048;
+const LEGACY_ACTION_KEYS = ['action', 'longAction', 'url', 'longUrl', 'keycode', 'longKeycode', 'modifiers', 'longModifiers'];
 
 function validateRawItemShape(items, label, budget, depth = 0) {
   if (depth > MAX_GROUP_DEPTH) return `${label}: Submenu nesting exceeds ${MAX_GROUP_DEPTH} levels.`;
@@ -25,8 +27,26 @@ function validateRawItemShape(items, label, budget, depth = 0) {
     if (item.studioPosition !== undefined && (!Number.isFinite(item.studioPosition) || item.studioPosition < 0 || item.studioPosition > 1085)) return 'Widget X position must be between 0 and 1085.';
     if (item.background !== undefined && !validColor(item.background)) return 'Expected a hexadecimal widget color.';
     if (item.title !== undefined && typeof item.title !== 'string') return `${label}: Control title must be text.`;
+    if (item.type === 'staticButton' && typeof item.title !== 'string') return `${label}: Static buttons need a text title.`;
     if (item.formatTemplate !== undefined && typeof item.formatTemplate !== 'string') return `${label}: Clock format must be text.`;
-    if (item.actions !== undefined && !Array.isArray(item.actions)) return `${label}: Control actions must be a list.`;
+    if (item.actions !== undefined) {
+      if (!Array.isArray(item.actions)) return `${label}: Control actions must be a list.`;
+      if (item.actions.some(action => !isRecord(action))) return `${label}: Every control action must be an object.`;
+    }
+    const launch = item.actions?.find(action => action.action === 'launchSession');
+    if (launch) {
+      if (
+        item.type !== 'staticButton' ||
+        item.actions.length !== 1 ||
+        launch.trigger !== 'singleTap' ||
+        Object.keys(launch).some(key => !['trigger', 'action', 'session'].includes(key)) ||
+        LEGACY_ACTION_KEYS.some(key => item[key] !== undefined)
+      ) {
+        return `${label}: Invalid session button.`;
+      }
+      const problem = sessionError(launch.session);
+      if (problem) return `${label}: ${problem}`;
+    }
     if (item.type !== 'group' && item.items !== undefined) return `${label}: Only groups can contain nested items.`;
     if (item.image !== undefined) {
       if (!isRecord(item.image)) return `${label}: Control image must be an object.`;
@@ -35,7 +55,8 @@ function validateRawItemShape(items, label, budget, depth = 0) {
       if (item.image.studioSymbol !== undefined && !validSymbol(item.image.studioSymbol)) return `${label}: Invalid control symbol name.`;
       if (item.image.base64 !== undefined && typeof item.image.base64 !== 'string') return `${label}: Invalid control image data.`;
     }
-    if (item.type === 'group' && item.items !== undefined) {
+    if (item.type === 'group') {
+      if (!Array.isArray(item.items)) return `${label}: Group items must be an array.`;
       const nestedError = validateRawItemShape(item.items, label, budget, depth + 1);
       if (nestedError) return nestedError;
     }

@@ -38,3 +38,7 @@ extern BOOL StudioMinimizeCompactOverlay(NSTouchBar *);
 extern BOOL StudioDismissCompactOverlay(NSTouchBar *);
 extern BOOL StudioDismissAnyCompactOverlay(void);
 extern BOOL StudioCompactOverlaySelfTest(void);
+
+// Returns nil on systems where the AppKit Touch Bar host is unavailable.
+extern NSView *StudioCreateTouchBarHost(NSTouchBar *bar, NSRect bounds);
+extern void StudioDetachTouchBarHost(NSView *host);

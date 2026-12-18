@@ -7,6 +7,7 @@ import { RuntimePermissionsProvider } from './context/RuntimePermissions';
 import { getPermissionLabel } from './data/controlAvailability';
 import { AppContent } from './App';
 import { generateJSON } from './utils/jsonGenerator';
+import { normalizeSessionItems } from './utils/launchSession';
 import { workspaceImportError, validImage } from './utils/workspaceValidation';
 import { themeTokens } from './utils/themeTokens.js';
 import {
@@ -43,6 +44,9 @@ function download(name, data) {
   const a = document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 const defaults = {accent:'#95ead4',background:'#121619',motion:'off',keepControlStrip:false,previewScalePercent:100};
+const formatSimulatorInfo = r => r?.simulatorRenderer
+  ? r.simulatorRenderer + (r.layoutCapacity ? ' · ' + Math.round(r.layoutCapacity.physicalWidth) + ' × 30 pt for widgets' : '')
+  : '';
 export default function StudioShell() {
   const app = useApp();
   const {restoreWorkspace}=app;
@@ -53,6 +57,9 @@ export default function StudioShell() {
   const [workspaceLoadError,setWorkspaceLoadError] = useState('');
   const [workspaceReplacementPrepared,setWorkspaceReplacementPrepared] = useState(false);
   const [active,setActive] = useState('default');
+  const [simulatorInfo,setSimulatorInfo] = useState('');
+  const [simulator,setSimulator] = useState(false);
+  const [simulatorBusy,setSimulatorBusy] = useState(false);
   const [enabled,setEnabled] = useState(null);
   const [toggling,setToggling] = useState(false);
   const [keyboardAccess,setKeyboardAccess] = useState(null);
@@ -64,6 +71,7 @@ export default function StudioShell() {
   const [activeStudioGroupPath,setActiveStudioGroupPath] = useState([]);
   const [nativeBarApps,setNativeBarApps] = useState([]);
   const controlStripBusyRef=useRef(false);
+  const simulatorBusyRef=useRef(false);
   const studioRequestRef=useRef(null);
   const refreshStudioRef=useRef(null);
   const studioWorkspaceFetchedRef=useRef(false);
@@ -106,6 +114,10 @@ export default function StudioShell() {
         setNativeBarApps(keepEqual(Array.isArray(r.nativeBarApps) ? r.nativeBarApps : []));
         setActive(r.activeProfile);
         setEnabled(r.enabled);
+        if (!simulatorBusyRef.current) {
+          setSimulator(!!r.simulator);
+          setSimulatorInfo(formatSimulatorInfo(r));
+        }
         setKeyboardAccess(r.accessibilityTrusted ?? r.keyboardAccess ?? null);
         setEventPostingAllowed(r.eventPostingAllowed ?? null);
         const effective=r.keepControlStrip ?? r.workspace?.settings?.keepControlStrip;
@@ -128,7 +140,7 @@ export default function StudioShell() {
   const profile=app.profiles[app.profileId];
   const workspace=()=>({version:1,profiles:Object.fromEntries(Object.entries(app.profiles).map(([id,p])=>{
     const {legacyItems, ...rest} = p;
-    return [id,{...rest,items:JSON.parse(generateJSON(p.items)),...(Array.isArray(legacyItems)?{legacyItems:JSON.parse(generateJSON(legacyItems))}:{}),...(p.resolvePageLayouts?{resolvePageLayouts:Object.fromEntries(Object.entries(p.resolvePageLayouts).map(([page,items])=>[page,JSON.parse(generateJSON(items))]))}:{})}];
+    return [id,{...rest,items:JSON.parse(generateJSON(normalizeSessionItems(p.items))),...(Array.isArray(legacyItems)?{legacyItems:JSON.parse(generateJSON(normalizeSessionItems(legacyItems)))}:{}),...(p.resolvePageLayouts?{resolvePageLayouts:Object.fromEntries(Object.entries(p.resolvePageLayouts).map(([page,items])=>[page,JSON.parse(generateJSON(normalizeSessionItems(items)))]))}:{})}];
   })),settings});
   const save=()=>run(async()=>{
     if(saving || (native && !studioWorkspaceFetchedRef.current)) return;
@@ -143,7 +155,10 @@ export default function StudioShell() {
     }
     setSaving(true);
     try {
-    const result=await api('studio',{workspace:workspace(),replaceUnreadable});
+    const data = workspace();
+    const problem = workspaceImportError(data);
+    if (problem) throw new Error(problem);
+    const result=await api('studio',{workspace:data,replaceUnreadable});
     setWorkspaceLoadError('');
     setWorkspaceReplacementPrepared(false);
     if(typeof result.keepControlStrip==='boolean')setSettings(s=>({...s,keepControlStrip:result.keepControlStrip}));
@@ -178,6 +193,32 @@ export default function StudioShell() {
     try {const result=await api('touchbar',{enabled:!enabled});setEnabled(result.enabled);setStatus(result.enabled?'Custom Touch Bar on':'Custom Touch Bar off · macOS controls restored');}
     finally {setToggling(false);}
   });
+  const toggleSimulator=useCallback(async value=>{
+    if(simulatorBusyRef.current || enabled===null) return;
+    const previous=simulator;
+    simulatorBusyRef.current=true;
+    setSimulatorBusy(true);
+    setSimulator(value);
+    try{
+      const result=await api('simulator',{enabled:value});
+      setSimulator(!!result.simulator);
+      setEnabled(result.enabled);
+      if('simulatorRenderer' in result || 'layoutCapacity' in result){
+        if(result.layoutCapacity!==undefined) setLayoutCapacity(keepEqual(result.layoutCapacity || null));
+        setSimulatorInfo(formatSimulatorInfo(result));
+      }
+      const pending=studioRequestRef.current;
+      if(pending) await pending.catch(()=>{});
+      simulatorBusyRef.current=false;
+      refreshStudioRef.current?.().catch(()=>{});
+    }catch(error){
+      setSimulator(previous);
+      setStatus(error.message);
+    }finally{
+      simulatorBusyRef.current=false;
+      setSimulatorBusy(false);
+    }
+  },[enabled,simulator]);
   const onKey = useEffectEvent(e => {
       if(!(e.metaKey || e.ctrlKey)) return;
       if(e.key.toLowerCase()==='s'){e.preventDefault();save();}
@@ -230,8 +271,11 @@ export default function StudioShell() {
     setProfileOpen(false);
   };
   const exportWorkspace=()=>run(async()=>{
-    if(!native) return download('Touch Bar Studio.json',workspace());
-    const result=await api('export-workspace',workspace());
+    const data=workspace();
+    const problem=workspaceImportError(data);
+    if(problem) throw new Error(problem);
+    if(!native) return download('Touch Bar Studio.json',data);
+    const result=await api('export-workspace',data);
     if(!result.cancelled)setStatus('Workspace exported.');
   });
   const importWorkspace=event=>run(async()=>{
@@ -333,7 +377,8 @@ export default function StudioShell() {
           <li><strong>1. Build your bar</strong><p>Click <b>+</b> or drag widgets down to the preview, choose <b>Auto-place evenly</b>, then click <b>Apply &amp; Save</b>.</p></li>
           <li className="tutorial-highlight"><strong>2. Keep any app’s native Touch Bar</strong><p>Want Safari, Logic Pro, or another app to keep its own built-in Touch Bar? Click the <b>Studio waveform icon</b> in the macOS menu bar while that app is open and choose <b>Use native bar in current app</b> (<code>⌘B</code>) — or manage your full list in <b>Settings → Apps that use Apple’s native Touch Bar</b>.</p></li>
           <li><strong>3. Keep Apple’s Control Strip</strong><p>Click <b>+ macOS Control Strip</b> above the preview to keep Apple’s expandable controls a tap away on the right.</p></li>
-          <li><strong>4. Create custom shortcuts &amp; per-app bars</strong><p>Switch layouts from the top-left <b>Default bar</b> menu, or turn on <b>Settings → Developer mode</b> to add your own keyboard shortcut buttons.</p></li>
+          <li><strong>4. Start a study or work session</strong><p>Add a button from <b>Sessions</b> to open apps and websites together. Choose an Apple Shortcut to turn on Do Not Disturb or a custom Focus.</p></li>
+          <li><strong>5. Create custom shortcuts &amp; per-app bars</strong><p>Switch layouts from the top-left <b>Default bar</b> menu, or turn on <b>Settings → Developer mode</b> to add your own keyboard shortcut buttons.</p></li>
         </ol>
         <div className="tutorial-prefs">
           <fieldset className="glass-choice">
@@ -415,6 +460,13 @@ export default function StudioShell() {
     {tab==='Tips' && <TipsPage onNavigate={changeTab} onOpenTutorial={()=>setTutorialOpen(true)}/>}
     {tab==='Settings' && <main className="settings-page">
       <div className="settings-heading"><h1>Settings</h1><small>Touch Bar Studio · v{appMetadata.version}</small></div>
+      {native && <section><h2>Touch Bar Simulator</h2>
+        <label>Show a clickable bar above the Dock
+          <input type="checkbox" checked={simulator} disabled={simulatorBusy || enabled===null} onChange={e=>toggleSimulator(e.target.checked)}/>
+        </label>
+        {simulator && <p>{simulatorInfo || 'Waiting for a visible layout'} · Right-click the bar to change width.</p>}
+        <p>Apply &amp; Save updates the floating bar. Click to run real actions, hold for a long press and drag sliders. The simulator replaces physical output while enabled.</p>
+      </section>}
       <section><h2>macOS Control Strip</h2>
         <label>Keep Apple’s expandable controls on the right
           <input type="checkbox" checked={settings.keepControlStrip} disabled={controlStripBusy} onChange={e=>updateControlStrip(e.target.checked)}/>

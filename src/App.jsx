@@ -41,6 +41,12 @@ export function AppContent({dockPreviewOverride = null} = {}) {
   const dockPreview = dockPreviewOverride || liveDockPreview;
   const [activeId, setActiveId] = useState(null);
   const [activeType, setActiveType] = useState(null);
+  const [activeData, setActiveData] = useState(null);
+  const clearDrag = () => {
+    setActiveId(null);
+    setActiveType(null);
+    setActiveData(null);
+  };
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -65,6 +71,7 @@ export function AppContent({dockPreviewOverride = null} = {}) {
   const handleDragStart = (event) => {
     const { active } = event;
     setActiveId(active.id);
+    setActiveData(active.data.current || null);
     if (active.data.current?.type === 'palette-item' || active.data.current?.type === 'native-control-strip') {
       setActiveType('palette');
     } else {
@@ -87,16 +94,16 @@ export function AppContent({dockPreviewOverride = null} = {}) {
     const dragged = items.find(item=>item.id===active.id);
     if (active.data.current?.type === 'native-control-strip') {
       if (over?.id === 'control-strip-slot') updateKeepControlStrip?.(true);
-      setActiveId(null);setActiveType(null);return;
+      clearDrag();return;
     }
     if(positioned && dragged) {
-      if (!over) { setActiveId(null); setActiveType(null); return; }
+      if (!over) { clearDrag(); return; }
       const frame=layoutFrames(layoutItems,layoutOptions).get(dragged.id);
-      if (!frame) { setActiveId(null); setActiveType(null); return; }
+      if (!frame) { clearDrag(); return; }
       const delta=projection?screenDeltaToLogical(event.delta.x,projection):event.delta.x;
       const placement=snapPosition(layoutItems,dragged.id,frame.x+delta,frame.width,undefined,layoutOptions);
       updateItem(dragged.id,{studioPosition:placement.x});
-      setActiveId(null);setActiveType(null);return;
+      clearDrag();return;
     }
     if (active.data.current?.type === 'palette-item') {
       if (over) {
@@ -117,21 +124,22 @@ export function AppContent({dockPreviewOverride = null} = {}) {
       }
     } else if (over && active.id !== over.id) {
       const target = items.find(i=>i.id===over.id && i.type==='group');
-      if(target){moveItem(active.id,target.id);setActiveId(null);setActiveType(null);return;}
+      if(target){moveItem(active.id,target.id);clearDrag();return;}
       const oldIndex = items.findIndex((item) => item.id === active.id);
       const newIndex = items.findIndex((item) => item.id === over.id);
       if (oldIndex !== -1 && newIndex !== -1) {
         reorderItems(arrayMove(items, oldIndex, newIndex));
       }
     }
-    setActiveId(null);
-    setActiveType(null);
+    clearDrag();
   };
 
   const activeItem = activeType === 'touchbar' ? items.find((item) => item.id === activeId) : null;
   const activeItemDef = activeItem ? getElementDefinition(activeItem.type) : null;
-  const paletteItemDef = activeType === 'palette' && activeId ?
-    getElementDefinition(activeId.split(':').at(-1)) : null;
+  const paletteIconKey = activeData?.iconKey || (activeId ? activeId.split(':').at(-1) : null);
+  const paletteItemDef = activeType === 'palette' && paletteIconKey ?
+    getElementDefinition(paletteIconKey) : null;
+  const paletteLabel = activeData?.label || (activeId?.startsWith('palette:custom:') ? activeId.slice(15, -12) : paletteItemDef?.label);
 
   return (
     <DndContext
@@ -139,7 +147,7 @@ export function AppContent({dockPreviewOverride = null} = {}) {
       collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
-      onDragCancel={()=>{setActiveId(null);setActiveType(null);}}
+      onDragCancel={clearDrag}
     >
       <div className="app">
 
@@ -161,10 +169,10 @@ export function AppContent({dockPreviewOverride = null} = {}) {
             </span>
           </div>
         )}
-        {activeType === 'palette' && paletteItemDef && (
+        {activeType === 'palette' && activeId !== 'palette-native-control-strip' && (paletteLabel || paletteItemDef) && (
           <div className="touchbar-item-overlay">
             <span className="touchbar-item-title">
-              <ControlIcon type={activeId.split(':').at(-1)}/> {activeId.startsWith('palette:custom:')?activeId.slice(15,-12):paletteItemDef.label}
+              <ControlIcon type={paletteIconKey}/> {paletteLabel}
             </span>
           </div>
         )}

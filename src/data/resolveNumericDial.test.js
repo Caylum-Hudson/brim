@@ -29,7 +29,7 @@ test('captured HDR binding and custom label survive config generation and parsin
 });
 
 test('Resolve workspace restore keeps valid bindings and rejects stale-shaped geometry',()=>{
-  const workspace={version:1,profiles:{default:{items:[{type:'staticButton'}]},resolve:{enabled:true,bundleId:'com.blackmagic-design.DaVinciResolve',items:[],resolvePageLayouts:{color:[{type:'resolveNumericDial',title:'HDR',step:0.01,binding}]}}}};
+  const workspace={version:1,profiles:{default:{items:[{type:'staticButton',title:'Default'}]},resolve:{enabled:true,bundleId:'com.blackmagic-design.DaVinciResolve',items:[],resolvePageLayouts:{color:[{type:'resolveNumericDial',title:'HDR',step:0.01,binding}]}}}};
   assert.equal(workspaceImportError(workspace),null);
   const restored=restoreWorkspaceProfiles(workspace);
   assert.deepEqual(restored.resolve.resolvePageLayouts.color[0].binding,binding);
