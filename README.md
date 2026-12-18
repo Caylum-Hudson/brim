@@ -1,13 +1,13 @@
 <p align="center"><img src="docs/assets/studio.svg" width="64" alt=""></p>
 <h1 align="center">Touch Bar Studio</h1>
 <p align="center"><strong>One tap opens a fresh Mac Desktop with your apps, websites and Focus ready for study or work.</strong></p>
-<p align="center"><a href="#build-from-source"><strong>Build with Sessions</strong></a>　·　<a href="FIRST-RUN.md#start-a-study-or-work-session">Set up a session</a>　·　<a href="https://caylum-hudson.github.io/touch-bar-studio/">Website</a>　·　<a href="#install-on-your-mac">Stable download</a>　·　<a href="CHANGELOG.md">What’s new</a></p>
+<p align="center"><a href="#install-on-your-mac"><strong>Download for Mac</strong></a>　·　<a href="FIRST-RUN.md#start-a-study-or-work-session">Set up a session</a>　·　<a href="https://caylum-hudson.github.io/touch-bar-studio/">Website</a>　·　<a href="CHANGELOG.md">What’s new</a></p>
 
 ## Turn one Touch Bar button into a study session
 
 Tap **Study** before a lecture. Studio can create a new macOS Desktop, open Notes and Calendar, and bring up your course page and inbox in a fresh browser window. Add an Apple Shortcut to silence notifications until class ends.
 
-**Sessions and the simulator are available [from source](#build-from-source).** The [stable Mac installer](#install-on-your-mac) doesn’t include them yet.
+**New in v0.17.0:** Sessions and the clickable Touch Bar simulator are included in the [Mac installer](#install-on-your-mac).
 
 [![Study mode in Touch Bar Studio with Open on a new Desktop selected, Notes and Calendar, two university links and a Study button on the bar](docs/screenshots/study-session.jpg)](FIRST-RUN.md#start-a-study-or-work-session)
 
@@ -21,7 +21,7 @@ New Desktop uses Accessibility to control Mission Control. Window placement depe
 
 ## Customize your everyday Touch Bar
 
-**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.16.0**
+**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.17.0**
 
 Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview, choose **Auto-place evenly**, then **Apply & Save**. Use the Touch Bar switch to return to Apple’s layout at any time.
 
@@ -86,8 +86,8 @@ You can install the app without Terminal, Node.js or developer tools. One downlo
 
 ## Build from source
 
-<details open>
-<summary>Build the latest version with Sessions and the simulator</summary>
+<details>
+<summary>Optional developer instructions</summary>
 
 Install Apple’s Command Line Tools, Python 3 and Node.js 22.12 or later with npm. Quit a running local copy before rebuilding.
 

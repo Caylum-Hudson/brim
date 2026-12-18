@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 — One-tap Sessions, fresh Desktops and Touch Bar simulator · 18 December 2026
 
-- Add Study and Work session buttons for apps, links and an optional Apple Shortcut. New Desktop uses Mission Control and requests a fresh browser window. Some apps may close and reopen their windows.
-- Add a clickable Touch Bar simulator above the Dock with selectable widths and live Studio controls.
+- Add Study and Work session buttons for apps, links and an optional Apple Shortcut. New Desktop uses Mission Control (supporting macOS 26/27 `WindowManager` and macOS 13–15 `Dock`) and opens links in a fresh browser window. For background-safe single-window apps such as Spotify, Studio may close and reopen an existing window so it opens on the new Desktop.
+- Add an inline searchable Mac App Picker when adding apps to a session, with a Finder browse fallback.
+- Add a clickable native `NSTouchBarView` Touch Bar simulator above the Dock with selectable widths (1004 / 861 pt) and live Studio controls.
 - Validate session imports and ask for local approval before running a new combination. Export a backup before editing layouts with Sessions, which older builds do not support.
 
 ## 0.16.0 — Glass, guided setup and per-app controls · 18 December 2026
