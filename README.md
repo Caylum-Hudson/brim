@@ -71,7 +71,7 @@ Turn on **Settings → Developer mode** to make a button for a keyboard shortcut
 Or install with [Homebrew](https://brew.sh/):
 
 ```sh
-brew install --cask caylum-hudson/tap/touch-bar-studio
+brew tap caylum-hudson/tap && brew install --cask touch-bar-studio
 ```
 
 You can install the app without Terminal, Node.js or developer tools. One download works on Intel and Apple silicon Macs with a Touch Bar.
