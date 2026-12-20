@@ -6,19 +6,30 @@
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
 
-import Foundation
+import Cocoa
 
 class DnDBarItem: CustomButtonTouchBarItem {
     private var timer: Timer?
+    private var dndObserver: NSObjectProtocol?
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
         isBordered = false
-        setWidth(value: 32)
+        setWidth(value: 38)
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.DnDToggle() })
 
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        dndObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name(DoNotDisturb.notificationName),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refresh()
+        }
+
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.refresh()
+        }
 
         refresh()
     }
@@ -27,7 +38,14 @@ class DnDBarItem: CustomButtonTouchBarItem {
         fatalError("init(coder:) has not been implemented")
     }
 
-    deinit { timer?.invalidate() }
+    deinit {
+        timer?.invalidate()
+        timer = nil
+        if let dndObserver {
+            DistributedNotificationCenter.default().removeObserver(dndObserver)
+            self.dndObserver = nil
+        }
+    }
 
     func DnDToggle() {
         DoNotDisturb.isEnabled = !DoNotDisturb.isEnabled
@@ -35,13 +53,26 @@ class DnDBarItem: CustomButtonTouchBarItem {
     }
 
     @objc func refresh() {
-        image = DoNotDisturb.isEnabled ? #imageLiteral(resourceName: "dnd-on") : #imageLiteral(resourceName: "dnd-off")
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+            return
+        }
+        let enabled = DoNotDisturb.isEnabled
+        let symbolName = enabled ? "bell.slash.fill" : "bell"
+        let fallbackName = enabled ? "dnd-on" : "dnd-off"
+        if let symbolImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: enabled ? "Do Not Disturb On" : "Do Not Disturb Off") {
+            symbolImage.size = NSSize(width: 20, height: 20)
+            symbolImage.isTemplate = true
+            image = symbolImage
+        } else {
+            image = StudioControlStyle.image("dnd", fallback: NSImage(named: fallbackName))
+        }
     }
 }
 
 public struct DoNotDisturb {
     private static let appId = "com.apple.notificationcenterui" as CFString
-    private static let dndPref = "com.apple.notificationcenterui.dndprefs_changed"
+    fileprivate static let notificationName = "com.apple.notificationcenterui.dndprefs_changed"
 
     private static func set(_ key: String, value: CFPropertyList?) {
         CFPreferencesSetValue(key as CFString, value, appId, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
@@ -49,8 +80,15 @@ public struct DoNotDisturb {
 
     private static func commitChanges() {
         CFPreferencesSynchronize(appId, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
-        DistributedNotificationCenter.default().postNotificationName(NSNotification.Name(dndPref), object: nil, userInfo: nil, deliverImmediately: true)
-        NSRunningApplication.runningApplications(withBundleIdentifier: appId as String).first?.terminate()
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name(notificationName),
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        if #unavailable(macOS 12.0) {
+            NSRunningApplication.runningApplications(withBundleIdentifier: appId as String).first?.terminate()
+        }
     }
 
     private static func enable() {
@@ -71,7 +109,9 @@ public struct DoNotDisturb {
 
     static var isEnabled: Bool {
         get {
-            return CFPreferencesGetAppBooleanValue("doNotDisturb" as CFString, appId, nil)
+            var keyExistsAndHasValidFormat = DarwinBoolean(false)
+            let value = CFPreferencesGetAppBooleanValue("doNotDisturb" as CFString, appId, &keyExistsAndHasValidFormat)
+            return keyExistsAndHasValidFormat.boolValue ? value : false
         }
         set {
             newValue ? enable() : disable()

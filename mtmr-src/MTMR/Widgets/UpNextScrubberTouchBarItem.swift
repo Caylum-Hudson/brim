@@ -7,7 +7,7 @@
 // 
 //
 
-import Foundation
+import Cocoa
 import EventKit
 
 class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
@@ -36,9 +36,8 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
         activity = NSBackgroundActivityScheduler(identifier: "\(identifier.rawValue).updateCheck")
         pastSearchCutoff = from * 3600
         futureSearchCutoff = to * 3600
-        self.maxToShow = max(1,maxToShow)
+        self.maxToShow = max(1, maxToShow)
         self.autoResize = autoResize
-        UpNextItem.df.dateFormat = "HH:mm"
         // Init super
         super.init(identifier: identifier)
         view = scrollView
@@ -46,22 +45,24 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
         // Can optionally pass an update view callback to an event source to redraw element
         self.eventSources.append(UpNextCalenderSource(updateCallback: { [weak self] in self?.updateView() }))
         // Fallback interactivity via interval
-        activity.interval = interval
+        activity.interval = max(1, interval)
         activity.repeats = true
         activity.qualityOfService = .utility
         activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
             self?.updateView()
-            completion(NSBackgroundActivityScheduler.Result.finished)
+            completion(.finished)
         }
         updateView()
     }
-    
+
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
     deinit {
         activity.invalidate()
+        eventSources.removeAll()
+        items.removeAll()
     }
     
     private func updateView() -> Void {
@@ -94,10 +95,12 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
     func updateSize() {
         if self.autoResize {
             self.widthConstraint?.isActive = false
-            
-            let width = self.scrollView.documentView?.fittingSize.width ?? 0
-            self.widthConstraint = self.scrollView.widthAnchor.constraint(equalToConstant: width)
-            self.widthConstraint!.isActive = true
+
+            let width = max(64, self.scrollView.documentView?.fittingSize.width ?? 64)
+            let constraint = self.scrollView.widthAnchor.constraint(equalToConstant: width)
+            constraint.priority = .defaultHigh
+            constraint.isActive = true
+            self.widthConstraint = constraint
         }
     }
 
@@ -148,27 +151,35 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
     }
 }
 
-private class UpNextItem : CustomButtonTouchBarItem {
-    static public let df = DateFormatter()
+private class UpNextItem: CustomButtonTouchBarItem {
+    static let df: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
 
     init(event: UpNextEventModel) {
         let identifier = UpNextItem.getIdentifier(event: event)
         let title = UpNextItem.getTitle(event: event)
         super.init(identifier: NSTouchBarItem.Identifier(rawValue: identifier), title: title)
+        image = StudioControlStyle.image(
+            "upnext",
+            fallback: NSImage(systemSymbolName: "calendar.badge.clock", accessibilityDescription: "Calendar")
+        )
     }
-    
+
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-    
+
     private static func getTitle(event: UpNextEventModel) -> String {
-        let startDateString = UpNextItem.df.string(for: event.startDate) ?? ""
+        let startDateString = UpNextItem.df.string(from: event.startDate)
         switch event.sourceType {
         case .iCalendar:
-            return "🗓 \(event.title) - \(startDateString) "
+            return " \(event.title) - \(startDateString) "
         }
     }
-    
+
     private static func getIdentifier(event: UpNextEventModel) -> String {
         let prefix: String
         switch event.sourceType {
@@ -215,37 +226,67 @@ class UpNextCalenderSource : IUpNextSource {
         changeObserver = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: eventStore, queue: .main) { [weak self] _ in
             self?.handleUpdate()
         }
-        if EKEventStore.authorizationStatus(for:.event) == .authorized {
-            hasPermission = true
-        } else {
-            let completion: (Bool, Error?) -> Void = { [weak self] granted, _ in
-                DispatchQueue.main.async {
-                    self?.hasPermission = granted
-                    self?.handleUpdate()
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if #available(macOS 14, *) {
+            switch status {
+            case .fullAccess:
+                hasPermission = true
+            case .notDetermined:
+                eventStore.requestFullAccessToEvents { [weak self] granted, _ in
+                    DispatchQueue.main.async {
+                        self?.hasPermission = granted
+                        self?.handleUpdate()
+                    }
                 }
+            default:
+                hasPermission = false
             }
-            if #available(macOS 14, *) { eventStore.requestFullAccessToEvents(completion:completion) }
-            else { eventStore.requestAccess(to:.event,completion:completion) }
+        } else {
+            switch status {
+            case .authorized:
+                hasPermission = true
+            case .notDetermined:
+                eventStore.requestAccess(to: .event) { [weak self] granted, _ in
+                    DispatchQueue.main.async {
+                        self?.hasPermission = granted
+                        self?.handleUpdate()
+                    }
+                }
+            default:
+                hasPermission = false
+            }
         }
+    }
 
-    }
     deinit {
-        if let changeObserver { NotificationCenter.default.removeObserver(changeObserver) }
+        if let changeObserver {
+            NotificationCenter.default.removeObserver(changeObserver)
+            self.changeObserver = nil
+        }
     }
+
     public func handleUpdate() {
         self.handleUpdate(note: Notification(name: Notification.Name("refresh view")))
     }
+
     public func handleUpdate(note: Notification) {
         self.updateCallback()
     }
-    
+
     public func getUpcomingEvents(dateLowerBounds: Date, dateUpperBounds: Date) -> [UpNextEventModel] {
+        guard hasPermission else { return [] }
         var upcomingEvents: [UpNextEventModel] = []
         let calendars = self.eventStore.calendars(for: .event)
         let predicate = self.eventStore.predicateForEvents(withStart: dateLowerBounds, end: dateUpperBounds, calendars: calendars)
         let events = self.eventStore.events(matching: predicate)
         for event in events {
-            upcomingEvents.append(UpNextEventModel(title: event.title, startDate: event.startDate, sourceType: UpNextSourceType.iCalendar))
+            guard let startDate = event.startDate else { continue }
+            let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            upcomingEvents.append(UpNextEventModel(
+                title: title.isEmpty ? "Untitled Event" : title,
+                startDate: startDate,
+                sourceType: .iCalendar
+            ))
         }
         return upcomingEvents
     }

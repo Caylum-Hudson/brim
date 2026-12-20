@@ -5,6 +5,8 @@ import { resolveNumericBindingError } from './resolveNumericDial.js';
 export const validImage = value => typeof value === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 export const validColor = value => typeof value === 'string' && /^#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(value);
 const validSymbol = value => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
+const validBundleId = value => typeof value === 'string' && new TextEncoder().encode(value).length <= 255 && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(value);
+const UNSAFE_TEXT_CHARS = /[\p{Cc}\n\r\u0085\u2028\u2029\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/u;
 const resolvePages = new Set(['media', 'photo', 'cut', 'edit', 'fusion', 'color', 'fairlight', 'deliver']);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const MAX_GROUP_DEPTH = 8;
@@ -46,6 +48,45 @@ function validateRawItemShape(items, label, budget, depth = 0) {
       }
       const problem = sessionError(launch.session);
       if (problem) return `${label}: ${problem}`;
+    }
+    if (item.type === 'appButton') {
+      if (item.bundleId !== undefined && typeof item.bundleId !== 'string') return `${label}: App widget bundle identifier must be text.`;
+      if (typeof item.bundleId === 'string' && item.bundleId.trim() && !validBundleId(item.bundleId.trim())) {
+        return `${label}: Invalid app bundle identifier.`;
+      }
+      if (item.showLabel !== undefined && typeof item.showLabel !== 'boolean') return `${label}: App label setting must be true or false.`;
+    }
+    if (item.type === 'appBlock') {
+      if (item.apps !== undefined) {
+        if (!Array.isArray(item.apps) || item.apps.length > 12) return `${label}: App block supports up to 12 apps.`;
+        const seen = new Set();
+        for (const id of item.apps) {
+          if (typeof id !== 'string' || !validBundleId(id.trim())) return `${label}: Invalid app bundle identifier in App block.`;
+          const trimmed = id.trim();
+          if (seen.has(trimmed)) return `${label}: Duplicate app in App block.`;
+          seen.add(trimmed);
+        }
+      }
+      if (item.autoResize !== undefined && typeof item.autoResize !== 'boolean') return `${label}: App block resize setting must be true or false.`;
+    }
+    if (item.type === 'windowSnap' && item.mode !== undefined) {
+      if (!['strip', 'leftHalf', 'rightHalf', 'maximize', 'center'].includes(item.mode)) {
+        return `${label}: Unsupported Window snap mode.`;
+      }
+    }
+    if (item.type === 'quickShortcut' && item.shortcut !== undefined) {
+      if (typeof item.shortcut !== 'string') return `${label}: Shortcut name must be text.`;
+      const trimmed = item.shortcut.trim();
+      if (trimmed) {
+        if (trimmed.startsWith('-') || Array.from(trimmed).length > 100 || new TextEncoder().encode(trimmed).length > 400 || UNSAFE_TEXT_CHARS.test(trimmed)) {
+          return `${label}: Invalid Shortcut name.`;
+        }
+      }
+    }
+    if (item.type === 'weather' && item.city !== undefined) {
+      if (typeof item.city !== 'string' || item.city.trim().length > 80 || UNSAFE_TEXT_CHARS.test(item.city)) {
+        return `${label}: Weather city must be 80 characters or fewer without control characters.`;
+      }
     }
     if (item.type !== 'group' && item.items !== undefined) return `${label}: Only groups can contain nested items.`;
     if (item.image !== undefined) {

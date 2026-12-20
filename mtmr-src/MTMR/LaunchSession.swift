@@ -160,7 +160,7 @@ struct LaunchSession: Codable {
         return session
     }
 
-    private static var isReviewing = false
+    static var isReviewing = false
     private static var isPresentingWarning = false
     private static var warningScheduled = false
     private static var pendingWarnings: [String] = []

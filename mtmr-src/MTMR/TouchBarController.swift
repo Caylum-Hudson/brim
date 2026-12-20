@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import IOKit.pwr_mgt
 
 struct ExactItem {
     let identifier: NSTouchBarItem.Identifier
@@ -66,11 +67,25 @@ extension ItemType {
             return "com.toxblh.mtmr.resolveTimelineJog."
         case .dock(autoResize: _, filter: _):
             return "com.toxblh.mtmr.dock"
+        case .appButton(bundleId: _, showLabel: _, title: _):
+            return "com.toxblh.mtmr.appButton."
+        case .appBlock(apps: _, autoResize: _):
+            return "com.toxblh.mtmr.appBlock."
+        case .windowSnap(mode: _):
+            return "com.toxblh.mtmr.windowSnap."
+        case .micMute:
+            return "com.toxblh.mtmr.micMute."
+        case .audioOutput:
+            return "com.toxblh.mtmr.audioOutput."
+        case .quickShortcut(shortcut: _, title: _):
+            return "com.toxblh.mtmr.quickShortcut."
+        case .sleep:
+            return "com.toxblh.mtmr.sleep."
         case .volume:
             return "com.toxblh.mtmr.volume"
         case .brightness(refreshInterval: _):
             return "com.toxblh.mtmr.brightness"
-        case .weather(interval: _, units: _, api_key: _, icon_type: _):
+        case .weather(interval: _, units: _, api_key: _, icon_type: _, city: _):
             return "com.toxblh.mtmr.weather"
         case .yandexWeather(interval: _):
             return "com.toxblh.mtmr.yandexWeather"
@@ -593,6 +608,37 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             } else {
                 barItem = AppScrubberTouchBarItem(identifier: identifier, autoResize: autoResize)
             }
+        case let .appButton(bundleId: bundleId, showLabel: showLabel, title: title):
+            barItem = AppLauncherTouchBarItem(identifier: identifier, bundleIdentifier: bundleId, showLabel: showLabel, customTitle: title)
+        case let .appBlock(apps: apps, autoResize: autoResize):
+            if apps.isEmpty {
+                let placeholder = CustomButtonTouchBarItem(identifier: identifier, title: "App block")
+                placeholder.image = StudioControlStyle.image("appBlock", fallback: NSImage(systemSymbolName: "rectangle.grid.2x2", accessibilityDescription: "App block"))
+                barItem = placeholder
+            } else {
+                barItem = AppScrubberTouchBarItem(identifier: identifier, autoResize: autoResize, explicitApps: apps)
+            }
+        case let .windowSnap(mode: mode):
+            barItem = WindowSnapBarItem(identifier: identifier, mode: mode)
+        case .micMute:
+            barItem = MicMuteBarItem(identifier: identifier)
+        case .audioOutput:
+            barItem = AudioOutputBarItem(identifier: identifier)
+        case let .quickShortcut(shortcut: shortcut, title: title):
+            barItem = QuickShortcutBarItem(identifier: identifier, shortcut: shortcut, title: title)
+        case .sleep:
+            let button = CustomButtonTouchBarItem(identifier: identifier, title: "")
+            button.image = StudioControlStyle.image("sleep", fallback: NSImage(systemSymbolName: "moon.zzz.fill", accessibilityDescription: "Sleep"))
+            button.view.setAccessibilityLabel("Sleep Mac")
+            button.view.toolTip = "Put Mac to sleep"
+            button.actions.append(ItemAction(trigger: .singleTap) {
+                let port = IOPMFindPowerManagement(kIOMainPortDefault)
+                if port != 0 {
+                    IOPMSleepSystem(port)
+                    IOServiceClose(port)
+                }
+            })
+            barItem = button
         case .volume:
             let button = CustomButtonTouchBarItem(identifier: identifier, title: "")
             button.image = item.additionalParameters[.image].flatMap { parameter in
@@ -624,8 +670,12 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = ResolveNumericDialTouchBarItem(identifier:identifier,title:title,step:step,binding:binding)
         case let .resolveTimelineJog(sensitivity:sensitivity):
             barItem = ResolveTimelineJogTouchBarItem(identifier:identifier,sensitivity:sensitivity)
-        case let .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type):
-            barItem = WeatherBarItem(identifier: identifier, interval: interval, units: units, api_key: api_key, icon_type: icon_type)
+        case let .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type, city: city):
+            if api_key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                barItem = OpenMeteoWeatherBarItem(identifier: identifier, city: city, units: units, refreshInterval: interval)
+            } else {
+                barItem = WeatherBarItem(identifier: identifier, interval: interval, units: units, api_key: api_key, icon_type: icon_type)
+            }
         case let .yandexWeather(interval: interval):
             barItem = YandexWeatherBarItem(identifier: identifier, interval: interval)
         case let .currency(interval: interval, from: from, to: to, full: full):
@@ -696,10 +746,16 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             item.image = source.image
         }
         if case let .title(value)? = item.additionalParameters[.title] {
-            if let item = barItem as? GroupBarItem {
-                item.collapsedRepresentationLabel = value
-            } else if let item = barItem as? CustomButtonTouchBarItem {
-                item.title = value
+            switch item.type {
+            case .appButton, .quickShortcut:
+                // AppLauncherTouchBarItem and QuickShortcutBarItem manage their own sanitized, clipped, and optional titles.
+                break
+            default:
+                if let item = barItem as? GroupBarItem {
+                    item.collapsedRepresentationLabel = value
+                } else if let item = barItem as? CustomButtonTouchBarItem {
+                    item.title = value
+                }
             }
         }
         return barItem

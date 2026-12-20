@@ -7,7 +7,7 @@
 
 Tap **Study** before a lecture. Studio can create a new macOS Desktop, open Notes and Calendar, and bring up your course page and inbox in a fresh browser window. Add an Apple Shortcut to silence notifications until class ends.
 
-**New in v0.17.0:** Sessions and the clickable Touch Bar simulator are included in the [Mac installer](#install-on-your-mac).
+**New in v0.18.0:** The library now includes **45 built-in widgets** — Window snap, Mic mute, Audio output switcher, Now Playing, zero-key Weather, Up next, Network speed, Dark mode, Night Shift, Do Not Disturb, Sleep, pinned App & App block launchers with unread badges, Quick Apple Shortcuts, and standalone CPU / Memory / GPU / Temperature widgets — with true editor-to-Touch-Bar width parity so widgets match their real physical size without overlapping. Included in the [Mac installer](#install-on-your-mac).
 
 [![Study mode in Touch Bar Studio with Open on a new Desktop selected, Notes and Calendar, two university links and a Study button on the bar](docs/screenshots/study-session.jpg)](FIRST-RUN.md#start-a-study-or-work-session)
 
@@ -21,33 +21,32 @@ New Desktop uses Accessibility to control Mission Control. Window placement depe
 
 ## Customize your everyday Touch Bar
 
-**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.17.0**
+**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.18.0**
 
 Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview, choose **Auto-place evenly**, then **Apply & Save**. Use the Touch Bar switch to return to Apple’s layout at any time.
 
-## What’s new in v0.16.0
+## What’s new in v0.18.0
 
-Rapid app switches now trigger a single layout refresh once you settle on an app. Export your workspace before updating and check the [new layout limits](CHANGELOG.md) if you use large or hand-edited layouts.
+Touch Bar Studio now ships **45 built-in widgets** across four packs, with editor preview widths audited to match real physical Touch Bar widths so dynamic controls like Now Playing and Weather never expand over their neighbors.
 
-![Liquid Glass Studio with Mission Control selected and the Touch Bar preview below the widget library](docs/screenshots/glass-Studio.jpg)
+![Liquid Glass Studio with 45 widgets including Now Playing, Window snap, Mic mute, Audio output, Weather, split CPU and Memory, and Dark mode on the Touch Bar preview](docs/screenshots/glass-Studio.jpg)
 
-- **Choose Glass or Solid.** The [first-run tutorial popup](docs/screenshots/glass-Setup.jpg) starts with Liquid Glass selected. Change it later in **Settings → Appearance → Liquid Glass**. Your choice stays on this Mac.
-- **Find a widget.** Press **⌘F** in Studio or [Browse](docs/screenshots/glass-Browse.jpg). Press **Esc** to clear the search. Browse lists each widget by name and lets you hide or show a pack without removing its widgets from your bar.
-- **Matching Mac app & menu bar icon.** The desktop app icon and menu bar icon now match the Touch Bar Studio waveform mark above.
-- **First-run tutorial, Tips page & per-app native Touch Bar list.** A quick-start tutorial pops up on first install (and reopens anytime from the toolbar), a built-in **Tips** tab ([also on the web](https://caylum-hudson.github.io/touch-bar-studio/tips.html)) highlights harder-to-find gestures and shortcuts, and [Settings → Apps that use Apple’s native Touch Bar](docs/screenshots/settings-native-apps.jpg) lets you manage apps that automatically keep their built-in Touch Bar alongside the menu bar toggle (`⌘B`).
-- **Hardened runtime & smoother editing.** Optimized universal builds with Hardened Runtime, strict workspace and bridge validation, modern Start at login (`SMAppService`), keyboard widget selection (`Enter`) and Duplicate in Properties, and fixes for Touch Bar stability when switching apps.
-- **Check the layout.** The preview uses larger symbols, a borderless clock and running-app dots under Dock icons. The screenshots use sample data.
+- **Window snapping, mic & audio controls.** Snap active windows (Left, Right, Maximize, Center) straight from the Touch Bar, mute your Mac microphone with a live red indicator, cycle Speakers / AirPods / HDMI with **Audio output**, and see Spotify or Apple Music tracks in **Now Playing**.
+- **Pinned Apps, App blocks & Quick Shortcuts.** Pin any single Mac app (with optional label and unread Dock notification badge), group up to 12 apps in a compact **App block**, or trigger any Apple Shortcut with one tap.
+- **Zero-key Weather, Up next & split Mac monitors.** Check live local or city weather via Open-Meteo with no API key, glance at your next Calendar event or live **Network speed**, toggle **Dark mode / Night Shift / Do Not Disturb / Sleep**, or split **System Monitor** into standalone **CPU**, **Memory**, **GPU**, and **Temperature** widgets.
+- **Choose Glass or Solid.** The [first-run tutorial popup](docs/screenshots/glass-Setup.jpg) starts with Liquid Glass selected. Change it later in **Settings → Appearance → Liquid Glass**. Press **⌘F** in Studio or [Browse](docs/screenshots/glass-Browse.jpg) to search all 45 widgets by name.
+- **First-run tutorial, Tips page & per-app native Touch Bar list.** A quick-start tutorial pops up on first install, a built-in **Tips** tab ([also on the web](https://caylum-hudson.github.io/touch-bar-studio/tips.html)) highlights harder-to-find gestures and shortcuts, and [Settings → Apps that use Apple’s native Touch Bar](docs/screenshots/settings-native-apps.jpg) lets you keep Apple’s built-in Touch Bar in specific apps (`⌘B`).
 
 ## What belongs on your bar?
 
 | If you want to… | Try these widgets |
 | --- | --- |
-| Get to a file or window quickly | Spotlight, Mission Control, App windows, Dock |
-| Share just part of your screen | Capture area |
-| Keep track of a study session | Focus timer, Clock, Date |
-| Check your Mac at a glance | Battery, System Monitor, Input source |
-| Listen while you work | Play / pause, Previous track, Next track, Volume slider |
-| Get comfortable in low light | Brightness slider, Dim keyboard, Brighten keyboard |
+| Get to an app or window quickly | Window snap, App, App block, Dock, Spotlight, Mission Control, Shortcut |
+| Run calls & audio effortlessly | Mic mute, Audio output, Now Playing, Volume slider, Play / pause |
+| Keep track of your day | Up next, Weather (no API key), Focus timer, Clock, Date |
+| Check your Mac at a glance | System Monitor, CPU, Memory, GPU, Temperature, Network speed, Battery |
+| Switch display & focus modes | Dark mode, Night Shift, Do Not Disturb, Sleep, Brightness slider |
+| Share just part of your screen | Capture area, Input source, Escape, Forward delete |
 
 **Keep the familiar arrow.** Click **+ macOS Control Strip** above the preview. Apple’s own controls live on the right across all layouts. Tap the arrow on the physical bar to expand them. [See the expanded preview](docs/screenshots/everyday-expanded.png).
 

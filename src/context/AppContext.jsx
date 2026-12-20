@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useReducer, useCallback, useEffect, useState, useMemo } from 'react';
 import { createElement } from '../data/elementDefinitions.js';
-import { spacingGap, nextSpacedPosition, itemWidth, combineLegacySystemMetrics } from '../utils/positionLayout.js';
+import { spacingGap, nextSpacedPosition, itemWidth, combineLegacySystemMetrics, splitSystemMonitorMetrics } from '../utils/positionLayout.js';
 import { ActionTypes, appReducer, initialState, findItem, commitProfileItems, validGroupPath } from './appReducer.js';
 import { everydayProfiles } from '../utils/everydayWorkspace.js';
 
@@ -62,6 +62,11 @@ export function AppProvider({ children }) {
     if (result) dispatch({type:'COMBINE_SYSTEM_MONITOR',payload:{...result,parentId}});
   }, [currentItems, parentId]);
 
+  const splitSystemMonitor = useCallback((id, options) => {
+    const result = splitSystemMonitorMetrics(currentItems, id, options);
+    if (result) dispatch({type:'COMBINE_SYSTEM_MONITOR',payload:{...result,parentId}});
+  }, [currentItems, parentId]);
+
   const reorderItems = useCallback((items) => {
     dispatch(parentId ? {type: ActionTypes.REORDER_GROUP_ITEMS, payload:{groupId:parentId,items}} : { type: ActionTypes.REORDER_ITEMS, payload: items });
   }, [parentId]);
@@ -115,13 +120,14 @@ export function AppProvider({ children }) {
     removeItem,
     updateItem,
     combineSystemMonitor,
+    splitSystemMonitor,
     reorderItems,
     selectItem,
     deselectItem,
     undo, redo, getSelectedItem,
     addProfile: choice => { setGroupPath([]); dispatch({type:'ADD_PROFILE',payload:choice}); },
   }), [currentItems, state, profiles, restoreWorkspace, groupPath, deselectItem, canUndo, canRedo,
-    addItem, removeItem, updateItem, combineSystemMonitor, reorderItems, selectItem, undo, redo, getSelectedItem]);
+    addItem, removeItem, updateItem, combineSystemMonitor, splitSystemMonitor, reorderItems, selectItem, undo, redo, getSelectedItem]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

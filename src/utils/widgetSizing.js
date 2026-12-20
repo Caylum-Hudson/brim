@@ -67,7 +67,7 @@ export function widgetContentWidth(item) {
   }
   if (item.image?.base64 || item.image?.studioSymbol) return null;
   if (item.type === 'resolveNumericDial') return Math.max(110, item.title?.trim() ? textWidth(item.title) : 0);
-  if (item.title?.trim()) return textWidth(item.title);
+  if (item.title?.trim() && item.type !== 'appButton' && item.type !== 'quickShortcut') return textWidth(item.title);
   switch (item.type) {
     case 'resolveColorDial': return 90;
     case 'resolveNumericDial': return 110;
@@ -94,12 +94,32 @@ export function widgetContentWidth(item) {
     case 'weather': return textWidth('☀ 999°F', true, 16);
     case 'yandexWeather': return textWidth('☀ 999°', true, 16);
     case 'currency': return textWidth(`${item.from || 'BTC'}999999.99`);
-    case 'music': return textWidth('Song title — Artist', true, 16);
-    case 'network': return textWidth('↓999 MB/s ↑999 MB/s', false, 16);
-    case 'inputsource': return textWidth('Extended Keyboard', true, 16);
+    case 'music': return textWidth('Song — Artist Name', true, 16);
+    case 'network': return textWidth('↓999.9 MB/s', false, 16);
+    case 'inputsource': return 44;
     case 'upnext': return textWidth('Calendar event title · 12:59', false, 16);
-    case 'pomodoro': return textWidth('Focus 99:59', true, 16);
+    case 'pomodoro': return textWidth('Focus', true, 24);
     case 'group': return textWidth(`${item.title || 'Group'} 99`, false, 20);
+    case 'appButton': {
+      if (!item.showLabel) return 44;
+      const fallbackName = item.bundleId?.trim() ? item.bundleId.trim().split('.').pop() : 'App';
+      const raw = item.title?.trim() || fallbackName || 'App';
+      const clipped = raw.length > 16 ? raw.slice(0, 15) + '…' : raw;
+      return textWidth(clipped, true, 24);
+    }
+    case 'appBlock': {
+      const count = Array.isArray(item.apps) ? item.apps.length : 0;
+      if (!count) return 96;
+      return Math.max(44, count * 32 + Math.max(0, count - 1) * 1 + 12);
+    }
+    case 'windowSnap': return item.mode && item.mode !== 'strip' ? 44 : 142;
+    case 'micMute': return 44;
+    case 'audioOutput': return 112;
+    case 'quickShortcut': {
+      const raw = item.title?.trim() || item.shortcut?.trim() || 'Shortcut';
+      const clipped = raw.length > 16 ? raw.slice(0, 15) + '…' : raw;
+      return textWidth(clipped, true, 24);
+    }
     case 'staticButton': return textWidth(item.title || 'Button');
     case 'appleScriptTitledButton':
     case 'shellScriptTitledButton': return textWidth(item.title || (item.type === 'appleScriptTitledButton' ? 'Script' : 'Shell'));

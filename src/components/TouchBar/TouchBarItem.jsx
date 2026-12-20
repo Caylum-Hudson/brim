@@ -1,3 +1,4 @@
+import {useEffect, useState} from 'react';
 import {validColor} from '../../utils/workspaceValidation.js';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -7,7 +8,37 @@ import ControlIcon from '../ControlIcon/ControlIcon';
 import {fitDockIcons} from '../../utils/positionLayout';
 import {formatTimePreview} from '../../utils/widgetSizing';
 import {selectedSystemMonitorMetrics, systemMonitorPreview} from '../../utils/systemMonitor';
+import {useRuntimePermissions} from '../../context/useRuntimePermissions';
 import './TouchBar.css';
+
+const appIconCache = new Map();
+
+function useAppIconInfos(bundleIds, native) {
+  const key = bundleIds.join('|');
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!native || !bundleIds.length) return undefined;
+    let cancelled = false;
+    const missing = bundleIds.filter(id => id && !appIconCache.has(id));
+    if (!missing.length) return undefined;
+    Promise.all(missing.map(async id => {
+      try {
+        const res = await fetch('/api/profile-icon?bundleId=' + encodeURIComponent(id));
+        const data = await res.json();
+        if (res.ok && data?.success) appIconCache.set(id, {name: data.name || id, iconData: data.iconData || ''});
+        else appIconCache.set(id, {name: id.split('.').pop() || id, iconData: ''});
+      } catch {
+        appIconCache.set(id, {name: id.split('.').pop() || id, iconData: ''});
+      }
+    })).then(() => {
+      if (!cancelled) setTick(t => t + 1);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, native]);
+  void tick;
+  return bundleIds.map(id => ({bundleId: id, ...(appIconCache.get(id) || {name: id.split('.').pop() || id, iconData: ''})}));
+}
 
 // Get display content for an item based on its type
 function getItemDisplay(item, definition) {
@@ -18,8 +49,8 @@ function getItemDisplay(item, definition) {
     return { type: 'image', content: `data:image/png;base64,${item.image.base64}` };
   }
 
-  // Handle items with custom titles
-  if (item.title && item.title.trim()) {
+  // Handle items with custom titles (preserve icon+label rendering for appButton and quickShortcut)
+  if (item.title && item.title.trim() && type !== 'appButton' && type !== 'quickShortcut') {
     return { type: 'text', content: item.title };
   }
 
@@ -83,9 +114,23 @@ function getItemDisplay(item, definition) {
     case 'currency':
       return { type: 'text', content: `${item.from || 'BTC'}→${item.to || 'USD'}` };
     case 'music':
-      return { type: 'sample', controlType: type, content: 'Music' };
+      return { type: 'sample', controlType: type, content: 'Song — Artist' };
     case 'dock':
       return { type: 'dock' };
+    case 'appButton':
+      return { type: 'appButton' };
+    case 'appBlock':
+      return { type: 'appBlock' };
+    case 'windowSnap':
+      return item.mode && item.mode !== 'strip'
+        ? { type: 'icon', controlType: 'windowSnap' }
+        : { type: 'sample', controlType: 'windowSnap', content: 'Snap' };
+    case 'micMute':
+      return { type: 'icon', controlType: 'micMute' };
+    case 'audioOutput':
+      return { type: 'sample', controlType: 'audioOutput', content: 'Output' };
+    case 'quickShortcut':
+      return { type: 'sample', controlType: 'quickShortcut', content: item.title?.trim() || item.shortcut?.trim() || 'Shortcut' };
     case 'nightShift':
       return { type: 'icon', controlType: type };
     case 'dnd':
@@ -97,9 +142,9 @@ function getItemDisplay(item, definition) {
     case 'network':
       return { type: 'sample', controlType: type, content: 'Network' };
     case 'inputsource':
-      return { type: 'sample', controlType: type, content: 'Input source' };
+      return { type: 'icon', controlType: type };
     case 'upnext':
-      return { type: 'sample', controlType: type, content: 'Up next' };
+      return { type: 'sample', controlType: type, content: 'Up next · 10:30' };
     case 'close':
       return { type: 'icon', controlType: type };
     case 'group':
@@ -116,7 +161,14 @@ function getItemDisplay(item, definition) {
 }
 
 export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu, dragScale = 1 }) {
+  const {native} = useRuntimePermissions();
   const definition = getElementDefinition(item.type);
+  const previewBundleIds = item.type === 'appButton'
+    ? (item.bundleId?.trim() ? [item.bundleId.trim()] : [])
+    : item.type === 'appBlock' && Array.isArray(item.apps)
+      ? item.apps.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim())
+      : [];
+  const appInfos = useAppIconInfos(previewBundleIds, native);
 
   const {
     attributes,
@@ -230,6 +282,58 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
             <span className="group-count">{display.count}</span>
           )}
         </>
+      );
+    }
+
+    // Single App display
+    if (display.type === 'appButton') {
+      const info = appInfos[0];
+      if (!info) {
+        return (
+          <>
+            <ControlIcon type="appButton" className="touchbar-icon" />
+            {item.showLabel && <span className="touchbar-item-title">App</span>}
+          </>
+        );
+      }
+      const label = item.title?.trim() || info.name;
+      return (
+        <>
+          {info.iconData
+            ? <img src={info.iconData} alt={label} style={{width: 24, height: 24, borderRadius: 5, flexShrink: 0}} />
+            : <ControlIcon type="appButton" className="touchbar-icon" />}
+          {item.showLabel && <span className="touchbar-item-title">{label}</span>}
+        </>
+      );
+    }
+
+    // App Block display
+    if (display.type === 'appBlock') {
+      if (!appInfos.length) {
+        return (
+          <>
+            <ControlIcon type="appBlock" className="touchbar-icon" />
+            <span className="touchbar-item-title">App block</span>
+          </>
+        );
+      }
+      const {iconSize: fittedIconSize, itemSpacing: fittedItemSpacing} = fitDockIcons(
+        Number.isFinite(item.width) ? item.width : 140,
+        appInfos.length,
+        28,
+        2,
+      );
+      return (
+        <div className="dock-preview" style={{gap: fittedItemSpacing}}>
+          {appInfos.map((app, index) => (
+            <span key={app.bundleId || `block-app-${index}`} className="dock-app"
+              title={app.name} style={{width: fittedIconSize}}>
+              {app.iconData
+                ? <img src={app.iconData} alt={app.name} />
+                : <ControlIcon type="appButton" className="touchbar-icon" />}
+            </span>
+          ))}
+        </div>
       );
     }
 

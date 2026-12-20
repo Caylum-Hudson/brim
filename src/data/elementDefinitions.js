@@ -145,8 +145,10 @@ export const elementTypes = {
     category: 'buttons',
     label: 'Sleep',
     icon: '☕️',
-    defaultTitle: '☕️',
-    defaultProps: {},
+    defaultTitle: '',
+    defaultProps: {
+      width: 38,
+    },
   },
   displaySleep: {
     type: 'displaySleep',
@@ -288,7 +290,9 @@ export const elementTypes = {
     label: 'Input Source',
     icon: '⌨',
     defaultTitle: '',
-    defaultProps: {},
+    defaultProps: {
+      width: 44,
+    },
   },
   music: {
     type: 'music',
@@ -297,6 +301,7 @@ export const elementTypes = {
     icon: '🎵',
     defaultTitle: '',
     defaultProps: {
+      width: 152,
       refreshInterval: 5,
       disableMarquee: false,
     },
@@ -313,6 +318,75 @@ export const elementTypes = {
       autoResize: true,
     },
     properties: ['filter', 'autoResize'],
+  },
+  appButton: {
+    type: 'appButton',
+    category: 'plugins',
+    label: 'App',
+    icon: 'app.badge',
+    defaultTitle: '',
+    defaultProps: {
+      bundleId: '',
+      showLabel: false,
+      width: 44,
+    },
+    properties: ['bundleId', 'showLabel'],
+  },
+  appBlock: {
+    type: 'appBlock',
+    category: 'plugins',
+    label: 'App block',
+    icon: 'rectangle.grid.2x2',
+    defaultTitle: '',
+    defaultProps: {
+      apps: [],
+      autoResize: true,
+    },
+    properties: ['apps', 'autoResize'],
+  },
+  windowSnap: {
+    type: 'windowSnap',
+    category: 'plugins',
+    label: 'Window snap',
+    icon: 'rectangle.split.2x1',
+    defaultTitle: '',
+    defaultProps: {
+      mode: 'strip',
+      width: 142,
+    },
+    properties: ['mode'],
+  },
+  micMute: {
+    type: 'micMute',
+    category: 'plugins',
+    label: 'Mic mute',
+    icon: 'mic.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 44,
+    },
+  },
+  audioOutput: {
+    type: 'audioOutput',
+    category: 'plugins',
+    label: 'Audio output',
+    icon: 'airpodspro',
+    defaultTitle: '',
+    defaultProps: {
+      width: 112,
+    },
+  },
+  quickShortcut: {
+    type: 'quickShortcut',
+    category: 'plugins',
+    label: 'Shortcut',
+    icon: 'bolt.fill',
+    defaultTitle: '',
+    defaultProps: {
+      shortcut: '',
+      title: '',
+    },
+    properties: ['shortcut', 'title'],
   },
   nightShift: {
     type: 'nightShift',
@@ -340,7 +414,9 @@ export const elementTypes = {
     label: 'Dark Mode',
     icon: '🌓',
     defaultTitle: '',
-    defaultProps: {},
+    defaultProps: {
+      width: 38,
+    },
   },
   pomodoro: {
     type: 'pomodoro',
@@ -373,6 +449,7 @@ export const elementTypes = {
     icon: '📅',
     defaultTitle: '',
     defaultProps: {
+      width: 175,
       from: 0,
       to: 12,
       maxToShow: 3,

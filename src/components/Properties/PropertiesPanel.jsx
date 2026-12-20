@@ -1,4 +1,6 @@
 import SessionProperties from './SessionProperties';
+import AppLauncherProperties from './AppLauncherProperties';
+import NewWidgetProperties from './NewWidgetProperties';
 import {useId, useState} from 'react';
 import { useApp } from '../../context/AppContext';
 import { getElementDefinition } from '../../data/elementDefinitions';
@@ -13,7 +15,7 @@ import { useRuntimePermissions } from '../../context/useRuntimePermissions';
 import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntimePreview.js';
 
 export default function PropertiesPanel() {
-  const { items, getSelectedItem, addItem, updateItem, removeItem, deselectItem, enterGroup, combineSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
+  const { items, getSelectedItem, addItem, updateItem, removeItem, deselectItem, enterGroup, combineSystemMonitor, splitSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { accessibilityAccess, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const item = getSelectedItem();
   const liveMonitorPreview = item?.type === 'systemMonitor' && item.autoFitContent
@@ -35,7 +37,7 @@ export default function PropertiesPanel() {
     item.actions?.some(action => action.action === 'keyPress')
   );
   const isSession = item.actions?.[0]?.action === 'launchSession';
-  const hasTypeProperties = ['systemMonitor','timeButton','pomodoro','dock','group'].includes(item.type);
+  const hasTypeProperties = ['systemMonitor','timeButton','pomodoro','dock','group','appButton','appBlock','windowSnap','quickShortcut','weather','network','music','upnext','micMute','audioOutput','darkMode','dnd','nightShift','sleep'].includes(item.type);
   const configurable = hasTypeProperties || isSession;
   const duplicateSelected = () => {
     const copy = duplicateControl(item);
@@ -57,7 +59,7 @@ export default function PropertiesPanel() {
       {control && <p>{control.benefit}</p>}
       {needsKeyboardAccess &&
         <p className="layout-warning">Enable keyboard access in Settings for this shortcut.</p>}
-      {hasTypeProperties && <TypeSpecificProperties item={item} updateItem={updateItem} enterGroup={enterGroup} contentScale={contentScale}/>}
+      {hasTypeProperties && <TypeSpecificProperties item={item} updateItem={updateItem} enterGroup={enterGroup} splitSystemMonitor={splitSystemMonitor} contentScale={contentScale}/>}
         {['cpu','ramUsage','gpuUsage','cpuTemperature'].includes(item.type) && (
           <section className="property-section">
             <h3 className="property-section-title">System monitor</h3>
@@ -197,7 +199,7 @@ function PropertyToggle({ label, value, onChange }) {
 }
 
 
-function TypeSpecificProperties({item, updateItem, enterGroup, contentScale}) {
+function TypeSpecificProperties({item, updateItem, enterGroup, splitSystemMonitor, contentScale}) {
   switch (item.type) {
     case 'systemMonitor': {
       const selected = selectedSystemMonitorMetrics(item);
@@ -217,6 +219,11 @@ function TypeSpecificProperties({item, updateItem, enterGroup, contentScale}) {
             </label>
           ))}
           <p className="placement-help">Readings stay in CPU, GPU, Memory, Temperature order. Clear every box to show the icon alone.</p>
+          {selected.length > 0 && (
+            <button type="button" className="combine-monitor-button" onClick={() => splitSystemMonitor(item.id, {contentScale})}>
+              {selected.length > 1 ? 'Split into separate widgets' : 'Convert to standalone widget'}
+            </button>
+          )}
         </fieldset>
       );
     }
@@ -268,6 +275,22 @@ function TypeSpecificProperties({item, updateItem, enterGroup, contentScale}) {
           <PropertyInput label="App name pattern" type="text" value={item.filter || ''} placeholder="Safari|Music" onChange={filter=>updateItem(item.id,{filter})}/>
         </details>
       </>;
+    case 'appButton':
+    case 'appBlock':
+      return <AppLauncherProperties key={item.id} item={item} updateItem={updateItem} />;
+    case 'windowSnap':
+    case 'quickShortcut':
+    case 'weather':
+    case 'network':
+    case 'music':
+    case 'upnext':
+    case 'micMute':
+    case 'audioOutput':
+    case 'darkMode':
+    case 'dnd':
+    case 'nightShift':
+    case 'sleep':
+      return <NewWidgetProperties key={item.id} item={item} updateItem={updateItem} />;
     case 'pomodoro':
       return (
         <>

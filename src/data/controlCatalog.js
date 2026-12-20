@@ -13,32 +13,50 @@ function pack(id, label, description, icon, tone, entries) {
 }
 
 export const controlCatalog = [
-  pack('sound-media', 'Sound & media', 'Change the volume or skip a track without leaving your app.', 'music', 'violet', [
+  pack('sound-media', 'Sound & media', 'Change the volume, switch outputs, mute your mic or control playback.', 'music', 'violet', [
     ['volume', 'Volume slider', 'Tap to open a full-width slider.', hardware],
     ['mute', 'Mute', 'Turn sound off or back on.', keyPress],
+    ['micMute', 'Mic mute', 'Toggle your Mac microphone mute with a live red indicator.', hardware],
+    ['audioOutput', 'Audio output', 'See your active output (Speakers, AirPods) and tap to switch.', hardware],
+    ['music', 'Now Playing', 'See the current Spotify or Apple Music track and control playback.'],
     ['volumeDown', 'Volume down', 'Lower the volume one step.', keyPress],
     ['volumeUp', 'Volume up', 'Raise the volume one step.', keyPress],
     ['previous', 'Previous track', 'Go back one track.', keyPress],
     ['play', 'Play / pause', 'Pause or resume playback.', keyPress],
     ['next', 'Next track', 'Skip to the next track.', keyPress],
   ]),
-  pack('display-keyboard', 'Display & keyboard', 'Adjust your screen and keyboard lighting.', 'brightness', 'amber', [
+  pack('display-keyboard', 'Display & keyboard', 'Adjust your screen, appearance, Focus and keyboard lighting.', 'brightness', 'amber', [
     ['brightness', 'Brightness slider', 'Tap to adjust the built-in display.', hardware],
     ['brightnessDown', 'Dim screen', 'Lower the display brightness.', lightKey],
     ['brightnessUp', 'Brighten screen', 'Raise the display brightness.', lightKey],
     ['illuminationDown', 'Dim keyboard', 'Lower the keyboard backlight.', lightKey],
     ['illuminationUp', 'Brighten keyboard', 'Raise the keyboard backlight.', lightKey],
+    ['darkMode', 'Dark mode', 'Switch macOS between Light and Dark appearance.'],
+    ['nightShift', 'Night Shift', 'Toggle warmer display colors for night work.', hardware],
+    ['dnd', 'Do Not Disturb', 'Silence notifications quickly from the Touch Bar.'],
+    ['sleep', 'Sleep', 'Put your Mac to sleep in one tap.'],
   ]),
-  pack('time-status', 'Time & status', 'Keep a clock, a focus timer or Mac readings in view.', 'timeButton', 'teal', [
+  pack('time-status', 'Time & status', 'Keep a clock, calendar, weather, focus timer or Mac readings in view.', 'timeButton', 'teal', [
     ['timeButton', 'Clock', 'Show the current time.'],
     ['dateButton', 'Date', 'Show today’s date.'],
+    ['upnext', 'Up next', 'Show your next upcoming Calendar event.'],
+    ['weather', 'Weather', 'Show live local or city weather (no API key needed).'],
     ['pomodoro', 'Focus timer', 'Start a timed session or break. Time keeps counting through sleep and app changes.'],
     ['battery', 'Battery', 'See battery status.'],
-    ['systemMonitor', 'System Monitor', 'Choose CPU, GPU, memory and temperature readings.', hardware],
+    ['systemMonitor', 'System Monitor', 'Choose CPU, GPU, memory and temperature readings in one widget.', hardware],
+    ['cpu', 'CPU', 'Show live CPU usage percentage.', hardware],
+    ['ramUsage', 'Memory', 'Show live memory usage percentage.', hardware],
+    ['gpuUsage', 'GPU', 'Show live GPU usage percentage.', hardware],
+    ['cpuTemperature', 'Temperature', 'Show live CPU temperature.', hardware],
+    ['network', 'Network speed', 'Show live download and upload transfer speeds.'],
     ['inputsource', 'Input source', 'See your active keyboard input.'],
   ]),
-  pack('navigation', 'Navigation', 'Open apps, group your widgets and reach common keys.', 'dock', 'blue', [
-    ['dock', 'Dock', 'Open apps from your Mac’s Dock.'],
+  pack('navigation', 'Navigation', 'Open apps, snap windows, run Shortcuts and reach common keys.', 'dock', 'blue', [
+    ['dock', 'Dock', 'Open apps from your Mac’s Dock with unread notification badges.'],
+    ['appButton', 'App', 'Pin any single Mac app as its own button with unread badge.'],
+    ['appBlock', 'App block', 'Group a custom set of Mac apps into one compact strip.'],
+    ['windowSnap', 'Window snap', 'Snap the active window to left half, right half, maximize or center.', keyPress],
+    ['quickShortcut', 'Shortcut', 'Pin any Apple Shortcut as a one-tap Touch Bar button.'],
     ['spotlight', 'Spotlight', 'Search apps and files with ⌘ Space.', keyPress],
     ['captureArea', 'Capture area', 'Select part of the screen for a screenshot with ⇧ ⌘ 4.', keyPress],
     ['missionControl', 'Mission Control', 'See all open windows with ⌃ ↑.', keyPress],

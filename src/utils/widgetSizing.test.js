@@ -127,3 +127,22 @@ test('static button content fit includes the AppKit button chrome and keeps comp
   }
   assert.ok(widgetContentWidth({type:'staticButton',title:'Node ⏻'})>64);
 });
+
+test('new widgets enforce icon-inclusive and clipped widths matching native Touch Bar sizing', () => {
+  assert.equal(widgetContentWidth({type:'appButton', bundleId:'com.apple.Safari', showLabel:false, title:'Ignored'}), 44);
+  const labeledApp = widgetContentWidth({type:'appButton', bundleId:'com.apple.Safari', showLabel:true, title:'Safari'});
+  assert.ok(labeledApp > 65, 'labeled appButton must include icon width');
+  const longLabeledApp = widgetContentWidth({type:'appButton', bundleId:'com.apple.Safari', showLabel:true, title:'A Very Long Application Name That Should Clip'});
+  assert.ok(longLabeledApp <= 165, 'labeled appButton width must reflect 16-char native clipping');
+
+  const shortCut = widgetContentWidth({type:'quickShortcut', shortcut:'Focus', title:'Focus'});
+  assert.ok(shortCut > 65, 'quickShortcut must include icon width');
+  const longCut = widgetContentWidth({type:'quickShortcut', shortcut:'A Very Long Shortcut Name That Exceeds Limit', title:'A Very Long Shortcut Name That Exceeds Limit'});
+  assert.ok(longCut <= 165, 'quickShortcut width must reflect 16-char native clipping');
+
+  assert.equal(widgetContentWidth({type:'windowSnap', mode:'strip'}), 142);
+  assert.equal(widgetContentWidth({type:'windowSnap', mode:'leftHalf'}), 44);
+  assert.equal(widgetContentWidth({type:'inputsource'}), 44);
+  assert.ok(widgetContentWidth({type:'network'}) <= 115, '2-line network widget width should match stacked native layout');
+  assert.ok(widgetContentWidth({type:'music'}) >= 135 && widgetContentWidth({type:'music'}) <= 170, 'Now Playing preview matches 18-char native marquee width');
+});

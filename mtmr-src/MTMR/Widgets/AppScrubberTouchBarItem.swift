@@ -23,6 +23,7 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     private var autoResize: Bool = false
     private var widthConstraint: NSLayoutConstraint?
     private let filter: NSRegularExpression?
+    private let explicitApps: [String]?
     private var stackView: NSStackView?
     private var usesPositionedWidth = false
     private var preferredContentWidth: CGFloat = 0
@@ -42,8 +43,9 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     private var applications: [DockItem] = []
     private var items: [DockBarItem] = []
 
-    init(identifier: NSTouchBarItem.Identifier, autoResize: Bool = false, filter: NSRegularExpression? = nil) {
+    init(identifier: NSTouchBarItem.Identifier, autoResize: Bool = false, filter: NSRegularExpression? = nil, explicitApps: [String]? = nil) {
         self.filter = filter
+        self.explicitApps = explicitApps
         super.init(identifier: identifier)
         self.autoResize = autoResize
         view = scrollView
@@ -57,7 +59,7 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(hardReloadItems), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(softReloadItems), name: NSWorkspace.didActivateApplicationNotification, object: nil)
 
-        persistentAppIdentifiers = AppSettings.dockPersistentAppIds
+        persistentAppIdentifiers = explicitApps == nil ? AppSettings.dockPersistentAppIds : []
         hardReloadItems()
     }
 
@@ -70,7 +72,12 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     }
 
     @objc func hardReloadItems() {
-        let snapshot = DockAppSnapshotSource.load(filter: filter, persistentIdentifiers: persistentAppIdentifiers)
+        let snapshot: DockAppsSnapshot
+        if let explicitApps {
+            snapshot = DockAppSnapshotSource.loadExplicit(bundleIdentifiers: explicitApps)
+        } else {
+            snapshot = DockAppSnapshotSource.load(filter: filter, persistentIdentifiers: persistentAppIdentifiers)
+        }
         applications = snapshot.applications
         reloadData()
         softReloadItems()
@@ -184,6 +191,7 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     }
     
     private func handleHalfLongPress(item: DockItem) {
+        guard explicitApps == nil else { return }
         if let index = self.persistentAppIdentifiers.firstIndex(of: item.bundleIdentifier) {
             persistentAppIdentifiers.remove(at: index)
         } else {
@@ -236,6 +244,41 @@ enum DockAppSnapshotSource {
             let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
             let name = appURL?.deletingPathExtension().lastPathComponent ?? bundleIdentifier
             applications.append(DockItem(bundleIdentifier: bundleIdentifier, name: name, icon: icon(forBundleIdentifier: bundleIdentifier), running: false))
+        }
+        return DockAppsSnapshot(applications: applications)
+    }
+
+    static func loadExplicit(bundleIdentifiers: [String]) -> DockAppsSnapshot {
+        let runningById = Dictionary(
+            NSWorkspace.shared.runningApplications.compactMap { app -> (String, NSRunningApplication)? in
+                guard let id = app.bundleIdentifier else { return nil }
+                return (id, app)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var seen = Set<String>()
+        var applications: [DockItem] = []
+        for raw in bundleIdentifiers {
+            let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, seen.insert(id).inserted else { continue }
+            if let running = runningById[id] {
+                applications.append(DockItem(
+                    bundleIdentifier: id,
+                    name: running.localizedName ?? id,
+                    icon: running.icon ?? icon(forBundleIdentifier: id),
+                    pid: running.processIdentifier,
+                    running: true
+                ))
+            } else {
+                let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+                let name = appURL?.deletingPathExtension().lastPathComponent ?? id
+                applications.append(DockItem(
+                    bundleIdentifier: id,
+                    name: name,
+                    icon: icon(forBundleIdentifier: id),
+                    running: false
+                ))
+            }
         }
         return DockAppsSnapshot(applications: applications)
     }
@@ -318,6 +361,8 @@ final class DockPreviewSnapshotCache {
 
 class DockBarItem: CustomButtonTouchBarItem {
     let dotView = NSView(frame: .zero)
+    private let badgeView = DockBadgeView()
+    private var badgeObserver: NSObjectProtocol?
     let dockItem: DockItem
     fileprivate var killGestureRecognizer: LongPressGestureRecognizer!
     var killAppClosure: () -> Void = { }
@@ -357,11 +402,30 @@ class DockBarItem: CustomButtonTouchBarItem {
             if selfie.dotView.superview !== selfie.view {
                 selfie.view.addSubview(selfie.dotView)
             }
+            if selfie.badgeView.superview !== selfie.view {
+                selfie.badgeView.translatesAutoresizingMaskIntoConstraints = false
+                selfie.view.addSubview(selfie.badgeView)
+                NSLayoutConstraint.activate([
+                    selfie.badgeView.topAnchor.constraint(equalTo: selfie.view.topAnchor, constant: 1),
+                    selfie.badgeView.trailingAnchor.constraint(equalTo: selfie.view.trailingAnchor, constant: -1)
+                ])
+            }
+            selfie.refreshBadge()
             selfie.redrawDotView()
             if !selfie.view.gestureRecognizers.contains(selfie.killGestureRecognizer) {
                 selfie.view.addGestureRecognizer(selfie.killGestureRecognizer)
             }
         }
+
+        DockBadgeReader.shared.startMonitoring()
+        badgeObserver = NotificationCenter.default.addObserver(forName: DockBadgeReader.didUpdate, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshBadge()
+        }
+    }
+
+    private func refreshBadge() {
+        let name = dockItem.name ?? ""
+        badgeView.update(badge: DockBadgeReader.shared.badge(forAppName: name))
     }
     
     func redrawDotView() {
@@ -394,6 +458,132 @@ class DockBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
+        if let badgeObserver { NotificationCenter.default.removeObserver(badgeObserver) }
+        DockBadgeReader.shared.stopMonitoring()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+}
+
+final class AppLauncherTouchBarItem: CustomButtonTouchBarItem {
+    private static let maxVisibleLabelCharacters = 16
+    private let bundleIdentifier: String
+    private let appDisplayName: String
+    private let showLabel: Bool
+    private let dotView = NSView(frame: .zero)
+    private var dotWidthConstraint: NSLayoutConstraint?
+    private let badgeView = DockBadgeView()
+    private var badgeObserver: NSObjectProtocol?
+    private var isRunning = false
+    private var isFrontmost = false
+
+    private static func clippedLabel(_ text: String) -> String {
+        guard text.count > maxVisibleLabelCharacters else { return text }
+        return String(text.prefix(maxVisibleLabelCharacters - 1)) + "…"
+    }
+
+    init(identifier: NSTouchBarItem.Identifier, bundleIdentifier: String, showLabel: Bool, customTitle: String? = nil) {
+        let trimmed = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.bundleIdentifier = trimmed
+        self.showLabel = showLabel
+        let appURL = trimmed.isEmpty ? nil : NSWorkspace.shared.urlForApplication(withBundleIdentifier: trimmed)
+        let localizedRunningName = trimmed.isEmpty ? nil : NSRunningApplication.runningApplications(withBundleIdentifier: trimmed).first?.localizedName
+        let defaultName = localizedRunningName
+            ?? appURL.map { FileManager.default.displayName(atPath: $0.path) }
+            ?? appURL?.deletingPathExtension().lastPathComponent
+            ?? (trimmed.isEmpty ? "App" : trimmed)
+        self.appDisplayName = defaultName
+        let labelText: String
+        if showLabel {
+            let cleaned = LaunchSession.safeDisplayText(customTitle ?? "")
+            labelText = Self.clippedLabel(cleaned.isEmpty ? defaultName : cleaned)
+        } else {
+            labelText = ""
+        }
+        super.init(identifier: identifier, title: labelText)
+
+        dotView.wantsLayer = true
+        if trimmed.isEmpty {
+            image = StudioControlStyle.image("appButton", fallback: NSImage(systemSymbolName: "app.badge", accessibilityDescription: "App"))
+        } else {
+            let icon = DockAppSnapshotSource.icon(forBundleIdentifier: trimmed)
+            icon.size = NSSize(width: showLabel ? 22 : 26, height: showLabel ? 22 : 26)
+            image = icon
+        }
+        view.setAccessibilityLabel(defaultName)
+        view.toolTip = trimmed.isEmpty ? "Choose an app in Touch Bar Studio" : defaultName
+
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in
+            self?.openApp()
+        })
+
+        self.finishViewConfiguration = { [weak self] in
+            guard let self else { return }
+            self.dotView.layer?.cornerRadius = 1.5
+            if self.dotView.superview !== self.view {
+                self.dotView.translatesAutoresizingMaskIntoConstraints = false
+                self.view.addSubview(self.dotView)
+                let widthConstraint = self.dotView.widthAnchor.constraint(equalToConstant: 3)
+                self.dotWidthConstraint = widthConstraint
+                NSLayoutConstraint.activate([
+                    self.dotView.centerXAnchor.constraint(equalTo: self.view.centerXAnchor),
+                    self.dotView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor, constant: -2),
+                    self.dotView.heightAnchor.constraint(equalToConstant: 3),
+                    widthConstraint
+                ])
+            }
+            if !self.bundleIdentifier.isEmpty, self.badgeView.superview !== self.view {
+                self.badgeView.translatesAutoresizingMaskIntoConstraints = false
+                self.view.addSubview(self.badgeView)
+                NSLayoutConstraint.activate([
+                    self.badgeView.topAnchor.constraint(equalTo: self.view.topAnchor, constant: 1),
+                    self.badgeView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: -1)
+                ])
+            }
+            self.refreshBadge()
+            self.updateRunningState()
+        }
+
+        if !trimmed.isEmpty {
+            let center = NSWorkspace.shared.notificationCenter
+            center.addObserver(self, selector: #selector(updateRunningState), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
+            center.addObserver(self, selector: #selector(updateRunningState), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+            center.addObserver(self, selector: #selector(updateRunningState), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+            DockBadgeReader.shared.startMonitoring()
+            badgeObserver = NotificationCenter.default.addObserver(forName: DockBadgeReader.didUpdate, object: nil, queue: .main) { [weak self] _ in
+                self?.refreshBadge()
+            }
+            updateRunningState()
+        }
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        if let badgeObserver { NotificationCenter.default.removeObserver(badgeObserver) }
+        if !bundleIdentifier.isEmpty { DockBadgeReader.shared.stopMonitoring() }
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
+    private func refreshBadge() {
+        guard !bundleIdentifier.isEmpty else { return }
+        badgeView.update(badge: DockBadgeReader.shared.badge(forAppName: appDisplayName))
+    }
+
+    private func openApp() {
+        guard !bundleIdentifier.isEmpty,
+              let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config, completionHandler: nil)
+    }
+
+    @objc private func updateRunningState() {
+        guard !bundleIdentifier.isEmpty else { return }
+        isRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundleIdentifier }
+        isFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleIdentifier
+        dotView.layer?.backgroundColor = isRunning ? NSColor.white.cgColor : NSColor.clear.cgColor
+        dotWidthConstraint?.constant = isFrontmost ? 14 : 3
     }
 }

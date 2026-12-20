@@ -146,15 +146,15 @@ final class StudioStore {
     private static let controlTypes: Set<String> = [
         "volume","mute","volumeDown","volumeUp","previous","play","next","brightness","brightnessDown",
         "brightnessUp","illuminationDown","illuminationUp","timeButton","pomodoro","battery","systemMonitor",
-        "inputsource","dock","staticButton","group","escape","delete","exitTouchbar","cpu","ramUsage",
+        "inputsource","dock","appButton","appBlock","windowSnap","micMute","audioOutput","quickShortcut","staticButton","group","escape","delete","exitTouchbar","cpu","ramUsage",
         "gpuUsage","cpuTemperature","boardTemperature","weather","yandexWeather","currency","upnext",
-        "music","nightShift","darkMode","dnd","network","close"
+        "music","nightShift","darkMode","dnd","network","sleep","displaySleep","close"
     ]
     private static let controlKeys: Set<String> = [
         "type","title","width","align","bordered","background","matchAppId","studioId","studioPreviewSignature",
         "studioPosition","studioGap","autoFitContent","image","actions","action","longAction","keycode","longKeycode",
         "modifiers","longModifiers","url","longUrl","items","formatTemplate","locale","timeZone","workTime",
-        "restTime","metrics","autoResize","filter","refreshInterval","units","api_key","icon_type","from","to",
+        "restTime","metrics","autoResize","filter","bundleId","showLabel","apps","mode","shortcut","city","refreshInterval","units","api_key","icon_type","from","to",
         "maxToShow","flip","full","disableMarquee"
     ]
 
@@ -294,6 +294,68 @@ final class StudioStore {
             }
             if type == "dock", let filter = item["filter"] as? String, !filter.isEmpty, Self.safeRegex(filter) == nil {
                 item.removeValue(forKey:"filter")
+            }
+            let validBundleId: (String) -> Bool = { id in
+                id.utf8.count <= 255 && id.range(of: "\\A[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\z", options: .regularExpression) != nil
+            }
+            if type == "appButton" {
+                if let rawId = item["bundleId"] as? String {
+                    let trimmed = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty || validBundleId(trimmed) {
+                        item["bundleId"] = trimmed
+                    } else {
+                        item.removeValue(forKey: "bundleId")
+                    }
+                } else if item["bundleId"] != nil {
+                    item.removeValue(forKey: "bundleId")
+                }
+                if let showLabel = item["showLabel"], !(showLabel is Bool) {
+                    item.removeValue(forKey: "showLabel")
+                }
+            }
+            if type == "appBlock" {
+                if let rawApps = item["apps"] as? [String] {
+                    var seen = Set<String>()
+                    let clean = rawApps.compactMap { raw -> String? in
+                        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty, validBundleId(trimmed), seen.insert(trimmed).inserted else { return nil }
+                        return trimmed
+                    }
+                    item["apps"] = Array(clean.prefix(12))
+                } else if item["apps"] != nil {
+                    item.removeValue(forKey: "apps")
+                }
+            }
+            if type == "windowSnap", let rawMode = item["mode"] {
+                if let mode = rawMode as? String, ["strip", "leftHalf", "rightHalf", "maximize", "center"].contains(mode) {
+                    item["mode"] = mode
+                } else {
+                    item.removeValue(forKey: "mode")
+                }
+            }
+            if type == "quickShortcut" {
+                if let rawShortcut = item["shortcut"] as? String {
+                    let trimmed = rawShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty || LaunchSession.isValidShortcut(trimmed) {
+                        item["shortcut"] = trimmed
+                    } else {
+                        item.removeValue(forKey: "shortcut")
+                    }
+                } else if item["shortcut"] != nil {
+                    item.removeValue(forKey: "shortcut")
+                }
+            }
+            if type == "weather", let rawCity = item["city"] {
+                if let city = rawCity as? String {
+                    let trimmed = city.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.count <= 80 && !LaunchSession.containsForbiddenTextCharacters(trimmed) {
+                        item["city"] = trimmed
+                    } else {
+                        item.removeValue(forKey: "city")
+                    }
+                } else {
+                    item.removeValue(forKey: "city")
+                }
             }
             if type == "group", let children = item["items"] as? [[String:Any]] {
                 item["items"] = filteredItems(children, archived:archived)

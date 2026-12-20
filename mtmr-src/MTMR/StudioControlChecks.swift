@@ -1126,6 +1126,15 @@ enum StudioControlChecks {
                 "com.toxblh.mtmr.cpu.","com.toxblh.mtmr.ramUsage.","com.toxblh.mtmr.gpuUsage.","com.toxblh.mtmr.cpuTemperature.",
             ], "Existing separate metric definitions must continue to decode")
         }
+        let appWidgets = Data("[{\"type\":\"appButton\",\"bundleId\":\"com.apple.Safari\",\"showLabel\":true},{\"type\":\"appBlock\",\"apps\":[\"com.apple.Safari\",\"com.apple.Notes\"],\"autoResize\":true},{\"type\":\"windowSnap\",\"mode\":\"strip\"},{\"type\":\"micMute\"},{\"type\":\"audioOutput\"},{\"type\":\"quickShortcut\",\"shortcut\":\"Focus\",\"title\":\"Focus\"}]".utf8).barItemDefinitions()
+        precondition(appWidgets?.count == 6, "App, App Block, WindowSnap, MicMute, AudioOutput, and QuickShortcut widgets should decode")
+        if let appWidgets {
+            precondition(appWidgets.map { $0.type.identifierBase } == [
+                "com.toxblh.mtmr.appButton.", "com.toxblh.mtmr.appBlock.",
+                "com.toxblh.mtmr.windowSnap.", "com.toxblh.mtmr.micMute.",
+                "com.toxblh.mtmr.audioOutput.", "com.toxblh.mtmr.quickShortcut."
+            ])
+        }
         let monitor = Data("[{\"type\":\"systemMonitor\",\"metrics\":[\"temperature\",\"gpu\"]}]".utf8).barItemDefinitions()
         if let decoded = monitor?.first?.type {
             if case let .systemMonitor(metrics) = decoded {

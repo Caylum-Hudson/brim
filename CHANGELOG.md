@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0 — 45 widgets, window snapping, audio/mic controls, zero-key weather & width parity · 20 December 2026
+
+- Expanded the everyday widget library from 27 to **45 built-in widgets** across all four packs:
+  - **Navigation:** Added **App** (single pinned Mac app launcher with optional label & unread Dock badge), **App block** (compact strip of up to 12 pinned apps), **Window snap** (4-button Left / Right / Maximize / Center strip or single-action button via Accessibility), and **Shortcut** (one-tap Apple Shortcut with one-time SHA-256 local approval).
+  - **Sound & media:** Added **Mic mute** (CoreAudio input mute with live red indicator), **Audio output** (see and cycle Speakers / AirPods / HDMI with a tap), and **Now Playing** (Spotify & Apple Music track readout with fixed-width marquee).
+  - **Display & keyboard:** Added **Dark mode**, **Night Shift**, **Do Not Disturb**, and native IOKit **Sleep**.
+  - **Time & status:** Added zero-API-key **Weather** (Open-Meteo by city or Mac location), **Up next** (Calendar events), **Network speed** (live upload/download readout), and standalone **CPU**, **Memory**, **GPU**, and **Temperature** widgets — plus an undoable **Split into separate widgets** button on System Monitor.
+- Added live unread notification badges (throttled Accessibility Dock reader) to Dock icons and pinned App buttons.
+- Audited and aligned editor preview widths with real physical Touch Bar widths across all 45 widgets, fixing Now Playing and other dynamic widgets from expanding past their preview slot and overlapping neighbors.
+
 ## 0.17.0 — One-tap Sessions, fresh Desktops and Touch Bar simulator · 18 December 2026
 
 - Add Study and Work session buttons for apps, links and an optional Apple Shortcut. New Desktop uses Mission Control (supporting macOS 26/27 `WindowManager` and macOS 13–15 `Dock`) and opens links in a fresh browser window. For background-safe single-window apps such as Spotify, Studio may close and reopen an existing window so it opens on the new Desktop.

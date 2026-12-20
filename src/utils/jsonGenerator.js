@@ -132,6 +132,7 @@ const addTypeSpecificProperties = (result, item) => {
       if (item.units) result.units = item.units;
       if (item.icon_type) result.icon_type = item.icon_type;
       if (item.api_key) result.api_key = item.api_key;
+      if (item.city) result.city = item.city;
       break;
 
     case 'yandexWeather':
@@ -146,6 +147,27 @@ const addTypeSpecificProperties = (result, item) => {
     case 'dock':
       if (item.filter) result.filter = item.filter;
       if (item.autoResize !== undefined) result.autoResize = item.autoResize;
+      break;
+
+    case 'appButton':
+      result.bundleId = typeof item.bundleId === 'string' ? item.bundleId.trim() : '';
+      if (item.showLabel) result.showLabel = true;
+      else delete result.showLabel;
+      break;
+
+    case 'appBlock':
+      result.apps = Array.isArray(item.apps)
+        ? [...new Set(item.apps.map(id => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))].slice(0, 12)
+        : [];
+      if (item.autoResize !== undefined) result.autoResize = item.autoResize;
+      break;
+
+    case 'windowSnap':
+      result.mode = ['strip', 'leftHalf', 'rightHalf', 'maximize', 'center'].includes(item.mode) ? item.mode : 'strip';
+      break;
+
+    case 'quickShortcut':
+      result.shortcut = typeof item.shortcut === 'string' ? item.shortcut.trim() : '';
       break;
 
     case 'pomodoro':

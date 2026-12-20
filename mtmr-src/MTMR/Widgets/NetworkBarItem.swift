@@ -6,21 +6,22 @@
 //  Copyright © 2019 Anton Palgunov. All rights reserved.
 //
 
-import Foundation
+import Cocoa
 
 class NetworkBarItem: CustomButtonTouchBarItem, Widget {
     static var name: String = "network"
     static var identifier: String = "com.toxblh.mtmr.network"
-    
+
     private let flip: Bool
     private let units: String
     private var pipe: Pipe?
     private var outputHandle: FileHandle?
     private var bandwidthProcess: Process?
-    private var dataAvailableObserver: NSObjectProtocol?
     private var terminationObserver: NSObjectProtocol?
+    private let stateLock = NSLock()
     private var pendingOutput = Data()
-    
+    private var isStopped = false
+
     init(identifier: NSTouchBarItem.Identifier, flip: Bool = false, units: String) {
         self.flip = flip
         self.units = units
@@ -38,29 +39,40 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget {
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/netstat")
         process.arguments = ["-w1", "-l", "en0"]
         process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
         let outputHandle = pipe.fileHandleForReading
+
+        stateLock.lock()
+        isStopped = false
+        pendingOutput.removeAll(keepingCapacity: true)
         self.pipe = pipe
         self.outputHandle = outputHandle
         self.bandwidthProcess = process
-
-        dataAvailableObserver = NotificationCenter.default.addObserver(
-            forName: NSNotification.Name.NSFileHandleDataAvailable,
-            object: outputHandle,
-            queue: .main
-        ) { [weak self] _ in
-            self?.readAvailableNetworkData()
-        }
+        stateLock.unlock()
 
         terminationObserver = NotificationCenter.default.addObserver(
             forName: Process.didTerminateNotification,
             object: process,
             queue: .main
         ) { [weak self] _ in
-            guard let self else { return }
-            self.stopMonitoringProcess(terminate: false)
+            self?.stopMonitoringProcess(terminate: false)
         }
 
-        outputHandle.waitForDataInBackgroundAndNotify(forModes: [RunLoop.Mode.common])
+        // readabilityHandler executes off the main thread so pipe reads never block UI rendering.
+        outputHandle.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard let self else {
+                handle.readabilityHandler = nil
+                return
+            }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                self.stopMonitoringProcess(terminate: true)
+                return
+            }
+            self.processNetworkData(data)
+        }
+
         do {
             try process.run()
         } catch {
@@ -69,14 +81,12 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget {
         }
     }
 
-    private func readAvailableNetworkData() {
-        guard let outputHandle else { return }
-        let data = outputHandle.availableData
-        guard !data.isEmpty else {
-            // EOF can arrive before the process termination notification. Close
-            // the owned child here as well so its lifetime never depends on
-            // which notification reaches the main queue first.
-            stopMonitoringProcess(terminate: true)
+    private func processNetworkData(_ data: Data) {
+        var latestSample: (up: String, down: String)?
+
+        stateLock.lock()
+        guard !isStopped else {
+            stateLock.unlock()
             return
         }
         pendingOutput.append(data)
@@ -92,29 +102,49 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget {
             for line in complete.split(whereSeparator: \.isNewline) {
                 let columns = line.split(whereSeparator: \.isWhitespace)
                 if columns.count >= 6, let down = UInt64(columns[2]), let up = UInt64(columns[5]) {
-                    setTitle(up: getHumanizeSize(speed: up), down: getHumanizeSize(speed: down))
+                    latestSample = (up: getHumanizeSize(speed: up), down: getHumanizeSize(speed: down))
                 }
             }
         }
-        outputHandle.waitForDataInBackgroundAndNotify(forModes: [RunLoop.Mode.common])
+        stateLock.unlock()
+
+        if let sample = latestSample {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.stateLock.lock()
+                let stopped = self.isStopped
+                self.stateLock.unlock()
+                guard !stopped else { return }
+                self.setTitle(up: sample.up, down: sample.down)
+            }
+        }
     }
 
     private func stopMonitoringProcess(terminate: Bool) {
-        if let observer = dataAvailableObserver {
-            NotificationCenter.default.removeObserver(observer)
-            dataAvailableObserver = nil
+        stateLock.lock()
+        if isStopped {
+            stateLock.unlock()
+            return
         }
-        if let observer = terminationObserver {
-            NotificationCenter.default.removeObserver(observer)
-            terminationObserver = nil
-        }
-        if terminate, let process = bandwidthProcess, process.isRunning {
-            process.terminate()
-        }
-        try? outputHandle?.close()
+        isStopped = true
+        let handle = outputHandle
+        let process = bandwidthProcess
+        let observer = terminationObserver
         outputHandle = nil
         pipe = nil
         bandwidthProcess = nil
+        terminationObserver = nil
+        pendingOutput.removeAll(keepingCapacity: false)
+        stateLock.unlock()
+
+        handle?.readabilityHandler = nil
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if terminate, let process, process.isRunning {
+            process.terminate()
+        }
+        try? handle?.close()
     }
 
     deinit {
@@ -122,92 +152,74 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget {
     }
 
     func getHumanizeSize(speed: UInt64) -> String {
-        let humanText: String
-        
-        func speedB(speed: UInt64)-> String {
-            return String(format: "%.0f", Double(speed)) + " B/s"
-        }
-        
-        func speedKB(speed: UInt64)-> String {
-            return String(format: "%.1f", Double(speed) / 1024) + " KB/s"
-        }
-        
-        func speedMB(speed: UInt64)-> String {
-            return String(format: "%.1f", Double(speed) / (1024 * 1024)) + " MB/s"
-        }
-        
-        func speedGB(speed: UInt64)-> String {
-            return String(format: "%.2f", Double(speed) / (1024 * 1024 * 1024)) + " GB/s"
-        }
-        
-        switch self.units {
+        switch units {
         case "B/s":
-            humanText = speedB(speed: speed)
+            return String(format: "%llu B/s", speed)
         case "KB/s":
-            humanText = speedKB(speed: speed)
+            return String(format: "%.1f KB/s", Double(speed) / 1024)
         case "MB/s":
-            humanText = speedMB(speed: speed)
+            return String(format: "%.1f MB/s", Double(speed) / (1024 * 1024))
         case "GB/s":
-            humanText = speedGB(speed: speed)
+            return String(format: "%.2f GB/s", Double(speed) / (1024 * 1024 * 1024))
         default:
             if speed < 1024 {
-                humanText = speedB(speed: speed)
+                return String(format: "%llu B/s", speed)
             } else if speed < (1024 * 1024) {
-                humanText = speedKB(speed: speed)
+                return String(format: "%.1f KB/s", Double(speed) / 1024)
             } else if speed < (1024 * 1024 * 1024) {
-                humanText = speedMB(speed: speed)
+                return String(format: "%.1f MB/s", Double(speed) / (1024 * 1024))
             } else {
-                humanText = speedGB(speed: speed)
+                return String(format: "%.2f GB/s", Double(speed) / (1024 * 1024 * 1024))
             }
         }
-
-        return humanText
     }
-    
+
     func appendUpSpeed(appendString: NSMutableAttributedString, up: String, titleFont: NSFont, newStr: Bool = false) {
         appendString.append(NSMutableAttributedString(
             string: newStr ? "\n↑" : "↑",
             attributes: [
-                NSAttributedString.Key.foregroundColor: NSColor.blue,
-                NSAttributedString.Key.font: titleFont,
-                ]))
-        
+                .foregroundColor: NSColor.systemBlue,
+                .font: titleFont,
+            ]
+        ))
+
         appendString.append(NSMutableAttributedString(
             string: up,
             attributes: [
-                NSAttributedString.Key.font: titleFont,
-                ]))
+                .font: titleFont,
+            ]
+        ))
     }
-    
+
     func appendDownSpeed(appendString: NSMutableAttributedString, down: String, titleFont: NSFont, newStr: Bool = false) {
         appendString.append(NSMutableAttributedString(
             string: newStr ? "\n↓" : "↓",
             attributes: [
-                NSAttributedString.Key.foregroundColor: NSColor.red,
-                NSAttributedString.Key.font: titleFont,
-                ]))
-            
-            appendString.append(NSMutableAttributedString(
-                string: down,
-                attributes: [
-                    NSAttributedString.Key.font: titleFont
-                ]))
+                .foregroundColor: NSColor.systemRed,
+                .font: titleFont,
+            ]
+        ))
+
+        appendString.append(NSMutableAttributedString(
+            string: down,
+            attributes: [
+                .font: titleFont,
+            ]
+        ))
     }
-    
+
     func setTitle(up: String, down: String) {
-        let titleFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: NSFont.Weight.light)
-        
-        let newTitle: NSMutableAttributedString = NSMutableAttributedString(string: "")
-        
-        if (self.flip) {
+        let titleFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .light)
+        let newTitle = NSMutableAttributedString(string: "")
+
+        if flip {
             appendUpSpeed(appendString: newTitle, up: up, titleFont: titleFont)
             appendDownSpeed(appendString: newTitle, down: down, titleFont: titleFont, newStr: true)
         } else {
             appendDownSpeed(appendString: newTitle, down: down, titleFont: titleFont)
             appendUpSpeed(appendString: newTitle, up: up, titleFont: titleFont, newStr: true)
         }
-        
-        
-        self.attributedTitle = newTitle
+
+        attributedTitle = newTitle
     }
 }

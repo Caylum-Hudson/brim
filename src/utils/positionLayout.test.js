@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {widgetContentWidth} from './widgetSizing.js';
-import {autoDockDisplayWidth, fitDockIcons, layoutFrames, distributeItemsEvenly, layoutContentScale, combineLegacySystemMetrics, saveLayoutPositions, setConsistentSpacing, nextSpacedPosition} from './positionLayout.js';
+import {autoDockDisplayWidth, fitDockIcons, layoutFrames, distributeItemsEvenly, layoutContentScale, combineLegacySystemMetrics, splitSystemMonitorMetrics, saveLayoutPositions, setConsistentSpacing, nextSpacedPosition} from './positionLayout.js';
 
 test('auto Dock preview fits its live width before the next control', () => {
   const items = [
@@ -84,6 +84,19 @@ test('legacy metric merge uses native content scale and clamps a full-width moni
   assert.ok(monitor.width > widgetContentWidth(monitor));
   assert.ok(monitor.studioPosition + monitor.width <= 1085);
   assert.deepEqual(merged.items.find(item=>item.id==='stay'),items[2]);
+});
+
+test('splitting System Monitor creates individual CPU, GPU, Memory, and Temperature widgets', () => {
+  const items = [
+    {id:'mon',type:'systemMonitor',metrics:['cpu','memory','temperature'],align:'left',studioPosition:40,width:220},
+    {id:'stay',type:'volume',width:40,studioPosition:500},
+  ];
+  const split = splitSystemMonitorMetrics(items, 'mon');
+  assert.deepEqual(split.items.map(i => i.type), ['cpu', 'ramUsage', 'cpuTemperature', 'volume']);
+  assert.equal(split.selectedId, 'mon');
+  assert.equal(split.items[0].studioPosition, 40);
+  assert.ok(split.items[1].studioPosition > split.items[0].studioPosition);
+  assert.equal(split.items[3].id, 'stay');
 });
 
 test('Dock icons and gaps collapse safely when no room remains', () => {

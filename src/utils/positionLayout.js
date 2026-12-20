@@ -163,6 +163,7 @@ export function layoutContentScale(capacity, {submenu = false, resolveProfile = 
 }
 
 const legacyMetricForType = {cpu:'cpu', gpuUsage:'gpu', ramUsage:'memory', cpuTemperature:'temperature'};
+const typeForLegacyMetric = {cpu:'cpu', gpu:'gpuUsage', memory:'ramUsage', temperature:'cpuTemperature'};
 
 /** Combine metric controls in this bar into one undoable monitor item. */
 export function combineLegacySystemMetrics(items, selectedId, options = {}) {
@@ -187,4 +188,41 @@ export function combineLegacySystemMetrics(items, selectedId, options = {}) {
   const result = items.filter(item => !candidates.includes(item));
   result.splice(firstIndex, 0, combined);
   return {items:result, selectedId:combined.id};
+}
+
+/** Split a System Monitor widget into individual CPU, GPU, Memory, and Temperature widgets. */
+export function splitSystemMonitorMetrics(items, selectedId, options = {}) {
+  const index = items.findIndex(item => item.id === selectedId);
+  if (index === -1) return null;
+  const monitor = items[index];
+  if (monitor.type !== 'systemMonitor') return null;
+  const metrics = SYSTEM_MONITOR_METRICS.filter(metric =>
+    !Array.isArray(monitor.metrics) || monitor.metrics.includes(metric),
+  );
+  if (!metrics.length) return null;
+  const scale = Number.isFinite(options.contentScale) && options.contentScale > 0 ? options.contentScale : 1;
+  const precise = isPrecise(items);
+  const gap = spacingGap(items) ?? 4;
+  let cursor = Number.isFinite(monitor.studioPosition) ? monitor.studioPosition : (layoutFrames(items, options).get(monitor.id)?.x ?? 0);
+  const now = Date.now();
+  const created = metrics.map((metric, offset) => {
+    const type = typeForLegacyMetric[metric];
+    const base = {
+      id: offset === 0 ? monitor.id : `split-${type}-${now}-${offset}`,
+      type,
+      align: monitor.align || 'center',
+      ...(monitor.bordered !== undefined ? {bordered: monitor.bordered} : {}),
+      ...(monitor.background ? {background: monitor.background} : {}),
+      ...(monitor.matchAppId ? {matchAppId: monitor.matchAppId} : {}),
+    };
+    const width = Math.max(24, Math.ceil((widgetContentWidth(base) || 24) / scale));
+    if (precise) {
+      base.studioPosition = clampPosition(cursor, width);
+      cursor = base.studioPosition + width + gap;
+    }
+    return base;
+  });
+  const result = [...items];
+  result.splice(index, 1, ...created);
+  return {items: result, selectedId: created[0].id};
 }

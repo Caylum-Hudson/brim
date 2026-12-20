@@ -215,3 +215,34 @@ test('launchSession action envelope and multi-profile error prefixes are enforce
   inResolvePage.profiles.resolve.resolvePageLayouts.edit = [badSession];
   assert.match(workspaceImportError(inResolvePage), /^Resolve edit layout in profile resolve: /);
 });
+
+test('appButton, appBlock, windowSnap, quickShortcut, and weather city validation matches native rules', () => {
+  const ok = validWorkspace();
+  ok.profiles.default.items = [
+    {type:'appButton', bundleId:'com.apple.Safari', showLabel:true},
+    {type:'appBlock', apps:['com.apple.Safari', 'com.apple.Notes'], autoResize:true},
+    {type:'windowSnap', mode:'strip'},
+    {type:'micMute'},
+    {type:'audioOutput'},
+    {type:'quickShortcut', shortcut:'Study Focus', title:'Focus'},
+    {type:'weather', city:'Auckland', units:'metric'},
+  ];
+  assert.equal(workspaceImportError(ok), null);
+
+  const invalidItems = [
+    {type:'appButton', bundleId:'bad id with spaces'},
+    {type:'appButton', bundleId:'com.apple.Safari', showLabel:'yes'},
+    {type:'appBlock', apps:['com.apple.Safari', 'com.apple.Safari']},
+    {type:'appBlock', apps:Array.from({length:13}, (_, i) => `com.example.app${i}`)},
+    {type:'windowSnap', mode:'bogusMode'},
+    {type:'quickShortcut', shortcut:'-leadingDash'},
+    {type:'quickShortcut', shortcut:'Bad\u202EName'},
+    {type:'weather', city:'A'.repeat(81)},
+    {type:'weather', city:'Auckland\nInjected'},
+  ];
+  for (const bad of invalidItems) {
+    const w = validWorkspace();
+    w.profiles.default.items = [bad];
+    assert.ok(workspaceImportError(w), `Expected validation error for ${JSON.stringify(bad)}`);
+  }
+});

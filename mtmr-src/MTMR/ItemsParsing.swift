@@ -236,15 +236,19 @@ class SupportedTypesHolder {
             )
         },
 
-        "sleep": { _ in (
-            item: .staticButton(title: "Sleep unavailable"),
-            actions: [
-                Action(trigger: .singleTap, value: .shellScript(executable: "/usr/bin/pmset", parameters: ["sleepnow"]))
-            ],
-            legacyAction: .none,
-            legacyLongAction: .none,
-            parameters: [:]
-        ) },
+        "sleep": { _ in
+            var params: [GeneralParameters.CodingKeys: GeneralParameter] = [.width: .width(38)]
+            if let img = StudioControlStyle.image("sleep", fallback: NSImage(systemSymbolName: "moon.zzz.fill", accessibilityDescription: "Sleep")) {
+                params[.image] = .image(source: img)
+            }
+            return (
+                item: .sleep,
+                actions: [],
+                legacyAction: .none,
+                legacyLongAction: .none,
+                parameters: params
+            )
+        },
 
         "displaySleep": { _ in (
             item: .staticButton(title: "Display sleep unavailable"),
@@ -300,12 +304,19 @@ enum ItemType: Decodable {
     case cpuTemperature
     case systemMonitor(metrics: [String])
     case dock(autoResize: Bool, filter: String?)
+    case appButton(bundleId: String, showLabel: Bool, title: String?)
+    case appBlock(apps: [String], autoResize: Bool)
+    case windowSnap(mode: String)
+    case micMute
+    case audioOutput
+    case quickShortcut(shortcut: String, title: String?)
+    case sleep
     case volume
     case brightness(refreshInterval: Double)
     case resolveColorDial(parameter: String, channel: String, sensitivity: String)
     case resolveNumericDial(title: String, step: Double, binding: ResolveNumericBinding?)
     case resolveTimelineJog(sensitivity: String)
-    case weather(interval: Double, units: String, api_key: String, icon_type: String)
+    case weather(interval: Double, units: String, api_key: String, icon_type: String, city: String?)
     case yandexWeather(interval: Double)
     case currency(interval: Double, from: String, to: String, full: Bool)
     case inputsource
@@ -342,6 +353,12 @@ enum ItemType: Decodable {
         case flip
         case autoResize
         case filter
+        case bundleId
+        case showLabel
+        case apps
+        case mode
+        case shortcut
+        case city
         case disableMarquee
         case alternativeImages
         case sourceApple
@@ -371,6 +388,13 @@ enum ItemType: Decodable {
         case cpuTemperature
         case systemMonitor
         case dock
+        case appButton
+        case appBlock
+        case windowSnap
+        case micMute
+        case audioOutput
+        case quickShortcut
+        case sleep
         case volume
         case brightness
         case resolveColorDial
@@ -441,6 +465,47 @@ enum ItemType: Decodable {
             let filterRegexString = try container.decodeIfPresent(String.self, forKey: .filter)
             self = .dock(autoResize: autoResize, filter: filterRegexString)
 
+        case .appButton:
+            let rawBundleId = (try container.decodeIfPresent(String.self, forKey: .bundleId) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let validBundleId = rawBundleId.isEmpty || (rawBundleId.utf8.count <= 255 && rawBundleId.range(of: "\\A[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\z", options: .regularExpression) != nil)
+            let bundleId = validBundleId ? rawBundleId : ""
+            let showLabel = try container.decodeIfPresent(Bool.self, forKey: .showLabel) ?? false
+            let title = try container.decodeIfPresent(String.self, forKey: .title)
+            self = .appButton(bundleId: bundleId, showLabel: showLabel, title: title)
+
+        case .appBlock:
+            let rawApps = try container.decodeIfPresent([String].self, forKey: .apps) ?? []
+            var seen = Set<String>()
+            let apps = rawApps.compactMap { raw -> String? in
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, trimmed.utf8.count <= 255,
+                      trimmed.range(of: "\\A[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\z", options: .regularExpression) != nil,
+                      seen.insert(trimmed).inserted else { return nil }
+                return trimmed
+            }
+            let autoResize = try container.decodeIfPresent(Bool.self, forKey: .autoResize) ?? true
+            self = .appBlock(apps: Array(apps.prefix(12)), autoResize: autoResize)
+
+        case .windowSnap:
+            let mode = try container.decodeIfPresent(String.self, forKey: .mode) ?? "strip"
+            let validModes: Set<String> = ["strip", "leftHalf", "rightHalf", "maximize", "center"]
+            self = .windowSnap(mode: validModes.contains(mode) ? mode : "strip")
+
+        case .micMute:
+            self = .micMute
+
+        case .audioOutput:
+            self = .audioOutput
+
+        case .quickShortcut:
+            let rawShortcut = (try container.decodeIfPresent(String.self, forKey: .shortcut) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let shortcut = LaunchSession.isValidShortcut(rawShortcut) ? rawShortcut : ""
+            let title = try container.decodeIfPresent(String.self, forKey: .title)
+            self = .quickShortcut(shortcut: shortcut, title: title)
+
+        case .sleep:
+            self = .sleep
+
         case .volume:
             self = .volume
 
@@ -474,7 +539,8 @@ enum ItemType: Decodable {
             let units = try container.decodeIfPresent(String.self, forKey: .units) ?? "metric"
             let api_key = try container.decodeIfPresent(String.self, forKey: .api_key) ?? ""
             let icon_type = try container.decodeIfPresent(String.self, forKey: .icon_type) ?? "text"
-            self = .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type)
+            let city = try container.decodeIfPresent(String.self, forKey: .city)
+            self = .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type, city: city)
             
         case .yandexWeather:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 1800.0

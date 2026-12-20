@@ -8,13 +8,13 @@ assert.deepEqual(['cpu','ramUsage','gpuUsage'].map(key=>symbols[key]),['cpu','me
   'legacy CPU, RAM and GPU icons remain available for existing layouts');
 assert.equal(symbols.cpuTemperature,'thermometer.medium','CPU temperature uses a thermometer icon');
 const catalog=controlCatalog.flatMap(group=>group.controls);
-assert.equal(new Set(catalog.map(control=>control.key)).size,27);
+assert.equal(new Set(catalog.map(control=>control.key)).size,45);
 assert.equal(catalog.some(control=>control.key==='boardTemperature'),false,
   'unavailable motherboard temperature is hidden from the addable palette');
-for (const key of ['cpu','ramUsage','gpuUsage','cpuTemperature']) {
-  assert.equal(catalog.some(control=>control.key===key),false,`${key} remains supported for existing layouts, but is not a new palette control`);
+for (const key of ['cpu','ramUsage','gpuUsage','cpuTemperature','appButton','appBlock','windowSnap','micMute','audioOutput','quickShortcut','music','upnext','weather','network','darkMode','nightShift','dnd','sleep']) {
+  assert.ok(catalog.some(control=>control.key===key),`${key} is offered directly in the palette`);
 }
-assert.ok(catalog.some(control=>control.key==='systemMonitor'),'System Monitor replaces the four separate metric controls');
+assert.ok(catalog.some(control=>control.key==='systemMonitor'),'System Monitor remains offered alongside individual metric controls');
 assert.equal(catalog.some(control=>/resolve|lightroom|script/i.test(control.key)),false);
 const fixtures=catalog.map(({key})=>{
   const info=getControlInfo(key);
