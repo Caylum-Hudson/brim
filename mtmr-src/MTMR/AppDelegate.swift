@@ -144,7 +144,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         credits.append(NSAttributedString(string: "Brim", attributes: titleAttrs))
         credits.append(NSAttributedString(string: "\n", attributes: bodyAttrs))
-        credits.append(link("github.com/Caylum-Hudson/touch-bar-studio", "https://github.com/Caylum-Hudson/touch-bar-studio"))
+        credits.append(link("github.com/Caylum-Hudson/brim", "https://github.com/Caylum-Hudson/brim"))
         credits.append(NSAttributedString(string: "\n\nBuilt on MTMR Designer by Jose (", attributes: bodyAttrs))
         credits.append(link("github.com/josmanvis", "https://github.com/josmanvis"))
         credits.append(NSAttributedString(string: ") and MTMR by Anton Palgunov (", attributes: bodyAttrs))

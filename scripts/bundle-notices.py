@@ -4,7 +4,7 @@ import sys
 
 notices = [
     "Brim builds on MTMR Designer by Jose and MTMR by Anton Palgunov.\n"
-    "Source and credits are available at https://github.com/Caylum-Hudson/touch-bar-studio",
+    "Source and credits are available at https://github.com/Caylum-Hudson/brim",
     Path("mtmr-src/LICENSE").read_text(),
 ]
 for name in ("react", "react-dom", "scheduler", "@dnd-kit/core", "@dnd-kit/sortable",

@@ -4,11 +4,11 @@
 
 This walkthrough adds a focus timer, a shortcut for finding apps, and Apple’s expandable controls. If you already have a layout you like, choose **Settings → Export workspace** first.
 
-## Install and open Studio
+## Install and open Brim
 
-1. [Download the Mac installer](https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg) on a MacBook Pro with a Touch Bar running macOS 13 or newer. The same file works with Intel and Apple silicon.
-2. Double-click **Touch-Bar-Studio.dmg**. Drag the app to the **Applications** folder in the window. Quit an older copy before replacing it.
-3. Eject the disk image in Finder. Launch Studio from **Applications**.
+1. [Download the Mac installer](https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg) on any Mac running macOS 13 or newer. The same file works on Apple silicon and Intel Macs (with or without a Touch Bar).
+2. Double-click **Brim.dmg**. Drag **Brim** to the **Applications** folder in the window. Quit an older copy before replacing it.
+3. Eject the disk image in Finder. Launch **Brim** from **Applications**.
 4. The **Quick start tutorial** pops up automatically on first launch. Pick **Liquid Glass** or **Solid**, optionally select **Open Accessibility settings** for keyboard and media buttons, then choose **Start editing**. You can reopen the tutorial anytime by clicking **Tutorial** in the top-right toolbar.
 
 ![Quick start tutorial popup on first launch highlighting native per-app Touch Bar fallback](docs/screenshots/glass-Setup.jpg)

@@ -1,5 +1,5 @@
 export const STAR_PROMPT_KEY = 'studio-star-prompt';
-export const GITHUB_REPO_URL = 'https://github.com/Caylum-Hudson/touch-bar-studio';
+export const GITHUB_REPO_URL = 'https://github.com/Caylum-Hudson/brim';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const MIN_DAYS_BEFORE_PROMPT = 3;

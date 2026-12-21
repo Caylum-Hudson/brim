@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased — Brim
+## 0.20.0 — Brim rebrand, Ally icon & upward-only notch hover · 21 December 2026
 
-- Touch Bar Studio is now Brim. The app, menu bar and profile button share the new hat icon. Existing layouts use the same storage location.
-- Enter the notch from below to open it. Moving sideways over the camera leaves the menu bar clear. Clicks, file drags and the keyboard shortcut still work.
+- **Renamed to Brim (`Brim.app` / `Brim.dmg` / `Caylum-Hudson/brim`):** Complete rebrand from Touch Bar Studio with the new **Ally** wide-brimmed hat icon across the Mac app bundle, menu bar, Control Strip, Notch profile button, and Liquid Glass editor — plus a subtle greeting tilt when the notch opens (respects Reduce Motion). Existing saved layouts and settings carry over automatically.
+- **Upward-only Notch Hover:** Move the pointer up into the notch from below to open Brim. Crossing sideways across menu bar icons at any speed (even pausing over the camera) keeps Brim tucked away. Clicks, file drags to the top edge, and the `⌥⇧T` hotkey still work as before.
+- **Study Desktop & Spotify Reliability:** Collapses the notch before opening Mission Control, retries Space selection cleanly, and improves single-window Electron/CEF app reopening (including Spotify) on the new Desktop.
+- **Refreshed Screenshots, Landing Page & Homebrew Cask (`brim`):** Updated documentation, comparison table, and universal `Brim.dmg` release.
 
 ## 0.19.0 — Notch Drop-Down Mode, Customizable Notch Wings & 53 built-in widgets · 21 December 2026
 

@@ -3,74 +3,77 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Brim for Mac — A shortcut bar for any Mac</title>
-  <meta name="description" content="Bring 53 widgets to your Mac’s notch, a floating bar or a physical Touch Bar. Open apps, websites and Focus in one tap. Free and open source for macOS 13+.">
-  <meta property="og:title" content="Brim — A shortcut bar for any Mac">
-  <meta property="og:description" content="Build a Study or Work button for your Mac apps, websites and Focus. Free download for macOS 13+.">
-  <meta property="og:image" content="https://caylum-hudson.github.io/touch-bar-studio/screenshots/study-session.jpg">
-  <meta name="theme-color" content="#121619">
+  <title>Brim for Mac — Free, open-source Notch shelf &amp; shortcut bar</title>
+  <meta name="description" content="Free, open-source (MIT) Dynamic Island &amp; Notch shelf + 53-widget shortcut bar for any Mac (macOS 13+). Drag-and-drop File Shelf, AirDrop, Clipboard, Study Sessions, and Touch Bar support.">
+  <meta property="og:title" content="Brim — Free, open-source Notch shelf &amp; shortcut bar for Mac">
+  <meta property="og:description" content="Drop files into your Mac notch, manage clipboard history, launch one-tap Study Sessions, and customize 53 widgets. Free forever, MIT open source, macOS 13+.">
+  <meta property="og:image" content="https://caylum-hudson.github.io/brim/screenshots/glass-Studio.jpg">
+  <meta name="theme-color" content="#0d1116">
   <link rel="icon" href="assets/studio.svg">
   <style>
     * { box-sizing:border-box }
-    body { margin:0; background:#121619; color:#fafcfc; font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+    body { margin:0; background:#0d1116; color:#fafcfc; font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
     header,main,footer { width:min(1120px,91%); margin:auto }
     header,footer,.brand,nav { display:flex; align-items:center; gap:14px }
     header,footer { justify-content:space-between; padding:22px 0; flex-wrap:wrap }
-    header { border-bottom:1px solid #363c3e }
+    header { border-bottom:1px solid #2a3136 }
     .brand { font-size:19px; letter-spacing:-.6px; font-weight:650 }
-    a { color:#95ead4; text-underline-offset:4px }
+    a { color:#8ef0d8; text-underline-offset:4px }
     nav a { color:#d0d4d8; text-decoration:none; font-size:15px }
     a:hover { text-decoration:underline }
-    a:focus-visible { outline:3px solid #95ead4; outline-offset:4px }
-    .hero { padding:clamp(38px,6vw,76px) 0 46px; text-align:center }
-    .eyebrow { color:#95ead4; letter-spacing:1.5px; text-transform:uppercase; font-size:13px; font-weight:600 }
+    a:focus-visible { outline:3px solid #8ef0d8; outline-offset:4px }
+    .hero { padding:clamp(38px,6vw,76px) 0 46px; text-align:center; background:radial-gradient(ellipse at 50% 25%,#358e7520,transparent 68%) }
+    .eyebrow { color:#8ef0d8; letter-spacing:1.5px; text-transform:uppercase; font-size:13px; font-weight:600 }
     h1,h2,h3,p { margin:0 }
-    h1,h2 { letter-spacing:-.055em; line-height:1.04; text-wrap:balance }
-    h1 { font-size:clamp(44px,7vw,88px); margin:16px 0 22px }
-    h2 { font-size:clamp(32px,4vw,52px); margin-bottom:18px }
-    h3 { font-size:20px; margin:16px 0 6px; letter-spacing:-.5px }
+    h1,h2 { letter-spacing:-.05em; line-height:1.05; text-wrap:balance }
+    h1 { font-size:clamp(42px,6.8vw,84px); margin:16px 0 22px }
+    h1 span { color:#8ef0d8 }
+    h2 { font-size:clamp(30px,4vw,48px); margin-bottom:18px }
+    h3 { font-size:20px; margin:16px 0 6px; letter-spacing:-.4px }
     p { color:#bbc1c6 }
-    .hero p { max-width:570px; margin:auto; font-size:clamp(17px,2vw,21px) }
+    .hero p { max-width:680px; margin:auto; font-size:clamp(17px,2vw,20px) }
     .actions { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; margin-top:28px }
-    .actions a { border:1px solid #464d50; border-radius:10px; padding:12px 20px; font-weight:600; text-decoration:none; color:white }
-    .actions a:first-child { background:#95ead4; border-color:#95ead4; color:#0c1915 }
+    .actions a { border:1px solid #3c454a; border-radius:10px; padding:12px 20px; font-weight:600; text-decoration:none; color:white }
+    .actions a:first-child { background:#8ef0d8; border-color:#8ef0d8; color:#0b1714 }
     .actions a:hover { box-shadow:0 0 0 2px #71b3a3 }
-    .hero .requirements { font-size:14px; margin-top:16px }
-    .preview { display:block; width:100%; height:auto; border:1px solid #454b4e; border-radius:18px; box-shadow:0 22px 60px #0004 }
+    .hero .requirements { font-size:14px; margin-top:16px; color:#9da5ab }
+    .preview { display:block; width:100%; height:auto; border:1px solid #3a4247; border-radius:18px; box-shadow:0 22px 60px #0006 }
     section { margin:clamp(50px,7vw,88px) 0 }
     ol { list-style:none; padding:0; display:grid; grid-template-columns:repeat(3,1fr); gap:28px; margin:32px 0 }
-    li { border-top:1px solid #3b4245; padding-top:22px }
+    li { border-top:1px solid #2f363a; padding-top:22px }
     li b { font-variant-numeric:tabular-nums; color:#ba9dfc }
     li:nth-child(2) b { color:#ffb66b }
-    li:nth-child(3) b { color:#95ead4 }
-    .strip { padding:clamp(24px,5vw,54px); background:#202527; border-radius:20px }
-    .strip p { max-width:650px; margin-bottom:20px }
-    footer { border-top:1px solid #363c3e; color:#bfc3c7; font-size:14px }
+    li:nth-child(3) b { color:#8ef0d8 }
+    .strip { padding:clamp(24px,5vw,50px); background:#161c20; border:1px solid #2b3338; border-radius:20px }
+    .strip p { max-width:680px; margin-bottom:18px }
+    footer { border-top:1px solid #2a3136; color:#bfc3c7; font-size:14px }
     .footer-links { display:flex; align-items:center; gap:18px; flex-wrap:wrap }
     .nav-star { padding:5px 11px; border:1px solid #3b4245; border-radius:999px; color:#fafcfc }
-    .nav-star:hover { border-color:#95ead4; text-decoration:none }
-    .star-note { text-align:center; font-size:14px; color:#9da5ab; margin:34px auto 12px; max-width:560px }
-    @media(max-width:720px) { ol { grid-template-columns:1fr } .preview { border-radius:8px } nav { gap:10px } .brand { font-size:16px; gap:8px } }
-    .first-open { padding:clamp(20px,4vw,36px); background:#202527; border:1px solid #464d50; border-radius:18px }
-    .first-open h3 { margin:0 0 10px; font-size:clamp(21px,3vw,28px) }
+    .nav-star:hover { border-color:#8ef0d8; text-decoration:none }
+    .star-note { text-align:center; font-size:14px; color:#9da5ab; margin:34px auto 12px; max-width:580px }
+    .first-open { padding:clamp(20px,4vw,36px); background:#161c20; border:1px solid #394247; border-radius:18px }
+    .first-open h3 { margin:0 0 10px; font-size:clamp(21px,3vw,26px) }
     .first-open ol { display:block; list-style:decimal; padding-left:25px; margin:18px 0 }
     .first-open li { border:0; padding:5px 0 5px 5px }
-    .first-open li::marker { color:#95ead4; font-weight:600 }
-    .glass { padding:clamp(18px,4vw,44px); border-radius:22px; border:1px solid #ffffff24;
-      background:radial-gradient(ellipse at top left,#95ead41c,transparent 66%),linear-gradient(135deg,#20282a,#181b23) }
+    .first-open li::marker { color:#8ef0d8; font-weight:600 }
+    .glass { padding:clamp(18px,4vw,44px); border-radius:22px; border:1px solid #ffffff1f;
+      background:radial-gradient(ellipse at top left,#8ef0d81a,transparent 66%),linear-gradient(135deg,#182024,#12161d) }
     .glass h2 { margin-top:12px }
-    .glass p { max-width:64ch; margin-bottom:22px }
+    .glass p { max-width:66ch; margin-bottom:22px }
     .glass-links { display:flex; gap:12px 24px; flex-wrap:wrap; margin-top:22px }
-    .glass .preview { box-shadow:0 10px 28px #0003 }
-    .hero { background:radial-gradient(ellipse at 50% 30%,#358e751c,transparent 68%) }
-    .hero h1 span { color:#95ead4 }
-    .hero p { max-width:660px }
+    .glass .preview { box-shadow:0 10px 28px #0004 }
+    .compare-wrap { overflow-x:auto; margin-top:24px; border:1px solid #2f373c; border-radius:16px; background:#141a1e }
+    table { width:100%; border-collapse:collapse; text-align:left; font-size:15.5px }
+    th,td { padding:14px 18px; border-bottom:1px solid #262d32 }
+    th { color:#fafcfc; font-weight:650; background:#192126 }
+    td:nth-child(2) { color:#8ef0d8; font-weight:550 }
+    tr:last-child td { border-bottom:0 }
     .examples { margin:28px auto 0; max-width:660px; padding:0; border:0; min-width:0 }
     .examples legend { font-size:14px; color:#c0cacf; margin:auto; padding-bottom:10px }
-    .example-bar { display:flex; justify-content:center; gap:5px; background:#050506; padding:8px; border:1px solid #414648; border-radius:14px; width:fit-content; max-width:100%; margin:auto }
-    .example-bar label { position:relative; cursor:pointer; color:#eee; padding:6px clamp(10px,3vw,30px); border-radius:6px; background:#323436; font-size:16px; font-weight:550 }
+    .example-bar { display:flex; justify-content:center; gap:5px; background:#050506; padding:8px; border:1px solid #3c4246; border-radius:14px; width:fit-content; max-width:100%; margin:auto }
+    .example-bar label { position:relative; cursor:pointer; color:#eee; padding:6px clamp(10px,3vw,30px); border-radius:6px; background:#2b2f33; font-size:16px; font-weight:550 }
     .example-bar input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer }
-    .example-bar label:has(:checked) { background:#95ead4; color:#11231f }
+    .example-bar label:has(:checked) { background:#8ef0d8; color:#0d1c18 }
     .example-bar label:focus-within { outline:2px solid white; outline-offset:2px }
     .hero .examples p { margin:12px auto 0; color:#e1e7e6; font-size:16px; max-width:520px; min-height:3.1em }
     .example-work,.example-class { display:none }
@@ -78,132 +81,146 @@
     .examples:has(#work:checked) .example-work,.examples:has(#class:checked) .example-class { display:block }
     @supports not selector(:has(*)) { .examples { display:none } }
     nav { flex-wrap:wrap }
-    @media(max-width:420px) { .example-bar label { font-size:14px } .hero h1 { font-size:38px } }
-  @media (prefers-reduced-motion: no-preference) {
-  .brand:hover img { animation: ally-tip .55s ease-in-out; }
-  @keyframes ally-tip {
-    0%, 100% { transform: rotate(0); }
-    33% { transform: rotate(10deg); }
-    68% { transform: rotate(-3deg); }
-  }
-}
-</style>
+    code { padding:2px 6px; border-radius:5px; background:#1e262b; color:#d8f8ee; font-size:14px }
+    @media(max-width:720px) { ol { grid-template-columns:1fr } .preview { border-radius:10px } nav { gap:10px } .brand { font-size:16px; gap:8px } }
+    @media(max-width:420px) { .example-bar label { font-size:14px } .hero h1 { font-size:36px } }
+    @media (prefers-reduced-motion: no-preference) {
+      .brand:hover img { animation: ally-tip .55s ease-in-out; }
+      @keyframes ally-tip {
+        0%, 100% { transform: rotate(0); }
+        33% { transform: rotate(10deg); }
+        68% { transform: rotate(-3deg); }
+      }
+    }
+  </style>
 </head>
 <body>
   <header>
     <span class="brand"><img src="assets/studio.svg" alt="" width="36" height="36">Brim</span>
-    <nav><a href="#sessions">Sessions</a><a href="#preview">Preview</a><a href="#install">Install</a><a href="tips.html">Tips</a><a href="https://github.com/Caylum-Hudson/touch-bar-studio" class="nav-star">★ Star on GitHub</a></nav>
+    <nav><a href="#compare">Why Brim</a><a href="#preview">53 Widgets</a><a href="#sessions">Sessions</a><a href="#install">Install</a><a href="tips.html">Tips</a><a href="https://github.com/Caylum-Hudson/brim" class="nav-star">★ Star on GitHub</a></nav>
   </header>
   <main>
     <div class="hero">
-      <div class="eyebrow">Free &amp; open source · macOS 13 or later</div>
-      <h1>One shortcut bar.<br><span>Any Mac.</span></h1>
-      <p>Bring 53 widgets to your notch, float them above the Dock, or use your Touch Bar. Set up one button to open your apps and websites on a fresh Desktop and start a Focus with an Apple Shortcut.</p>
+      <div class="eyebrow">100% Free &amp; Open Source (MIT License) · macOS 13+</div>
+      <h1>Your Mac notch,<br><span>finally useful.</span></h1>
+      <p>Drop files into your notch, AirDrop in a flick, browse clipboard history, launch one-tap Study Sessions, and arrange 53 native widgets — on Apple Silicon Notch Macs, floating above the Dock, or on a physical Touch Bar.</p>
       <fieldset class="examples">
-        <legend>Pick a sample session to see what opens</legend>
+        <legend>Pick a sample session to see what opens in one tap</legend>
         <div class="example-bar">
           <label><input type="radio" name="session" id="study" checked>Study</label>
           <label><input type="radio" name="session" id="class">Lecture</label>
           <label><input type="radio" name="session" id="work">Work</label>
         </div>
         <div aria-live="polite">
-          <p class="example-study">Open Notes and Calendar, bring up Learn and Outlook in a new browser window, and silence notifications for an hour.</p>
-          <p class="example-class">Join the course site, open the lecture slides and start a timer for the next 50 minutes.</p>
-          <p class="example-work">Open your editor and Terminal, load the project board and GitHub, and switch on Work Focus.</p>
+          <p class="example-study">Create a fresh Desktop, open Notes and Calendar, load your course site and inbox in a new browser window, and switch on Study Focus.</p>
+          <p class="example-class">Join the course site, open your lecture slides, and start a 50-minute Focus timer.</p>
+          <p class="example-work">Open your editor and Terminal, load your project board and GitHub, and silence notifications with Work Focus.</p>
         </div>
       </fieldset>
       <div class="actions">
-        <a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download v0.19.0 ↓</a>
-        <a href="https://github.com/Caylum-Hudson/touch-bar-studio">View on GitHub ↗</a>
+        <a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">Download Brim v0.20.0 ↓</a>
+        <a href="https://github.com/Caylum-Hudson/brim">View on GitHub ↗</a>
       </div>
-      <p class="requirements">The download still says <strong>Touch Bar Studio</strong>. <a href="https://github.com/Caylum-Hudson/touch-bar-studio#build-from-source">Build Brim from source</a> for the new hat icon and upward-only hover.</p>
-      <p class="requirements">Free download · v0.19.0 · Intel and Apple silicon · <a href="#first-open">First-open instructions</a></p>
+      <p class="requirements">Free download · v0.20.0 · Universal (Apple Silicon &amp; Intel) · MIT License · <a href="#first-open">First-open instructions</a></p>
     </div>
-    <a href="screenshots/study-session.jpg"><img class="preview" src="screenshots/study-session.jpg" alt="Touch Bar Studio v0.18.0 with 45 widgets and Study session set to open a new Desktop with Notes and Calendar" width="2720" height="1720" fetchpriority="high"></a>
-    <section id="sessions">
-      <div class="eyebrow">Study mode &amp; Work mode</div>
-      <h2>What goes on your Desktop?</h2>
-      <ol>
-        <li><b>01</b><h3>Choose your apps and links</h3><p>Pick up to 12 apps and 20 websites per button. A single course link works just as well.</p></li>
-        <li><b>02</b><h3>Give them their own Space</h3><p>Choose <strong>Open on a new Desktop</strong> to start in Mission Control with a fresh browser window. Leave it off to stay on your current Desktop.</p></li>
-        <li><b>03</b><h3>Set your Focus</h3><p>Choose an Apple Shortcut for Do Not Disturb, a playlist or a timer. Review the actions once, then start the session with a tap.</p></li>
-      </ol>
-      <p>New Desktop needs Accessibility access. Window placement varies by app. Brim may close and reopen some app windows, including Spotify’s.</p>
-      <div class="glass-links"><a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#start-a-study-or-work-session">Set up your first session →</a></div>
+
+    <a href="screenshots/glass-Studio.jpg"><img class="preview" src="screenshots/glass-Studio.jpg" alt="Brim Liquid Glass Studio with customizable Notch Wings (File Shelf, AirDrop, Clipboard, Pin), Study mode, Now Playing, Window snap, Mic mute, Audio output, Weather, and Focus" width="2720" height="1720" fetchpriority="high"></a>
+
+    <section id="compare">
+      <div class="eyebrow">No subscriptions · No paywalls · MIT Open Source</div>
+      <h2>Everything paid notch apps lock behind a paywall — free forever.</h2>
+      <p>Built natively in Swift and AppKit with 0% idle CPU/GPU. Brim combines a Dynamic Island–style notch shelf with a full 53-widget visual builder and physical Touch Bar support.</p>
+      <div class="compare-wrap">
+        <table>
+          <thead>
+            <tr><th>Feature</th><th>Brim</th><th>Paid Notch Apps (NotchNook, Alcove, DynamicLake)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Price &amp; License</td><td>Free forever · MIT Open Source</td><td>$15–$25+ or subscription · Closed source</td></tr>
+            <tr><td>File Shelf &amp; AirDrop Zone</td><td>Included (drag files to the notch)</td><td>Paid</td></tr>
+            <tr><td>Clipboard History &amp; Scratchpad</td><td>Included (skips password managers)</td><td>Paid or unavailable</td></tr>
+            <tr><td>Customizable Notch Wings</td><td>Drag any of 53 widgets into Left / Right Wings</td><td>Fixed presets</td></tr>
+            <tr><td>One-tap Study &amp; Work Sessions</td><td>Apps + links + Focus on a fresh Desktop</td><td>Not included</td></tr>
+            <tr><td>Upward-only Notch Hover</td><td>Cross menu bar sideways without triggering</td><td>Often triggers by accident</td></tr>
+            <tr><td>Idle CPU / GPU</td><td>0% at rest</td><td>Varies</td></tr>
+            <tr><td>Physical Touch Bar &amp; Floating Bar</td><td>Included for all macOS 13+ Macs</td><td>Notch only</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
+
     <aside class="strip">
       <h2>Go up to open. Go across to pass.</h2>
-      <p>In the <strong>Brim source build</strong>, move up into the notch to open your bar. Move sideways between menu bar icons and it stays closed, even if you pause over the camera.</p>
-      <p>On either build, press <strong>⌥⇧T</strong> to show your widgets or drag a file to the top edge to use File Shelf or AirDrop. No camera notch? Use the drop-down at the top of your display or a floating bar above the Dock.</p>
-      <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#test-without-a-physical-touch-bar">Set up Notch Drop-Down →</a>
+      <p>Move your pointer <strong>up into the notch</strong> from below to open Brim. Cross sideways across your menu bar icons at any speed — even pausing over the camera — and Brim stays tucked away.</p>
+      <p>You can still click the notch, drag a file straight to the top edge for <strong>File Shelf</strong> or <strong>AirDrop</strong>, or press <strong>⌥⇧T</strong> (works without Accessibility access). No camera notch? Use the top-edge drop-down or a floating bar above the Dock.</p>
+      <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#test-without-a-physical-touch-bar">Set up Notch Drop-Down →</a>
     </aside>
-    <section id="install">
-      <h2>Install on your Mac</h2>
-      <p>Works on <strong>any Mac running macOS 13 or later</strong> — both Apple Silicon / Notch Macs and MacBook Pros with a physical Touch Bar. Or install via Homebrew: <code>brew tap caylum-hudson/tap &amp;&amp; brew install --cask touch-bar-studio</code>. <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">Follow the tutorial →</a></p>
+
+    <section id="preview" class="glass">
+      <div class="eyebrow">53 Built-In Widgets · Customizable Notch Wings</div>
+      <h2>Everything you actually want on your Notch or Touch Bar.</h2>
+      <p>Drag-and-drop File Shelf, AirDrop Zone, Clipboard History, Quick Scratchpad, Camera Mirror, Pin Open, Active Profile Pill, Window snap, Mic mute with a live red indicator, AirPods/Speakers output switcher, 120fps GPU Now Playing marquee, zero-key Weather, Up next, Network speed, Dark mode, Night Shift, Do Not Disturb, Sleep, pinned Apps with unread Dock badges, Quick Shortcuts, and split CPU / Memory / GPU / Temperature monitors.</p>
+      <a href="screenshots/glass-Browse.jpg"><img class="preview" src="screenshots/glass-Browse.jpg" width="2720" height="1720" loading="lazy" alt="Browse view showing all 53 widgets organized across Notch &amp; Shelf, Display &amp; keyboard, Navigation, Sound &amp; media, and Time &amp; status packs"></a>
+      <h3>First-run tutorial &amp; per-app native Touch Bar fallback</h3>
+      <p>Choose Liquid Glass or Solid on first launch. In Settings, pick which apps keep Apple’s native Touch Bar, or press ⌘B from the menu bar anytime.</p>
+      <div class="glass-links">
+        <a href="screenshots/glass-Setup.jpg">See first-run tutorial</a>
+        <a href="screenshots/settings-native-apps.jpg">See Settings &amp; native bar rules</a>
+        <a href="tips.html">Read tips &amp; hidden settings →</a>
+      </div>
+    </section>
+
+    <section id="sessions">
+      <div class="eyebrow">Study mode &amp; Work mode</div>
+      <h2>Launch your whole setup in one tap.</h2>
       <ol>
-        <li><b>01</b><h3>Open the disk image</h3><p><a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest/download/Touch-Bar-Studio.dmg">Download the DMG</a> and double-click it in Finder. Everything you need is included.</p></li>
-        <li><b>02</b><h3>Drag into Applications</h3><p>Drop Touch Bar Studio onto the Applications folder. Eject the disk image and open Studio from Applications.</p></li>
-        <li><b>03</b><h3>Start editing</h3><p>Use Studio straight away. For keyboard and media shortcuts, enable Accessibility when you’re ready.</p></li>
+        <li><b>01</b><h3>Choose your apps and links</h3><p>Pick up to 12 apps and 20 websites per button. A single course link works just as well.</p></li>
+        <li><b>02</b><h3>Give them their own Space</h3><p>Enable <strong>Open on a new Desktop</strong> to start in Mission Control with a fresh browser window.</p></li>
+        <li><b>03</b><h3>Set your Focus</h3><p>Attach an Apple Shortcut for Do Not Disturb, a playlist, or a timer. Review once, then launch in one tap.</p></li>
+      </ol>
+      <a href="screenshots/study-session.jpg"><img class="preview" src="screenshots/study-session.jpg" width="2720" height="1720" loading="lazy" alt="Study mode inspector in Brim with Open on a new Desktop, apps, course websites, and Study button on the bar"></a>
+      <div class="glass-links"><a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#start-a-study-or-work-session">Set up your first session →</a></div>
+    </section>
+
+    <section id="install">
+      <h2>Install Brim on your Mac</h2>
+      <p>Works on <strong>any Mac running macOS 13 or later</strong> — Apple Silicon Notch Macs, non-notch Macs, and MacBook Pros with a physical Touch Bar. Install via Homebrew: <code>brew tap caylum-hudson/tap &amp;&amp; brew install --cask brim</code>. <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Follow the tutorial →</a></p>
+      <ol>
+        <li><b>01</b><h3>Open the disk image</h3><p><a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">Download Brim.dmg</a> and double-click it in Finder. Everything you need is included.</p></li>
+        <li><b>02</b><h3>Drag into Applications</h3><p>Drop <strong>Brim</strong> onto the Applications folder. Eject the disk image and open Brim from Applications.</p></li>
+        <li><b>03</b><h3>Start customizing</h3><p>Hover up into your notch or press ⌥⇧T straight away. Enable Accessibility when you’re ready for keyboard and Window snap shortcuts.</p></li>
       </ol>
       <aside id="first-open" class="first-open">
-        <h3>Apple could not verify Touch Bar Studio?</h3>
-        <p>This version hasn’t been notarized by Apple. If you see “Touch Bar Studio” Not Opened, continue only if you trust the download and got it from <a href="https://github.com/Caylum-Hudson/touch-bar-studio/releases/latest">our GitHub release</a>.</p>
+        <h3>Apple could not verify Brim?</h3>
+        <p>This free open-source build is ad-hoc signed and hasn’t been notarized by Apple. If you see “Brim” Not Opened, continue only if you trust the download and got it from <a href="https://github.com/Caylum-Hudson/brim/releases/latest">our GitHub release</a>.</p>
         <ol>
           <li>Click <strong>Done</strong>. Leave <strong>Move to Bin</strong> alone.</li>
           <li>Open <strong>System Settings → Privacy &amp; Security</strong>.</li>
           <li>Scroll down to <strong>Security</strong>.</li>
-          <li>Find Touch Bar Studio and click <strong>Open Anyway</strong>.</li>
+          <li>Find <strong>Brim</strong> and click <strong>Open Anyway</strong>.</li>
           <li>Authenticate with Touch ID or your password and confirm <strong>Open</strong>.</li>
         </ol>
         <p>If macOS reports damage or malware, stop. <a href="https://support.apple.com/en-us/102445">Read Apple’s guidance on opening apps safely ↗</a></p>
       </aside>
     </section>
-    <section id="preview" class="glass">
-      <div class="eyebrow">New in v0.19.0 · 53 Built-In Widgets &amp; Notch Wings</div>
-      <h2>Everything you actually want on your Notch or Touch Bar.</h2>
-      <p>Drag-and-drop File Shelf, AirDrop Zone, Clipboard History, Quick Scratchpad, Camera Mirror, Pin Open, Active Profile Pill, Window snap, Mic mute with a live red indicator, AirPods/Speakers output switcher, Now Playing, zero-key Weather, Up next, Network speed, Dark mode, Night Shift, Do Not Disturb, Sleep, pinned Apps with unread badges, Quick Shortcuts, and split CPU / Memory / GPU / Temperature widgets — sized to match your hardware.</p>
-      <a href="screenshots/glass-Studio.jpg"><img class="preview" src="screenshots/glass-Studio.jpg" width="2720" height="1720" loading="lazy" alt="Liquid Glass Touch Bar Studio with 53 widgets including Notch Wings, File Shelf, AirDrop, Now Playing, Window snap, Mic mute, Audio output, Weather, CPU, Memory, and Dark mode"></a>
-      <h3>Browse all 53 widgets in five packs</h3>
-      <p>Press ⌘F in Studio or Browse to find any widget by name — including the new <strong>Notch &amp; Shelf</strong> pack. Try Liquid Glass during setup or switch to solid panels in Settings, and hide any pack without changing your saved bar.</p>
-      <a href="screenshots/glass-Browse.jpg"><img class="preview" src="screenshots/glass-Browse.jpg" width="1280" height="809" loading="lazy" alt="Browse view showing all 53 widgets organized across Notch & Shelf, Display & keyboard, Navigation, Sound & media, and Time & status packs"></a>
-      <h3>First-run tutorial &amp; per-app native fallback</h3>
-      <p>The tutorial opens on first launch. In Settings, choose which apps keep Apple’s native Touch Bar, or press ⌘B from the menu bar. When you switch apps quickly, Brim waits briefly before refreshing the layout to reduce flicker.</p>
-      <div class="glass-links">
-        <a href="screenshots/glass-Setup.jpg">See first-run tutorial</a>
-        <a href="screenshots/settings-native-apps.jpg">See per-app native bar settings</a>
-        <a href="tips.html">Read tips &amp; hidden settings →</a>
-      </div>
-    </section>
-    <section id="guide">
-      <h2>Make your first layout</h2>
-      <ol>
-        <li><b>01</b><h3>Pick a widget</h3><p>Search for Spotlight or open one of five packs. Drag an icon down to the preview or click its plus button.</p></li>
-        <li><b>02</b><h3>Make it fit</h3><p>Choose Auto-place evenly to use both edges. Select any widget to adjust its size or change its settings.</p></li>
-        <li><b>03</b><h3>Try it out</h3><p>Choose Apply &amp; Save in the Mac app. Turn the Touch Bar on and tap your new shortcut.</p></li>
-      </ol>
-    </section>
-    <section>
-      <h2>Make a button for your favorite shortcut.</h2>
-      <p>Turn on Developer mode in Settings, name your shortcut and choose its keys. Add it from My widgets. You can hide the editor again and keep your buttons.</p>
-      <p><a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#create-a-custom-widget">Create your first custom widget →</a></p>
-    </section>
+
     <section class="strip">
       <h2>Keep Apple’s controls &amp; app defaults.</h2>
-      <p>Select macOS Control Strip above the preview to keep Apple’s expandable controls on the right—or tell Brim to step aside automatically for specific apps from the menu bar (<strong>Use native bar in current app</strong>) or <strong>Settings</strong> so they keep their own built-in Touch Bar.</p>
-      <a href="screenshots/settings-native-apps.jpg"><img class="preview" src="screenshots/settings-native-apps.jpg" width="2720" height="1720" loading="lazy" alt="Touch Bar Studio v0.18.0 Settings showing macOS Control Strip, Apps that use Apple’s native Touch Bar, and Liquid Glass appearance"></a>
+      <p>Select macOS Control Strip above the preview to keep Apple’s expandable controls on the right—or tell Brim to step aside automatically for specific apps from the menu bar (<strong>Use native bar in current app</strong>, ⌘B) or <strong>Settings</strong>.</p>
+      <a href="screenshots/settings-native-apps.jpg"><img class="preview" src="screenshots/settings-native-apps.jpg" width="2720" height="1720" loading="lazy" alt="Brim v0.20.0 Settings showing macOS Control Strip, Apps that use Apple’s native Touch Bar, and Liquid Glass appearance"></a>
       <div class="glass-links">
-        <a href="screenshots/everyday-expanded.png">See the expanded preview →</a>
-        <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#5-keep-an-apps-native-touch-bar">Keep an app’s native bar →</a>
+        <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#5-keep-an-apps-native-touch-bar">Keep an app’s native bar →</a>
       </div>
     </section>
-    <p class="star-note">Free &amp; open source. If Brim makes your Touch Bar useful again, a <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ star on GitHub</a> helps other MacBook Pro owners find it.</p>
+
+    <p class="star-note">100% Free &amp; Open Source (MIT License). If Brim makes your Mac notch or Touch Bar genuinely useful, a <a href="https://github.com/Caylum-Hudson/brim">★ star on GitHub</a> helps more Mac users find it.</p>
   </main>
   <footer>
-    <span>Brim · Built on MTMR Designer and MTMR</span>
+    <span>Brim · MIT License · Built on MTMR Designer and MTMR</span>
     <span class="footer-links">
       <a href="tips.html">Tips &amp; hidden settings</a>
-      <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ Star on GitHub</a>
-      <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md#troubleshooting">Troubleshooting</a>
+      <a href="https://github.com/Caylum-Hudson/brim">★ Star on GitHub</a>
+      <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#troubleshooting">Troubleshooting</a>
     </span>
   </footer>
 </body>

@@ -7,7 +7,7 @@ if [[ -n "${STUDIO_NOTARY_PROFILE:-}" && "${STUDIO_SIGNING_IDENTITY:--}" == - ]]
   exit 1
 fi
 stage=$(mktemp -d "$PWD/local-build/package.XXXXXX")
-image="$stage/Touch-Bar-Studio.dmg"
+image="$stage/Brim.dmg"
 mount="$stage/mount"
 cleanup() {
   if mount | grep -Fq " on $mount ("; then
@@ -21,7 +21,7 @@ export STUDIO_APP_PATH="$stage/contents/Brim.app"
 export STUDIO_UNIVERSAL=1
 ./build-local.sh
 if [[ -n "${STUDIO_NOTARY_PROFILE:-}" ]]; then
-  app_zip="$stage/Touch-Bar-Studio.zip"
+  app_zip="$stage/Brim.zip"
   ditto -c -k --keepParent "$STUDIO_APP_PATH" "$app_zip"
   xcrun notarytool submit "$app_zip" --keychain-profile "$STUDIO_NOTARY_PROFILE" --wait
   xcrun stapler staple "$STUDIO_APP_PATH"
@@ -54,5 +54,5 @@ rm -rf local-build/release
 mkdir -p local-build/release
 mv "$image" local-build/release/
 (cd local-build/release
-shasum -a 256 Touch-Bar-Studio.dmg > SHA256SUMS.txt
+shasum -a 256 Brim.dmg > SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt)

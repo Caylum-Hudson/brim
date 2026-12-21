@@ -424,7 +424,7 @@ export default function StudioShell() {
           </div>}
         </div>
         <div className="tutorial-actions">
-          <a href="https://github.com/Caylum-Hudson/touch-bar-studio/blob/main/FIRST-RUN.md">Open full picture tutorial ↗</a>
+          <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Open full picture tutorial ↗</a>
           <button type="button" className="primary" onClick={finishSetup}>Start editing</button>
         </div>
       </section>
