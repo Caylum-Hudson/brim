@@ -7,7 +7,7 @@
 
 Tap **Study** before a lecture. Studio can create a new macOS Desktop, open Notes and Calendar, and bring up your course page and inbox in a fresh browser window. Add an Apple Shortcut to silence notifications until class ends.
 
-**New in v0.18.0:** The library now includes **45 built-in widgets** — Window snap, Mic mute, Audio output switcher, Now Playing, zero-key Weather, Up next, Network speed, Dark mode, Night Shift, Do Not Disturb, Sleep, pinned App & App block launchers with unread badges, Quick Apple Shortcuts, and standalone CPU / Memory / GPU / Temperature widgets — with true editor-to-Touch-Bar width parity so widgets match their real physical size without overlapping. Included in the [Mac installer](#install-on-your-mac).
+**New in v0.19.0:** **Notch Drop-Down Mode & Customizable Notch Wings** bring your entire widget bar to **any Mac** — including M1–M6 MacBooks without a Touch Bar. Hover under the camera notch, drag files to the top of the screen, or press **`⌥⇧T`** for a 120fps Dynamic Island-style drop-down with **53 built-in widgets** (including a drag-and-drop **File Shelf**, **AirDrop Zone**, **Clipboard History**, **Scratchpad**, **Camera Mirror**, **Active Profile Pill**, and **Pin Open**), all at **0% idle CPU/GPU**. Physical Touch Bar Macs work identically and are auto-detected on launch. Included in the [Mac installer](#install-on-your-mac).
 
 [![Study mode in Touch Bar Studio with Open on a new Desktop selected, Notes and Calendar, two university links and a Study button on the bar](docs/screenshots/study-session.jpg)](FIRST-RUN.md#start-a-study-or-work-session)
 
@@ -17,30 +17,33 @@ Tap **Study** before a lecture. Studio can create a new macOS Desktop, open Note
 
 New Desktop uses Accessibility to control Mission Control. Window placement depends on the app. Studio may close and reopen existing windows in some single-window apps, including Spotify. [Read the setup guide](FIRST-RUN.md#start-a-study-or-work-session) for details.
 
-**No physical Touch Bar?** Turn on [Settings → Touch Bar Simulator](FIRST-RUN.md#test-without-a-physical-touch-bar) to use your saved bar above the Dock. Click buttons, hold for a long press or drag sliders. These controls run real actions on your Mac.
+**No physical Touch Bar? You’re covered automatically.** On MacBooks with a notch (or any Mac running macOS 13+), Studio auto-enables **Notch Drop-Down Mode** — hover under the camera notch, drag files to the top edge, or press **`⌥⇧T`** to drop down your customizable wings and widget bar (or switch to a floating bottom bar in [Settings → Touch Bar Simulator](FIRST-RUN.md#test-without-a-physical-touch-bar)).
 
-## Customize your everyday Touch Bar
+## Customize your everyday Touch Bar & Notch
 
-**MacBook Pro with a Touch Bar · macOS 13 or later · Intel and Apple silicon · v0.18.0**
+**Any Mac (Notch Drop-Down or Physical Touch Bar) · macOS 13 or later · Intel and Apple silicon · v0.19.0**
 
-Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview, choose **Auto-place evenly**, then **Apply & Save**. Use the Touch Bar switch to return to Apple’s layout at any time.
+Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview or into the **Left / Right Notch Wings**, choose **Auto-place evenly**, then **Apply & Save**. Use the Touch Bar switch to return to Apple’s layout at any time.
 
-## What’s new in v0.18.0
+## What’s new in v0.19.0
 
-Touch Bar Studio now ships **45 built-in widgets** across four packs, with editor preview widths audited to match real physical Touch Bar widths so dynamic controls like Now Playing and Weather never expand over their neighbors.
+Touch Bar Studio now ships **53 built-in widgets** across five packs — adding a full **Notch Drop-Down Mode** with customizable **Left & Right Wings** for Apple Silicon and non-Touch Bar Macs while keeping physical Touch Bar behavior 100% untouched.
 
-![Liquid Glass Studio with 45 widgets including Now Playing, Window snap, Mic mute, Audio output, Weather, split CPU and Memory, and Dark mode on the Touch Bar preview](docs/screenshots/glass-Studio.jpg)
+![Liquid Glass Studio with 53 widgets including Notch Wings, File Shelf, AirDrop, Now Playing, Window snap, Mic mute, Audio output, Weather, split CPU and Memory, and Dark mode](docs/screenshots/glass-Studio.jpg)
 
-- **Window snapping, mic & audio controls.** Snap active windows (Left, Right, Maximize, Center) straight from the Touch Bar, mute your Mac microphone with a live red indicator, cycle Speakers / AirPods / HDMI with **Audio output**, and see Spotify or Apple Music tracks in **Now Playing**.
+- **Notch Drop-Down Mode (Dynamic Island for Mac).** Hover under the camera notch, drag files toward the top of your display, or press **`⌥⇧T`** (configurable global hotkey, no Accessibility required) to spring open your bar at 120fps with a smooth blur-fade retract and **0% idle CPU/GPU**.
+- **Customizable Notch Wings & 8 Notch/Shelf Modules.** Drag and drop **File Shelf**, **AirDrop Zone**, **Active Profile Pill**, **Pin Open**, **Quick Scratchpad**, **Camera Mirror**, **Clipboard History**, or **Mini Media** directly into the Left Wing, Right Wing, or Main Bar.
+- **Window snapping, mic, audio & 120fps Now Playing.** Snap active windows (Left, Right, Maximize, Center), mute your Mac microphone with a live red indicator, cycle Speakers / AirPods / HDMI with **Audio output**, and follow Spotify or Apple Music tracks on a smooth GPU **Now Playing** marquee.
 - **Pinned Apps, App blocks & Quick Shortcuts.** Pin any single Mac app (with optional label and unread Dock notification badge), group up to 12 apps in a compact **App block**, or trigger any Apple Shortcut with one tap.
 - **Zero-key Weather, Up next & split Mac monitors.** Check live local or city weather via Open-Meteo with no API key, glance at your next Calendar event or live **Network speed**, toggle **Dark mode / Night Shift / Do Not Disturb / Sleep**, or split **System Monitor** into standalone **CPU**, **Memory**, **GPU**, and **Temperature** widgets.
-- **Choose Glass or Solid.** The [first-run tutorial popup](docs/screenshots/glass-Setup.jpg) starts with Liquid Glass selected. Change it later in **Settings → Appearance → Liquid Glass**. Press **⌘F** in Studio or [Browse](docs/screenshots/glass-Browse.jpg) to search all 45 widgets by name.
+- **Choose Glass or Solid.** The [first-run tutorial popup](docs/screenshots/glass-Setup.jpg) starts with Liquid Glass selected. Change it later in **Settings → Appearance → Liquid Glass**. Press **⌘F** in Studio or [Browse](docs/screenshots/glass-Browse.jpg) to search all 53 widgets by name.
 - **First-run tutorial, Tips page & per-app native Touch Bar list.** A quick-start tutorial pops up on first install, a built-in **Tips** tab ([also on the web](https://caylum-hudson.github.io/touch-bar-studio/tips.html)) highlights harder-to-find gestures and shortcuts, and [Settings → Apps that use Apple’s native Touch Bar](docs/screenshots/settings-native-apps.jpg) lets you keep Apple’s built-in Touch Bar in specific apps (`⌘B`).
 
 ## What belongs on your bar?
 
 | If you want to… | Try these widgets |
 | --- | --- |
+| Turn your Mac notch into a shelf | File Shelf, AirDrop Zone, Clipboard History, Quick Scratchpad, Camera Mirror, Pin Open, Active Profile Pill, Mini Media |
 | Get to an app or window quickly | Window snap, App, App block, Dock, Spotlight, Mission Control, Shortcut |
 | Run calls & audio effortlessly | Mic mute, Audio output, Now Playing, Volume slider, Play / pause |
 | Keep track of your day | Up next, Weather (no API key), Focus timer, Clock, Date |

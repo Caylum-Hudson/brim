@@ -15,11 +15,24 @@ export function normalizeControlPackPreferences(value) {
     : [];
   // Older installations had one flat library. Treat missing preferences as that
   // complete library so an upgrade never hides controls from existing users.
+  let installed = value && Array.isArray(value.installed)
+    ? list(value.installed, validIds)
+    : [...defaultControlPackPreferences.installed];
+  const hidden = list(value?.hidden, validIds);
+  // Existing users with the full previous 4-pack library automatically receive
+  // the new Notch & Shelf pack unless they explicitly hid it.
+  if (
+    value
+    && Array.isArray(value.installed)
+    && !installed.includes('notch')
+    && !hidden.includes('notch')
+    && ['sound-media', 'display-keyboard', 'time-status', 'navigation'].every((id) => installed.includes(id))
+  ) {
+    installed = [...installed, 'notch'];
+  }
   return {
-    installed: value && Array.isArray(value.installed)
-      ? list(value.installed, validIds)
-      : [...defaultControlPackPreferences.installed],
-    hidden: list(value?.hidden, validIds),
+    installed,
+    hidden,
     favorites: list(value?.favorites, validKeys),
     addedAt: Object.fromEntries(Object.entries(value?.addedAt || {}).filter(([id, timestamp]) => validIds.has(id) && Number.isFinite(timestamp))),
   };

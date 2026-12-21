@@ -59,6 +59,7 @@ export default function StudioShell() {
   const [active,setActive] = useState('default');
   const [simulatorInfo,setSimulatorInfo] = useState('');
   const [simulator,setSimulator] = useState(false);
+  const [simulatorPrefs,setSimulatorPrefs] = useState({mode:'notch',notchStyle:'auto',trigger:'hover',hotkey:'optionShiftT',hideAfterTap:false});
   const [simulatorBusy,setSimulatorBusy] = useState(false);
   const [enabled,setEnabled] = useState(null);
   const [toggling,setToggling] = useState(false);
@@ -72,6 +73,7 @@ export default function StudioShell() {
   const [nativeBarApps,setNativeBarApps] = useState([]);
   const controlStripBusyRef=useRef(false);
   const simulatorBusyRef=useRef(false);
+  const simulatorPrefInFlightRef=useRef(0);
   const studioRequestRef=useRef(null);
   const refreshStudioRef=useRef(null);
   const studioWorkspaceFetchedRef=useRef(false);
@@ -114,9 +116,18 @@ export default function StudioShell() {
         setNativeBarApps(keepEqual(Array.isArray(r.nativeBarApps) ? r.nativeBarApps : []));
         setActive(r.activeProfile);
         setEnabled(r.enabled);
-        if (!simulatorBusyRef.current) {
+        if (!simulatorBusyRef.current && simulatorPrefInFlightRef.current === 0) {
           setSimulator(!!r.simulator);
           setSimulatorInfo(formatSimulatorInfo(r));
+          if (r.simulatorMode) {
+            setSimulatorPrefs(keepEqual({
+              mode: r.simulatorMode || 'notch',
+              notchStyle: r.simulatorNotchStyle || 'auto',
+              trigger: r.simulatorTrigger || 'hover',
+              hotkey: r.simulatorHotkey || 'optionShiftT',
+              hideAfterTap: Boolean(r.simulatorHideAfterTap),
+            }));
+          }
         }
         setKeyboardAccess(r.accessibilityTrusted ?? r.keyboardAccess ?? null);
         setEventPostingAllowed(r.eventPostingAllowed ?? null);
@@ -193,6 +204,27 @@ export default function StudioShell() {
     try {const result=await api('touchbar',{enabled:!enabled});setEnabled(result.enabled);setStatus(result.enabled?'Custom Touch Bar on':'Custom Touch Bar off · macOS controls restored');}
     finally {setToggling(false);}
   });
+  const updateSimulatorPrefs=useCallback(async patch=>{
+    simulatorPrefInFlightRef.current += 1;
+    setSimulatorPrefs(current=>({...current,...patch}));
+    try{
+      const result=await api('simulator',patch);
+      if (simulatorPrefInFlightRef.current === 1 && result.simulatorMode) {
+        setSimulatorPrefs({
+          mode: result.simulatorMode,
+          notchStyle: result.simulatorNotchStyle || 'auto',
+          trigger: result.simulatorTrigger || 'hover',
+          hotkey: result.simulatorHotkey || 'optionShiftT',
+          hideAfterTap: Boolean(result.simulatorHideAfterTap),
+        });
+      }
+    }catch(error){
+      setStatus(error.message);
+      refreshStudioRef.current?.().catch(()=>{});
+    }finally{
+      simulatorPrefInFlightRef.current = Math.max(0, simulatorPrefInFlightRef.current - 1);
+    }
+  },[]);
   const toggleSimulator=useCallback(async value=>{
     if(simulatorBusyRef.current || enabled===null) return;
     const previous=simulator;
@@ -461,11 +493,49 @@ export default function StudioShell() {
     {tab==='Settings' && <main className="settings-page">
       <div className="settings-heading"><h1>Settings</h1><small>Touch Bar Studio · v{appMetadata.version}</small></div>
       {native && <section><h2>Touch Bar Simulator</h2>
-        <label>Show a clickable bar above the Dock
+        <label>Enable on-screen Touch Bar (Notch Drop-Down or floating bar)
           <input type="checkbox" checked={simulator} disabled={simulatorBusy || enabled===null} onChange={e=>toggleSimulator(e.target.checked)}/>
         </label>
-        {simulator && <p>{simulatorInfo || 'Waiting for a visible layout'} · Right-click the bar to change width.</p>}
-        <p>Apply &amp; Save updates the floating bar. Click to run real actions, hold for a long press and drag sliders. The simulator replaces physical output while enabled.</p>
+        {simulator && <>
+          <label>Placement
+            <select value={simulatorPrefs.mode} disabled={simulatorBusy} onChange={e=>updateSimulatorPrefs({mode:e.target.value})}>
+              <option value="notch">Notch drop-down (auto-hide)</option>
+              <option value="bottom">Floating bar above Dock</option>
+            </select>
+          </label>
+          {simulatorPrefs.mode === 'notch' && <>
+            <label>Notch shape
+              <select value={simulatorPrefs.notchStyle} disabled={simulatorBusy} onChange={e=>updateSimulatorPrefs({notchStyle:e.target.value})}>
+                <option value="auto">Auto (Notch on MacBook · Pill on external)</option>
+                <option value="notch">Attached notch</option>
+                <option value="pill">Floating Dynamic Island pill</option>
+              </select>
+            </label>
+            <label>Open when
+              <select value={simulatorPrefs.trigger} disabled={simulatorBusy} onChange={e=>updateSimulatorPrefs({trigger:e.target.value})}>
+                <option value="hover">Hover camera notch, click, or hotkey</option>
+                <option value="click">Click notch or hotkey</option>
+                <option value="hotkey">Global hotkey only</option>
+              </select>
+            </label>
+            <label>Global hotkey
+              <select value={simulatorPrefs.hotkey} disabled={simulatorBusy} onChange={e=>updateSimulatorPrefs({hotkey:e.target.value})}>
+                <option value="optionShiftT">⌥⇧T (Option + Shift + T)</option>
+                <option value="optionSpace">⌥Space (Option + Space)</option>
+                <option value="controlSpace">⌃Space (Control + Space)</option>
+                <option value="commandShiftB">⌘⇧B (Command + Shift + B)</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            <label>Hide automatically after clicking a button
+              <input type="checkbox" checked={simulatorPrefs.hideAfterTap} disabled={simulatorBusy} onChange={e=>updateSimulatorPrefs({hideAfterTap:e.target.checked})}/>
+            </label>
+          </>}
+          <p>{simulatorInfo || 'Waiting for a visible layout'} · Right-click the bar to switch modes or change width.</p>
+        </>}
+        <p>{simulatorPrefs.mode === 'notch'
+          ? 'Move your mouse into the camera notch (or press your hotkey) to drop down your custom Touch Bar. Press Esc or move away to tuck it back in.'
+          : 'Apply & Save updates the floating bar above the Dock. Click to run real actions, hold for a long press, and drag sliders.'}</p>
       </section>}
       <section><h2>macOS Control Strip</h2>
         <label>Keep Apple’s expandable controls on the right

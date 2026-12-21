@@ -208,6 +208,8 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
 class CustomHeightButton: NSButton {
     private var pressedAt: TimeInterval?
     private var pendingClick: DispatchWorkItem?
+    private var hoverTrackingArea: NSTrackingArea?
+    fileprivate var isSimulatorHovered = false
 
     deinit {
         pendingClick?.cancel()
@@ -218,7 +220,9 @@ class CustomHeightButton: NSButton {
         pendingClick?.cancel()
         pendingClick = nil
         pressedAt = nil
+        isSimulatorHovered = false
         highlight(false)
+        needsDisplay = true
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -226,6 +230,45 @@ class CustomHeightButton: NSButton {
             cancelSimulatorInteraction()
         }
         super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = hoverTrackingArea {
+            removeTrackingArea(existing)
+            hoverTrackingArea = nil
+        }
+        guard window is StudioSimulator else { return }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        guard window is StudioSimulator else { return }
+        isSimulatorHovered = true
+        needsDisplay = true
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        if isSimulatorHovered {
+            isSimulatorHovered = false
+            needsDisplay = true
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        guard window is StudioSimulator else { return }
+        isSimulatorHovered = false
+        needsDisplay = true
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -311,9 +354,45 @@ class CustomButtonCell: NSButtonCell {
             super.drawBezel(withFrame:frame,in:controlView)
             return
         }
-        let color = parentItem?.backgroundColor ?? NSColor(white:0.22,alpha:1)
-        (isHighlighted ? color.highlight(withLevel:0.3) ?? color : color).setFill()
-        NSBezierPath(roundedRect:frame.insetBy(dx:0,dy:0.5),xRadius:5,yRadius:5).fill()
+        let hovered = (controlView as? CustomHeightButton)?.isSimulatorHovered == true
+        let pillRect = frame.insetBy(dx: 0.75, dy: 0.75)
+        let radius: CGFloat = min(9, pillRect.height / 2)
+        let path = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
+
+        if let customBg = parentItem?.backgroundColor {
+            let base = isHighlighted
+                ? (customBg.highlight(withLevel: 0.28) ?? customBg)
+                : hovered
+                    ? (customBg.highlight(withLevel: 0.14) ?? customBg)
+                    : customBg
+            let top = base.highlight(withLevel: 0.12) ?? base
+            let bottom = base.shadow(withLevel: 0.12) ?? base
+            NSGradient(starting: top, ending: bottom)?.draw(in: path, angle: 90)
+            NSColor(white: 1.0, alpha: hovered ? 0.28 : 0.16).setStroke()
+            path.lineWidth = 0.85
+            path.stroke()
+            return
+        }
+
+        if isHighlighted {
+            let mintTop = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.34)
+            let mintBottom = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.20)
+            NSGradient(starting: mintTop, ending: mintBottom)?.draw(in: path, angle: 90)
+            NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.62).setStroke()
+            path.lineWidth = 1.0
+            path.stroke()
+        } else {
+            let topAlpha: CGFloat = hovered ? 0.24 : 0.15
+            let bottomAlpha: CGFloat = hovered ? 0.14 : 0.08
+            let top = NSColor(white: 1.0, alpha: topAlpha)
+            let bottom = NSColor(white: 1.0, alpha: bottomAlpha)
+            NSGradient(starting: top, ending: bottom)?.draw(in: path, angle: 90)
+
+            // Crisp specular glass rim
+            NSColor(white: 1.0, alpha: hovered ? 0.30 : 0.14).setStroke()
+            path.lineWidth = 0.85
+            path.stroke()
+        }
     }
 
     override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {

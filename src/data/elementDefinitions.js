@@ -388,6 +388,86 @@ export const elementTypes = {
     },
     properties: ['shortcut', 'title'],
   },
+  notchProfile: {
+    type: 'notchProfile',
+    category: 'plugins',
+    label: 'Profile pill',
+    icon: 'person.crop.circle',
+    defaultTitle: '',
+    defaultProps: {
+      width: 112,
+    },
+  },
+  notchPin: {
+    type: 'notchPin',
+    category: 'plugins',
+    label: 'Pin notch',
+    icon: 'pin.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 38,
+    },
+  },
+  notchFileShelf: {
+    type: 'notchFileShelf',
+    category: 'plugins',
+    label: 'File shelf',
+    icon: 'tray.and.arrow.down.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 168,
+    },
+  },
+  notchAirDrop: {
+    type: 'notchAirDrop',
+    category: 'plugins',
+    label: 'AirDrop',
+    icon: 'antenna.radiowaves.left.and.right',
+    defaultTitle: '',
+    defaultProps: {
+      width: 88,
+    },
+  },
+  notchScratchpad: {
+    type: 'notchScratchpad',
+    category: 'plugins',
+    label: 'Scratchpad',
+    icon: 'note.text',
+    defaultTitle: '',
+    defaultProps: {
+      width: 84,
+    },
+  },
+  notchMirror: {
+    type: 'notchMirror',
+    category: 'plugins',
+    label: 'Camera mirror',
+    icon: 'web.camera.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 88,
+    },
+  },
+  notchClipboard: {
+    type: 'notchClipboard',
+    category: 'plugins',
+    label: 'Clipboard',
+    icon: 'list.clipboard.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 88,
+    },
+  },
+  notchMiniMedia: {
+    type: 'notchMiniMedia',
+    category: 'plugins',
+    label: 'Mini media',
+    icon: 'playpause.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 108,
+    },
+  },
   nightShift: {
     type: 'nightShift',
     category: 'plugins',

@@ -111,6 +111,32 @@ extension ItemType {
             return "com.toxblh.mtmr.swipe."
         case .upnext(from: _, to: _, maxToShow: _, autoResize: _, interval: _):
             return "com.connorgmeehan.mtmrup.next."
+        case .notchProfile:
+            return "com.toxblh.mtmr.notchProfile."
+        case .notchPin:
+            return "com.toxblh.mtmr.notchPin."
+        case .notchFileShelf:
+            return "com.toxblh.mtmr.notchFileShelf."
+        case .notchAirDrop:
+            return "com.toxblh.mtmr.notchAirDrop."
+        case .notchScratchpad:
+            return "com.toxblh.mtmr.notchScratchpad."
+        case .notchMirror:
+            return "com.toxblh.mtmr.notchMirror."
+        case .notchClipboard:
+            return "com.toxblh.mtmr.notchClipboard."
+        case .notchMiniMedia:
+            return "com.toxblh.mtmr.notchMiniMedia."
+        }
+    }
+
+    var isNotchWidget: Bool {
+        switch self {
+        case .notchProfile, .notchPin, .notchFileShelf, .notchAirDrop,
+             .notchScratchpad, .notchMirror, .notchClipboard, .notchMiniMedia:
+            return true
+        default:
+            return false
         }
     }
 }
@@ -155,6 +181,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var leftIdentifiers: [NSTouchBarItem.Identifier] = []
     var centerIdentifiers: [NSTouchBarItem.Identifier] = []
     var rightIdentifiers: [NSTouchBarItem.Identifier] = []
+    var leftWingIdentifiers: [NSTouchBarItem.Identifier] = []
+    var rightWingIdentifiers: [NSTouchBarItem.Identifier] = []
+    private var leftWingItems: [NSTouchBarItem] = []
+    private var rightWingItems: [NSTouchBarItem] = []
     var basicViewIdentifier = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollView.".appending(UUID().uuidString))
     var basicView: BasicView?
     private var simulatorInstance: StudioSimulator?
@@ -183,7 +213,16 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         resetStudioNavigation()
         reloadStandardConfig()
         setupControlStripPresence()
+        simulatorInstance?.syncHotKey()
         (NSApp.delegate as? AppDelegate)?.createMenu()
+    }
+
+    func applySimulatorPreferences(animateReveal: Bool = false) {
+        guard AppSettings.simulatorEnabled, AppSettings.touchBarEnabled else {
+            simulatorInstance?.clear()
+            return
+        }
+        simulatorInstance?.applyConfiguration(animateReveal: animateReveal)
     }
 
     private var expandedNativeSliderItem: NSTouchBarItem?
@@ -253,6 +292,12 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         leftIdentifiers = []
         centerIdentifiers = []
         rightIdentifiers = []
+        leftWingIdentifiers = []
+        rightWingIdentifiers = []
+        if navigationStack.isEmpty {
+            leftWingItems = []
+            rightWingItems = []
+        }
 
         loadItemDefinitions(jsonItems: jsonItems)
 
@@ -465,9 +510,25 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "HH-mm-ss"
         let time = dateFormatter.string(from: Date())
-        for (index, item) in jsonItems.enumerated() {
-            let identifierString = item.type.identifierBase.appending(time + "--" + UUID().uuidString)
-            let identifier = NSTouchBarItem.Identifier(identifierString)
+
+        let filteredItems: [BarItemDefinition]
+        if AppSettings.simulatorEnabled {
+            filteredItems = jsonItems
+        } else {
+            // Physical Touch Bar isolation: never load notch-only items or winged definitions.
+            filteredItems = jsonItems.filter { $0.notchZone == nil && !$0.type.isNotchWidget }
+        }
+
+        let leftWingDefs = AppSettings.simulatorEnabled ? filteredItems.filter { $0.notchZone == "leftWing" } : []
+        let rightWingDefs = AppSettings.simulatorEnabled ? filteredItems.filter { $0.notchZone == "rightWing" } : []
+        let mainDefs = AppSettings.simulatorEnabled ? filteredItems.filter { $0.notchZone == nil } : filteredItems
+
+        func makeIdentifier(for item: BarItemDefinition) -> NSTouchBarItem.Identifier {
+            NSTouchBarItem.Identifier(item.type.identifierBase.appending(time + "--" + UUID().uuidString))
+        }
+
+        for (index, item) in mainDefs.enumerated() {
+            let identifier = makeIdentifier(for: item)
             if case .pomodoro(workTime: _, restTime: _) = item.type {
                 // Keep runtime identifiers ephemeral for Touch Bar change checks;
                 // timer persistence uses a separate, profile-scoped identity.
@@ -485,6 +546,18 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                 centerIdentifiers.append(identifier)
             }
         }
+
+        for item in leftWingDefs {
+            let identifier = makeIdentifier(for: item)
+            itemDefinitions[identifier] = item
+            leftWingIdentifiers.append(identifier)
+        }
+
+        for item in rightWingDefs {
+            let identifier = makeIdentifier(for: item)
+            itemDefinitions[identifier] = item
+            rightWingIdentifiers.append(identifier)
+        }
     }
 
     func createItems(matching targetIdentifiers: Set<NSTouchBarItem.Identifier>? = nil) {
@@ -494,6 +567,30 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         for (identifier, definition) in itemDefinitions where allowed.contains(identifier) {
             let item = createItem(forIdentifier: identifier, definition: definition)
             items[identifier] = item
+        }
+
+        if AppSettings.simulatorEnabled {
+            if leftWingIdentifiers.isEmpty && rightWingIdentifiers.isEmpty {
+                if navigationStack.isEmpty || (leftWingItems.isEmpty && rightWingItems.isEmpty) {
+                    let dateFormatter = DateFormatter()
+                    dateFormatter.dateFormat = "HH-mm-ss"
+                    let time = dateFormatter.string(from: Date())
+                    leftWingItems = [
+                        NotchProfileBarItem(identifier: NSTouchBarItem.Identifier("com.toxblh.mtmr.notchProfile.default.\(time)--\(UUID().uuidString)")),
+                        NotchPinBarItem(identifier: NSTouchBarItem.Identifier("com.toxblh.mtmr.notchPin.default.\(time)--\(UUID().uuidString)"))
+                    ]
+                    rightWingItems = [
+                        NotchFileShelfBarItem(identifier: NSTouchBarItem.Identifier("com.toxblh.mtmr.notchFileShelf.default.\(time)--\(UUID().uuidString)")),
+                        NotchAirDropBarItem(identifier: NSTouchBarItem.Identifier("com.toxblh.mtmr.notchAirDrop.default.\(time)--\(UUID().uuidString)"))
+                    ]
+                }
+            } else {
+                leftWingItems = leftWingIdentifiers.compactMap { items[$0] }
+                rightWingItems = rightWingIdentifiers.compactMap { items[$0] }
+            }
+        } else {
+            leftWingItems = []
+            rightWingItems = []
         }
     }
 
@@ -521,6 +618,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     @objc private func presentTouchBar() {
         guard AppSettings.touchBarEnabled else { return }
         if AppSettings.simulatorEnabled {
+            simulator.setWingItems(left: leftWingItems, right: rightWingItems)
             if let expandedView = expandedNativeSliderItem?.view {
                 simulator.show(expandedView, keepStrip: false, touchBar: nil)
             } else if let view = basicView?.view {
@@ -708,6 +806,22 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = CustomButtonTouchBarItem(identifier:identifier,title:"Script disabled")
         case let .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize, interval: interval):
             barItem = UpNextScrubberTouchBarItem(identifier: identifier, interval: interval, from: from, to: to, maxToShow: maxToShow, autoResize: autoResize)
+        case .notchProfile:
+            barItem = NotchProfileBarItem(identifier: identifier)
+        case .notchPin:
+            barItem = NotchPinBarItem(identifier: identifier)
+        case .notchFileShelf:
+            barItem = NotchFileShelfBarItem(identifier: identifier)
+        case .notchAirDrop:
+            barItem = NotchAirDropBarItem(identifier: identifier)
+        case .notchScratchpad:
+            barItem = NotchScratchpadBarItem(identifier: identifier)
+        case .notchMirror:
+            barItem = NotchMirrorBarItem(identifier: identifier)
+        case .notchClipboard:
+            barItem = NotchClipboardBarItem(identifier: identifier)
+        case .notchMiniMedia:
+            barItem = NotchMiniMediaBarItem(identifier: identifier)
         }
 
         let isGroup: Bool = {

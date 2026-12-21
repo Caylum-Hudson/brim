@@ -16,7 +16,7 @@ test('Accessibility status follows the live permission state', () => {
 
 test('only everyday controls are offered, with live keyboard status', () => {
   const controls = controlCatalog.flatMap(group => group.controls);
-  assert.equal(controls.length, 45);
+  assert.equal(controls.length, 53);
   for (const control of controls) {
     assert.doesNotMatch(control.key, /resolve|lightroom|script/i);
     if (control.status.includes('Accessibility')) assert.match(getControlStatus(control, true), /^Accessibility granted/);

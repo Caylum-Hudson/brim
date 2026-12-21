@@ -7,7 +7,222 @@
 //
 
 import Cocoa
+import QuartzCore
 import ScriptingBridge
+
+/// Pure GPU-composited 120fps smooth sub-pixel marquee overlay (icon + scrolling text)
+/// using `CATextLayer` so AppKit never resets the Core Animation transform.
+private final class SmoothMarqueeView: NSView {
+    private let iconView = NSImageView(frame: .zero)
+    private let textContainer = CALayer()
+    private let fadeMaskLayer = CAGradientLayer()
+    private let primaryLayer = CATextLayer()
+    private let secondaryLayer = CATextLayer()
+
+    private var currentText: String = ""
+    private var disableMarquee: Bool = false
+    private var lastRenderedSize: CGSize = .zero
+    private var lastRenderedText: String?
+    private var lastRenderedDisableMarquee: Bool?
+    private var animationsPaused = false
+    private let separator = "   •   "
+    private let scrollSpeedPointsPerSecond: CGFloat = 28.0
+    private let textFont = NSFont.systemFont(ofSize: 13.0, weight: .medium)
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: currentText.isEmpty ? 44 : 152, height: 30)
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = true
+
+        iconView.imageScaling = .scaleProportionallyDown
+        addSubview(iconView)
+
+        textContainer.masksToBounds = true
+        layer?.addSublayer(textContainer)
+
+        fadeMaskLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
+        fadeMaskLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+        fadeMaskLayer.colors = [
+            NSColor.clear.cgColor,
+            NSColor.white.cgColor,
+            NSColor.white.cgColor,
+            NSColor.clear.cgColor,
+        ]
+
+        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        for tl in [primaryLayer, secondaryLayer] {
+            tl.contentsScale = scale
+            tl.font = textFont
+            tl.fontSize = textFont.pointSize
+            tl.foregroundColor = NSColor.white.cgColor
+            tl.alignmentMode = .left
+            tl.truncationMode = .end
+            tl.isWrapped = false
+            textContainer.addSublayer(tl)
+        }
+        secondaryLayer.isHidden = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        primaryLayer.contentsScale = scale
+        secondaryLayer.contentsScale = scale
+    }
+
+    func update(text: String, icon: NSImage?, disableMarquee: Bool) {
+        let emptinessChanged = self.currentText.isEmpty != text.isEmpty
+        self.currentText = text
+        self.disableMarquee = disableMarquee
+        self.iconView.image = icon
+        if emptinessChanged {
+            invalidateIntrinsicContentSize()
+        }
+        updateLayoutAndAnimation(force: true)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            stopAnimation()
+            lastRenderedText = nil
+        } else {
+            updateLayoutAndAnimation(force: true)
+        }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        animationsPaused = true
+        stopAnimation()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        animationsPaused = false
+        updateLayoutAndAnimation(force: true)
+    }
+
+    override func layout() {
+        super.layout()
+        updateLayoutAndAnimation(force: false)
+    }
+
+    private func stopAnimation() {
+        primaryLayer.removeAnimation(forKey: "smoothMarquee")
+        secondaryLayer.removeAnimation(forKey: "smoothMarquee")
+        textContainer.mask = nil
+    }
+
+    private func measureWidth(_ string: String) -> CGFloat {
+        let attrs: [NSAttributedString.Key: Any] = [.font: textFont]
+        return ceil((string as NSString).size(withAttributes: attrs).width)
+    }
+
+    private func updateLayoutAndAnimation(force: Bool) {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 4, h > 4 else { return }
+        if !force,
+           abs(lastRenderedSize.width - w) < 0.5,
+           abs(lastRenderedSize.height - h) < 0.5,
+           lastRenderedText == currentText,
+           lastRenderedDisableMarquee == disableMarquee {
+            return
+        }
+        lastRenderedSize = CGSize(width: w, height: h)
+        lastRenderedText = currentText
+        lastRenderedDisableMarquee = disableMarquee
+
+        stopAnimation()
+
+        let iconDim: CGFloat = 19
+        if currentText.isEmpty {
+            iconView.frame = NSRect(x: floor((w - iconDim) / 2), y: floor((h - iconDim) / 2), width: iconDim, height: iconDim)
+            primaryLayer.string = ""
+            secondaryLayer.string = ""
+            primaryLayer.isHidden = true
+            secondaryLayer.isHidden = true
+            return
+        }
+
+        iconView.frame = NSRect(x: 8, y: floor((h - iconDim) / 2), width: iconDim, height: iconDim)
+        let textX: CGFloat = 33
+        let availableWidth = max(0, w - textX - 8)
+        guard availableWidth > 6 else {
+            primaryLayer.isHidden = true
+            secondaryLayer.isHidden = true
+            return
+        }
+
+        let lineHeight: CGFloat = ceil(textFont.ascender - textFont.descender + 2)
+        let textY = floor((h - lineHeight) / 2)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        textContainer.frame = CGRect(x: textX, y: 0, width: availableWidth, height: h)
+        primaryLayer.isHidden = false
+
+        let textWidth = measureWidth(currentText)
+        if disableMarquee || textWidth <= availableWidth {
+            secondaryLayer.isHidden = true
+            primaryLayer.truncationMode = .end
+            primaryLayer.string = currentText
+            primaryLayer.frame = CGRect(x: 0, y: textY, width: availableWidth, height: lineHeight)
+            CATransaction.commit()
+            return
+        }
+
+        let cycleText = currentText + separator
+        let cycleWidth = measureWidth(cycleText)
+
+        primaryLayer.truncationMode = .none
+        secondaryLayer.truncationMode = .none
+        primaryLayer.string = cycleText
+        secondaryLayer.string = cycleText
+        secondaryLayer.isHidden = false
+
+        primaryLayer.frame = CGRect(x: 0, y: textY, width: cycleWidth + 4, height: lineHeight)
+        secondaryLayer.frame = CGRect(x: cycleWidth, y: textY, width: cycleWidth + 4, height: lineHeight)
+
+        fadeMaskLayer.frame = textContainer.bounds
+        let fadeFraction = min(0.14, max(0.05, 10.0 / max(1, availableWidth)))
+        fadeMaskLayer.locations = [
+            NSNumber(value: 0.0),
+            NSNumber(value: Double(fadeFraction)),
+            NSNumber(value: Double(1.0 - fadeFraction)),
+            NSNumber(value: 1.0),
+        ]
+        textContainer.mask = fadeMaskLayer
+        CATransaction.commit()
+
+        guard !animationsPaused, !isHiddenOrHasHiddenAncestor, window != nil else { return }
+
+        let duration = max(3.5, TimeInterval(cycleWidth / scrollSpeedPointsPerSecond))
+        let anim = CABasicAnimation(keyPath: "transform.translation.x")
+        anim.fromValue = 0.0
+        anim.toValue = -cycleWidth
+        anim.duration = duration
+        anim.repeatCount = .infinity
+        anim.isRemovedOnCompletion = false
+        anim.timingFunction = CAMediaTimingFunction(name: .linear)
+
+        primaryLayer.add(anim, forKey: "smoothMarquee")
+        secondaryLayer.add(anim, forKey: "smoothMarquee")
+    }
+}
 
 class MusicBarItem: CustomButtonTouchBarItem {
     private enum Player: String {
@@ -28,19 +243,21 @@ class MusicBarItem: CustomButtonTouchBarItem {
         Player.Safari,
     ]
     
-    private static let maxVisibleTitleCharacters = 18
     private let interval: TimeInterval
     private let disableMarquee: Bool
     private var songTitle: String?
-    private var marqueeBuffer: [Character] = []
-    private var marqueeOffset: Int = 0
-    private var timer: Timer?
+    private var currentIcon: NSImage?
+    private let marqueeView = SmoothMarqueeView(frame: .zero)
     private var pollTimer: Timer?
     private let stateLock = NSLock()
     private var _isInvalidated = false
     private var _isUpdating = false
     private let queryQueue = DispatchQueue(label: "com.toxblh.mtmr.music.query", qos: .utility)
     private let iconSize = NSSize(width: 21, height: 21)
+
+    override var studioNaturalContentWidth: CGFloat {
+        return (songTitle?.isEmpty == false) ? 152 : 44
+    }
 
     private var isInvalidated: Bool {
         stateLock.lock()
@@ -51,10 +268,16 @@ class MusicBarItem: CustomButtonTouchBarItem {
     init(identifier: NSTouchBarItem.Identifier, interval: TimeInterval, disableMarquee: Bool) {
         self.interval = max(0.5, interval)
         self.disableMarquee = disableMarquee
+        self.currentIcon = Self.defaultIcon()
 
         super.init(identifier: identifier, title: "")
         isBordered = false
-        image = Self.defaultIcon()
+        image = nil
+        installMarqueeView()
+
+        self.finishViewConfiguration = { [weak self] in
+            self?.installMarqueeView()
+        }
 
         actions = [
             ItemAction(trigger: .singleTap) { [weak self] in self?.playPause() },
@@ -63,6 +286,23 @@ class MusicBarItem: CustomButtonTouchBarItem {
         ]
 
         refreshAndSchedule()
+    }
+
+    private func installMarqueeView() {
+        guard let button = view as? NSButton else { return }
+        button.image = nil
+        button.title = ""
+        if marqueeView.superview !== button {
+            marqueeView.translatesAutoresizingMaskIntoConstraints = false
+            button.addSubview(marqueeView)
+            NSLayoutConstraint.activate([
+                marqueeView.leadingAnchor.constraint(equalTo: button.leadingAnchor),
+                marqueeView.trailingAnchor.constraint(equalTo: button.trailingAnchor),
+                marqueeView.topAnchor.constraint(equalTo: button.topAnchor),
+                marqueeView.bottomAnchor.constraint(equalTo: button.bottomAnchor),
+            ])
+        }
+        marqueeView.update(text: songTitle ?? "", icon: currentIcon ?? Self.defaultIcon(), disableMarquee: disableMarquee)
     }
 
     private static func defaultIcon() -> NSImage? {
@@ -77,22 +317,6 @@ class MusicBarItem: CustomButtonTouchBarItem {
         return fallback
     }
 
-    private static func clippedTitle(_ text: String) -> String {
-        guard text.count > maxVisibleTitleCharacters else { return text }
-        return String(text.prefix(maxVisibleTitleCharacters - 1)) + "…"
-    }
-
-    @objc func marquee() {
-        guard marqueeBuffer.count > Self.maxVisibleTitleCharacters else { return }
-        marqueeOffset = (marqueeOffset + 1) % marqueeBuffer.count
-        var slice = ""
-        slice.reserveCapacity(Self.maxVisibleTitleCharacters)
-        for i in 0..<Self.maxVisibleTitleCharacters {
-            slice.append(marqueeBuffer[(marqueeOffset + i) % marqueeBuffer.count])
-        }
-        title = " " + slice
-    }
-
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
@@ -101,8 +325,6 @@ class MusicBarItem: CustomButtonTouchBarItem {
         stateLock.lock()
         _isInvalidated = true
         stateLock.unlock()
-        timer?.invalidate()
-        timer = nil
         pollTimer?.invalidate()
         pollTimer = nil
     }
@@ -342,30 +564,14 @@ class MusicBarItem: CustomButtonTouchBarItem {
                     return
                 }
                 self.songTitle = resolvedTitle
-                self.timer?.invalidate()
-                self.timer = nil
-                self.marqueeBuffer = []
-                self.marqueeOffset = 0
-
-                if resolvedTitle.isEmpty {
-                    self.title = ""
-                    self.image = Self.defaultIcon()
-                    self.view.toolTip = "Now Playing"
-                } else {
-                    self.view.toolTip = resolvedTitle
-                    if self.disableMarquee || resolvedTitle.count <= Self.maxVisibleTitleCharacters {
-                        self.title = " " + Self.clippedTitle(resolvedTitle)
-                    } else {
-                        self.marqueeBuffer = Array(resolvedTitle + "   •   ")
-                        self.marqueeOffset = 0
-                        self.title = " " + String(self.marqueeBuffer.prefix(Self.maxVisibleTitleCharacters))
-                        self.timer = Timer.scheduledTimer(withTimeInterval: 0.28, repeats: true) { [weak self] _ in
-                            self?.marquee()
-                        }
-                        self.timer?.tolerance = 0.05
-                    }
-                    self.image = appIcon
-                }
+                self.currentIcon = resolvedTitle.isEmpty ? Self.defaultIcon() : appIcon
+                self.view.toolTip = resolvedTitle.isEmpty ? "Now Playing" : resolvedTitle
+                self.marqueeView.update(
+                    text: resolvedTitle,
+                    icon: self.currentIcon,
+                    disableMarquee: self.disableMarquee
+                )
+                self.studioContentWidthDidChange?()
             }
         }
     }

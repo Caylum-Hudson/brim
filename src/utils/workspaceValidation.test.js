@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { restoreWorkspaceProfiles, workspaceImportError } from './workspaceValidation.js';
+import { generateJSON, parseJSON } from './jsonGenerator.js';
 
 test('automatic System Monitor width survives a saved workspace reload', () => {
   const monitor = {type:'systemMonitor',autoFitContent:true,width:null};
@@ -245,4 +246,61 @@ test('appButton, appBlock, windowSnap, quickShortcut, and weather city validatio
     w.profiles.default.items = [bad];
     assert.ok(workspaceImportError(w), `Expected validation error for ${JSON.stringify(bad)}`);
   }
+});
+
+test('notch wing placement validates top-level types, rejects invalid zones and nested children, and round-trips JSON', () => {
+  const notchTypes = [
+    'notchProfile',
+    'notchPin',
+    'notchFileShelf',
+    'notchAirDrop',
+    'notchScratchpad',
+    'notchMirror',
+    'notchClipboard',
+    'notchMiniMedia',
+  ];
+
+  const ok = validWorkspace();
+  ok.profiles.default.items = notchTypes.map((type, index) => ({
+    type,
+    notchZone: index % 2 === 0 ? 'leftWing' : 'rightWing',
+  }));
+  assert.equal(workspaceImportError(ok), null);
+
+  for (const invalidZone of ['center', 'top', '', null, 123, true]) {
+    const w = validWorkspace();
+    w.profiles.default.items = [{ type: 'notchPin', notchZone: invalidZone }];
+    assert.match(workspaceImportError(w), /Unsupported notch zone/);
+  }
+
+  const nested = validWorkspace();
+  nested.profiles.default.items = [
+    { type: 'group', items: [{ type: 'play', notchZone: 'leftWing' }] },
+  ];
+  assert.match(
+    workspaceImportError(nested),
+    /Notch wing placement is only supported on top-level widgets\./,
+  );
+
+  const deepNested = validWorkspace();
+  deepNested.profiles.default.items = [
+    { type: 'group', items: [{ type: 'group', items: [{ type: 'notchMirror', notchZone: 'rightWing' }] }] },
+  ];
+  assert.match(
+    workspaceImportError(deepNested),
+    /Notch wing placement is only supported on top-level widgets\./,
+  );
+
+  // generateJSON / parseJSON round-trip preserves valid notchZone and strips invalid notchZone
+  const sourceItems = [
+    { id: '1', type: 'notchPin', notchZone: 'leftWing' },
+    { id: '2', type: 'notchClipboard', notchZone: 'rightWing' },
+    { id: '3', type: 'play', notchZone: 'invalidZone' },
+  ];
+  const serialized = generateJSON(sourceItems);
+  const parsed = parseJSON(serialized);
+  assert.equal(parsed.error, null);
+  assert.equal(parsed.items[0].notchZone, 'leftWing');
+  assert.equal(parsed.items[1].notchZone, 'rightWing');
+  assert.equal('notchZone' in parsed.items[2], false);
 });

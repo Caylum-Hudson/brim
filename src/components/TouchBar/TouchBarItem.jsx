@@ -40,18 +40,118 @@ function useAppIconInfos(bundleIds, native) {
   return bundleIds.map(id => ({bundleId: id, ...(appIconCache.get(id) || {name: id.split('.').pop() || id, iconData: ''})}));
 }
 
+const NOTCH_ITEM_META = {
+  notchProfile: { label: 'Profile', iconOnly: false },
+  notchPin: { label: 'Pin', iconOnly: true },
+  notchFileShelf: { label: 'Drop files', iconOnly: false },
+  notchAirDrop: { label: 'AirDrop', iconOnly: false },
+  notchScratchpad: { label: 'Note', iconOnly: false },
+  notchMirror: { label: 'Mirror', iconOnly: false },
+  notchClipboard: { label: 'Clips', iconOnly: false },
+  notchMiniMedia: { label: 'Mini media', iconOnly: false },
+};
+
+function NotchItemIcon({ type }) {
+  const props = {
+    width: 13,
+    height: 13,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': true,
+  };
+  switch (type) {
+    case 'notchProfile':
+      return (
+        <svg {...props}>
+          <circle cx="8" cy="5.5" r="2.75" />
+          <path d="M2.75 13.5c.7-2.6 2.8-4 5.25-4s4.55 1.4 5.25 4" />
+        </svg>
+      );
+    case 'notchPin':
+      return (
+        <svg {...props}>
+          <path d="M6 2.5h4l-.6 4 2.1 2v1.2H4.5V8.5l2.1-2L6 2.5z" />
+          <path d="M8 9.7v4" />
+        </svg>
+      );
+    case 'notchFileShelf':
+      return (
+        <svg {...props}>
+          <path d="M2.5 9.25v3a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-3" />
+          <path d="M8 2.5v6.75" />
+          <path d="m5.5 6.75 2.5 2.5 2.5-2.5" />
+        </svg>
+      );
+    case 'notchAirDrop':
+      return (
+        <svg {...props}>
+          <circle cx="8" cy="8.5" r="1.2" fill="currentColor" stroke="none" />
+          <path d="M5.4 10.9a3.5 3.5 0 1 1 5.2 0" />
+          <path d="M3.3 12.8a6 6 0 1 1 9.4 0" />
+        </svg>
+      );
+    case 'notchScratchpad':
+      return (
+        <svg {...props}>
+          <rect x="3" y="2.5" width="10" height="11" rx="2" />
+          <path d="M5.75 6h4.5M5.75 8.5h4.5M5.75 11h2.75" />
+        </svg>
+      );
+    case 'notchMirror':
+      return (
+        <svg {...props}>
+          <rect x="2.25" y="4" width="11.5" height="8.5" rx="2" />
+          <circle cx="8" cy="8.25" r="2.2" />
+        </svg>
+      );
+    case 'notchClipboard':
+      return (
+        <svg {...props}>
+          <rect x="3.25" y="3.5" width="9.5" height="10.25" rx="1.75" />
+          <path d="M6 3.5v-.75a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v.75" />
+          <path d="M5.75 7.5h4.5M5.75 10h3" />
+        </svg>
+      );
+    case 'notchMiniMedia':
+      return (
+        <svg {...props}>
+          <path d="M6.25 11.75V4.5l6.5-1.5v7.25" />
+          <circle cx="4.75" cy="11.75" r="1.5" />
+          <circle cx="11.25" cy="10.25" r="1.5" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
+
 // Get display content for an item based on its type
 function getItemDisplay(item, definition) {
   const type = item.type;
+  const notchMeta = Object.hasOwn(NOTCH_ITEM_META, type) ? NOTCH_ITEM_META[type] : null;
 
   // Handle items with custom images
   if (item.image?.base64) {
     return { type: 'image', content: `data:image/png;base64,${item.image.base64}` };
   }
 
-  // Handle items with custom titles (preserve icon+label rendering for appButton and quickShortcut)
-  if (item.title && item.title.trim() && type !== 'appButton' && type !== 'quickShortcut') {
+  // Handle items with custom titles (preserve icon+label rendering for appButton, quickShortcut, and notch* items)
+  if (item.title && item.title.trim() && type !== 'appButton' && type !== 'quickShortcut' && !notchMeta) {
     return { type: 'text', content: item.title };
+  }
+
+  if (notchMeta) {
+    const customTitle = item.title?.trim();
+    return {
+      type: 'notch',
+      notchType: type,
+      iconOnly: notchMeta.iconOnly && !customTitle,
+      content: customTitle || notchMeta.label,
+    };
   }
 
   if (item.image?.studioSymbol) return {type:'icon', controlType:item.image.studioSymbol};
@@ -160,9 +260,10 @@ function getItemDisplay(item, definition) {
   }
 }
 
-export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu, dragScale = 1 }) {
+export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu, dragScale = 1, inNotchWing = false }) {
   const {native} = useRuntimePermissions();
   const definition = getElementDefinition(item.type);
+  const notchMeta = Object.hasOwn(NOTCH_ITEM_META, item.type) ? NOTCH_ITEM_META[item.type] : null;
   const previewBundleIds = item.type === 'appButton'
     ? (item.bundleId?.trim() ? [item.bundleId.trim()] : [])
     : item.type === 'appBlock' && Array.isArray(item.apps)
@@ -194,12 +295,12 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
     opacity: isDragging ? 0.5 : 1,
   };
 
-  if (!definition) {
+  if (!definition && !notchMeta) {
     return (
       <div
         ref={setNodeRef}
         style={style}
-        className={`touchbar-item unknown ${isSelected ? 'selected' : ''}`}
+        className={`touchbar-item unknown ${inNotchWing ? 'in-notch-wing' : ''} ${isSelected ? 'selected' : ''}`}
         onClick={onSelect}
         onContextMenu={onContextMenu}
         {...attributes}
@@ -224,6 +325,7 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
   const classNames = [
     'touchbar-item',
     `type-${item.type}`,
+    inNotchWing ? 'in-notch-wing' : '',
     isSelected ? 'selected' : '',
     isDragging ? 'dragging' : '',
     (item.bordered ?? (item.type !== 'timeButton')) === false ? 'no-border' : '',
@@ -236,7 +338,7 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
   // Inline styles for custom properties
   const itemStyle = {
     ...style,
-    width: Number.isFinite(item.width) ? `${item.width}px` : undefined,
+    width: !inNotchWing && Number.isFinite(item.width) ? `${item.width}px` : undefined,
     backgroundColor: validColor(item.background) ? item.background : undefined,
   };
 
@@ -360,6 +462,16 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
       );
     }
 
+    // Notch wing module display
+    if (display.type === 'notch') {
+      return (
+        <>
+          <span className="notch-item-icon"><NotchItemIcon type={display.notchType} /></span>
+          {!display.iconOnly && <span className="touchbar-item-title">{display.content}</span>}
+        </>
+      );
+    }
+
     // Icon display
     if (display.type === 'icon') {
       return <ControlIcon type={display.controlType} className="touchbar-icon" />;
@@ -378,11 +490,11 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
       onContextMenu={onContextMenu}
       title={item.type === 'systemMonitor'
         ? `${item.runtimePreview ? 'Live readings from the current Touch Bar' : 'Illustrative preview only'}; selected readings: ${selectedSystemMonitorMetrics(item).map(metric => ({cpu:'CPU usage',gpu:'GPU usage',memory:'Memory usage',temperature:'CPU temperature'})[metric]).join(', ') || 'none'}`
-        : item.type === 'battery' ? 'Battery percentage appears on the physical Touch Bar' : ['cpu', 'ramUsage', 'gpuUsage', 'boardTemperature', 'cpuTemperature'].includes(item.type) ? 'Illustrative preview only' : undefined}
+        : item.type === 'battery' ? 'Battery percentage appears on the physical Touch Bar' : ['cpu', 'ramUsage', 'gpuUsage', 'boardTemperature', 'cpuTemperature'].includes(item.type) ? 'Illustrative preview only' : notchMeta?.iconOnly ? (item.title?.trim() || notchMeta.label) : undefined}
       {...attributes}
       {...listeners}
       onKeyDown={handleKeyDown}
-      aria-label={`${getControlInfo(item.type,item)?.label || definition.label}${item.title ? `: ${item.title}` : item.type === 'systemMonitor' ? `: ${selectedSystemMonitorMetrics(item).join(', ') || 'icon only'}` : ''} — ${item.type === 'systemMonitor' && item.runtimePreview ? 'live readings from the current Touch Bar' : 'editor preview'}`}
+      aria-label={`${getControlInfo(item.type,item)?.label || definition?.label || notchMeta?.label || item.type}${item.title ? `: ${item.title}` : item.type === 'systemMonitor' ? `: ${selectedSystemMonitorMetrics(item).join(', ') || 'icon only'}` : ''} — ${item.type === 'systemMonitor' && item.runtimePreview ? 'live readings from the current Touch Bar' : 'editor preview'}`}
     >
       {renderContent()}
       {isSelected && <div className="selection-indicator" />}

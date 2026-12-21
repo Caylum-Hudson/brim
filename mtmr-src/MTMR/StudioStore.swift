@@ -148,14 +148,15 @@ final class StudioStore {
         "brightnessUp","illuminationDown","illuminationUp","timeButton","pomodoro","battery","systemMonitor",
         "inputsource","dock","appButton","appBlock","windowSnap","micMute","audioOutput","quickShortcut","staticButton","group","escape","delete","exitTouchbar","cpu","ramUsage",
         "gpuUsage","cpuTemperature","boardTemperature","weather","yandexWeather","currency","upnext",
-        "music","nightShift","darkMode","dnd","network","sleep","displaySleep","close"
+        "music","nightShift","darkMode","dnd","network","sleep","displaySleep","close",
+        "notchProfile","notchPin","notchFileShelf","notchAirDrop","notchScratchpad","notchMirror","notchClipboard","notchMiniMedia"
     ]
     private static let controlKeys: Set<String> = [
         "type","title","width","align","bordered","background","matchAppId","studioId","studioPreviewSignature",
         "studioPosition","studioGap","autoFitContent","image","actions","action","longAction","keycode","longKeycode",
         "modifiers","longModifiers","url","longUrl","items","formatTemplate","locale","timeZone","workTime",
         "restTime","metrics","autoResize","filter","bundleId","showLabel","apps","mode","shortcut","city","refreshInterval","units","api_key","icon_type","from","to",
-        "maxToShow","flip","full","disableMarquee"
+        "maxToShow","flip","full","disableMarquee","notchZone"
     ]
 
     // Count groups and their descendants before filtering or decoding any widgets.
@@ -245,7 +246,7 @@ final class StudioStore {
         "action","longAction","url","longUrl","keycode","longKeycode","modifiers","longModifiers"
     ]
 
-    private func filteredItems(_ items: [[String:Any]], archived: Bool) -> [[String:Any]] {
+    private func filteredItems(_ items: [[String:Any]], archived: Bool, depth: Int = 0) -> [[String:Any]] {
         items.compactMap { original in
             let target = (original["matchAppId"] as? String ?? "").lowercased()
             guard let type = original["type"] as? String, Self.controlTypes.contains(type) || (archived && archivedControl(type)),
@@ -357,8 +358,17 @@ final class StudioStore {
                     item.removeValue(forKey: "city")
                 }
             }
+            if depth > 0 {
+                item.removeValue(forKey: "notchZone")
+            } else if let rawZone = item["notchZone"] {
+                if let zone = rawZone as? String, zone == "leftWing" || zone == "rightWing" {
+                    item["notchZone"] = zone
+                } else {
+                    item.removeValue(forKey: "notchZone")
+                }
+            }
             if type == "group", let children = item["items"] as? [[String:Any]] {
-                item["items"] = filteredItems(children, archived:archived)
+                item["items"] = filteredItems(children, archived: archived, depth: depth + 1)
             } else { item.removeValue(forKey:"items") }
             return item
         }

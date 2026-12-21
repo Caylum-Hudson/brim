@@ -831,6 +831,12 @@ enum StudioControlChecks {
             else { UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth") }
         }
         UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth")
+        let savedMode = UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.simulatorMode")
+        defer {
+            if let savedMode { UserDefaults.standard.set(savedMode, forKey: "nz.caylum.touchbarstudio.simulatorMode") }
+            else { UserDefaults.standard.removeObject(forKey: "nz.caylum.touchbarstudio.simulatorMode") }
+        }
+        AppSettings.simulatorMode = "bottom"
         let screen = NSRect(x:100,y:40,width:900,height:700)
         let frame = StudioSimulator.panelFrame(in:screen)
         precondition(screen.contains(frame) && frame.midX == screen.midX && frame.minY == 48)
@@ -866,12 +872,20 @@ enum StudioControlChecks {
             content.cacheDisplay(in:content.bounds,to:bitmap)
             try! bitmap.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:file))
         }
-        let strip = panel.contentView?.subviews.first { $0.identifier?.rawValue == "simulator.strip" }
+        func findStrip(in root: NSView?) -> NSView? {
+            guard let root else { return nil }
+            if root.identifier?.rawValue == "simulator.strip" { return root }
+            for child in root.subviews {
+                if let match = findStrip(in: child) { return match }
+            }
+            return nil
+        }
+        let strip = findStrip(in: panel.contentView)
         let arrow = strip?.subviews.first as? NSButton
         precondition(arrow?.tag == -1 && (arrow?.bounds.width ?? 0) > 20)
         arrow?.performClick(nil)
         precondition(row.isHidden || row.isHiddenOrHasHiddenAncestor)
-        let expanded = panel.contentView?.subviews.first { $0.identifier?.rawValue == "simulator.strip" }
+        let expanded = findStrip(in: panel.contentView)
         precondition(expanded != nil && expanded!.frame.minX == 10 && abs(expanded!.frame.maxX - (panel.frame.width - 10)) < 0.5,
                      "Expanded simulator Control Strip must have symmetric 10 pt margins")
         (expanded?.subviews.first as? NSButton)?.performClick(nil)
@@ -887,9 +901,116 @@ enum StudioControlChecks {
             }
         }
         panel.layoutContents(forPanelWidth: 140)
-        let clampedStrip = panel.contentView?.subviews.first { $0.identifier?.rawValue == "simulator.strip" }
+        let clampedStrip = findStrip(in: panel.contentView)
         precondition((clampedStrip?.frame.minX ?? -1) >= 10, "Narrow simulator strip must never have negative minX")
         UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth")
+
+        // Notch Drop-Down geometry, paths, and expand/collapse transitions
+        let notchGeo = NotchGeometry(
+            hasNotch: true,
+            notchWidth: 204,
+            notchHeight: 37,
+            screenFrame: NSRect(x: 0, y: 0, width: 1512, height: 982),
+            visibleFrame: NSRect(x: 0, y: 60, width: 1512, height: 885)
+        )
+        let collapsedNotch = StudioSimulator.notchCollapsedFrame(for: notchGeo, style: .attachedNotch)
+        let expandedNotch = StudioSimulator.notchExpandedFrame(for: notchGeo, preferred: 1085, style: .attachedNotch)
+        precondition(collapsedNotch.maxY == notchGeo.screenFrame.maxY && collapsedNotch.width >= notchGeo.notchWidth,
+                     "Collapsed attached notch must anchor flush to screen top")
+        precondition(expandedNotch.maxY == notchGeo.screenFrame.maxY && expandedNotch.width > collapsedNotch.width && expandedNotch.height > collapsedNotch.height,
+                     "Expanded attached notch must drop downward and widen symmetrically from screen top")
+        let pillGeo = NotchGeometry(
+            hasNotch: false,
+            notchWidth: 148,
+            notchHeight: 25,
+            screenFrame: NSRect(x: 0, y: 0, width: 1920, height: 1080),
+            visibleFrame: NSRect(x: 0, y: 60, width: 1920, height: 995)
+        )
+        let collapsedPill = StudioSimulator.notchCollapsedFrame(for: pillGeo, style: .floatingPill)
+        let expandedPill = StudioSimulator.notchExpandedFrame(for: pillGeo, preferred: 1085, style: .floatingPill)
+        precondition(collapsedPill.maxY < pillGeo.screenFrame.maxY && expandedPill.width > collapsedPill.width,
+                     "Floating pill must float cleanly below the top edge and expand wider")
+        precondition(!NotchBackdropView.makePath(for: CGRect(origin: .zero, size: expandedNotch.size), style: .attachedNotch, expanded: true).isEmpty)
+        precondition(!NotchBackdropView.makePath(for: CGRect(origin: .zero, size: expandedPill.size), style: .floatingPill, expanded: true).isEmpty)
+        let hotzone = StudioSimulator.notchHotzoneFrame(for: notchGeo)
+        precondition(hotzone.contains(NSPoint(x: notchGeo.screenFrame.midX, y: notchGeo.screenFrame.maxY)),
+                     "Notch hotzone must include the very top screen edge")
+        precondition(hotzone.contains(NSPoint(x: notchGeo.screenFrame.midX, y: notchGeo.screenFrame.maxY - notchGeo.notchHeight)),
+                     "Notch hotzone must include the area directly underneath the notch")
+        AppSettings.simulatorMode = "notch"
+        panel.expandNotch(animated: false, byHotkey: true)
+        precondition(panel.isNotchOpen, "expandNotch must mark notch open")
+        panel.collapseNotch(animated: false)
+        precondition(!panel.isNotchOpen, "collapseNotch must mark notch closed")
+
+        // applyConfiguration must never resurrect a disabled simulator
+        let priorSimEnabled = AppSettings.simulatorEnabled
+        AppSettings.simulatorEnabled = false
+        panel.applyConfiguration(animateReveal: true)
+        precondition(!panel.isVisible && !panel.isNotchOpen, "applyConfiguration must not reopen a disabled simulator")
+        AppSettings.simulatorEnabled = priorSimEnabled
+
+        // StudioHotKeyManager unique IDs & clean deallocation
+        do {
+            let hk1 = StudioHotKeyManager {}
+            let hk2 = StudioHotKeyManager {}
+            precondition(hk1.hotKeyID != hk2.hotKeyID, "Each StudioHotKeyManager must have a unique Carbon hotkey ID")
+            hk1.register(presetRaw: "optionShiftT")
+            hk1.unregister()
+        }
+
+        // MusicBarItem physical Touch Bar sizing without explicit width (isBordered == false, intrinsic >= 44)
+        let musicItem = MusicBarItem(identifier: .init("simulator.musicCheck"), interval: 5.0, disableMarquee: false)
+        precondition(!musicItem.isBordered, "MusicBarItem must stay borderless on physical Touch Bar")
+        precondition(musicItem.view.fittingSize.width >= 40, "MusicBarItem must not collapse when no explicit width is configured")
+
+        // Notch File Shelf add/dedup/max-6 cap & ItemType.notchFileShelf.isNotchWidget
+        precondition(ItemType.notchFileShelf.isNotchWidget, "ItemType.notchFileShelf must be marked as a notch widget")
+        let shelf = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30))
+        var shelfChangeCount = 0
+        shelf.onItemsDidChange = { _ in shelfChangeCount += 1 }
+        shelf.addItems([
+            .text(id: UUID(), value: "dup", displayName: "dup"),
+            .text(id: UUID(), value: "dup", displayName: "dup")
+        ])
+        precondition(shelf.items.count == 1 && shelfChangeCount == 1, "NotchFileShelfView must deduplicate matching items")
+        shelf.addItems((1...8).map { .text(id: UUID(), value: "item-\($0)", displayName: "item-\($0)") })
+        precondition(shelf.items.count == NotchFileShelfView.maxItems && shelf.items.count == 6,
+                     "NotchFileShelfView must cap stored items at 6")
+        precondition(shelf.items.first?.displayName == "item-3" && shelf.items.last?.displayName == "item-8",
+                     "NotchFileShelfView must evict oldest items past max capacity")
+
+        // Notch utility wing items instantiate cleanly and clipboard ignores concealed pasteboard types
+        let _ = NotchProfileBarItem(identifier: .init("simulator.notchProfile"))
+        let _ = NotchPinBarItem(identifier: .init("simulator.notchPin"))
+        let _ = NotchScratchpadBarItem(identifier: .init("simulator.notchScratchpad"))
+        let _ = NotchMirrorBarItem(identifier: .init("simulator.notchMirror"))
+        let clipItem = NotchClipboardBarItem(identifier: .init("simulator.notchClipboard"))
+        let testPB = NSPasteboard(name: .init("mtmr.selftest.clipboard.\(UUID().uuidString)"))
+        defer { testPB.releaseGlobally() }
+        for concealed in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "org.nspasteboard.AutoGeneratedType", "com.agilebits.onepassword"] {
+            testPB.clearContents()
+            testPB.setString("secret-\(concealed)", forType: .string)
+            testPB.setData(Data(), forType: .init(concealed))
+            clipItem.captureClipboard(from: testPB)
+            precondition(clipItem.clips.isEmpty, "NotchClipboardBarItem must ignore concealed pasteboard type \(concealed)")
+        }
+        testPB.clearContents()
+        testPB.setString("safe-clip", forType: .string)
+        clipItem.captureClipboard(from: testPB)
+        precondition(clipItem.clips == ["safe-clip"], "NotchClipboardBarItem must capture normal text clipboard entries")
+
+        // Nested group children must strip notchZone
+        let nestedNotch = StudioStore.shared.safeItems([
+            ["type": "group", "notchZone": "leftWing", "items": [
+                ["type": "staticButton", "title": "Child", "notchZone": "rightWing"]
+            ]]
+        ])
+        precondition(nestedNotch.first?["notchZone"] as? String == "leftWing")
+        precondition((nestedNotch.first?["items"] as? [[String: Any]])?.first?["notchZone"] == nil,
+                     "StudioStore must strip notchZone from nested group children")
+
+        AppSettings.simulatorMode = "bottom"
 
         panel.show(row,keepStrip:false,touchBar:nativeBar)
         precondition(row.bounds.width == panel.frame.width-20,"Full bar: \(row.frame) in \(String(describing:row.superview?.frame)), panel \(panel.frame)")

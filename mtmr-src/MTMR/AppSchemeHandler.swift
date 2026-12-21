@@ -149,16 +149,94 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 return
             }
             guard let data = bodyResult.data,
-                  let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
-                  let enabled = json["enabled"] as? Bool else {
-                respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected an enabled boolean."],statusCode:400)
+                  let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else {
+                respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected a JSON object."],statusCode:400)
                 return
             }
+            let allowedKeys: Set<String> = ["enabled", "mode", "notchStyle", "trigger", "hotkey", "hideAfterTap"]
+            if let unknown = json.keys.first(where: { !allowedKeys.contains($0) }) {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Unsupported simulator option: \(unknown)."], statusCode: 400)
+                return
+            }
+
+            var parsedEnabled: Bool?
+            if let raw = json["enabled"] {
+                guard let b = raw as? Bool else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected enabled to be a boolean."], statusCode: 400)
+                    return
+                }
+                parsedEnabled = b
+            }
+            var parsedMode: String?
+            if let raw = json["mode"] {
+                guard let m = raw as? String, ["notch", "bottom"].contains(m) else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected mode to be notch or bottom."], statusCode: 400)
+                    return
+                }
+                parsedMode = m
+            }
+            var parsedStyle: String?
+            if let raw = json["notchStyle"] {
+                guard let s = raw as? String, ["auto", "notch", "pill"].contains(s) else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected notchStyle to be auto, notch, or pill."], statusCode: 400)
+                    return
+                }
+                parsedStyle = s
+            }
+            var parsedTrigger: String?
+            if let raw = json["trigger"] {
+                guard let t = raw as? String, ["hover", "click", "hotkey"].contains(t) else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected trigger to be hover, click, or hotkey."], statusCode: 400)
+                    return
+                }
+                parsedTrigger = t
+            }
+            var parsedHotkey: String?
+            if let raw = json["hotkey"] {
+                guard let h = raw as? String, ["optionShiftT", "optionSpace", "controlSpace", "commandShiftB", "off"].contains(h) else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected a valid simulator hotkey preset."], statusCode: 400)
+                    return
+                }
+                parsedHotkey = h
+            }
+            var parsedHideAfterTap: Bool?
+            if let raw = json["hideAfterTap"] {
+                guard let b = raw as? Bool else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected hideAfterTap to be a boolean."], statusCode: 400)
+                    return
+                }
+                parsedHideAfterTap = b
+            }
+
+            let configChanged = parsedMode != nil || parsedStyle != nil || parsedTrigger != nil || parsedHotkey != nil || parsedHideAfterTap != nil
+            guard parsedEnabled != nil || configChanged else {
+                respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected an enabled boolean or simulator setting."],statusCode:400)
+                return
+            }
+
+            let modeChangedToNotch = (parsedMode == "notch" && AppSettings.simulatorMode != "notch")
+            if let parsedMode { AppSettings.simulatorMode = parsedMode }
+            if let parsedStyle { AppSettings.simulatorNotchStyle = parsedStyle }
+            if let parsedTrigger { AppSettings.simulatorTrigger = parsedTrigger }
+            if let parsedHotkey { AppSettings.simulatorHotkey = parsedHotkey }
+            if let parsedHideAfterTap { AppSettings.simulatorHideAfterTap = parsedHideAfterTap }
+
             let controller = TouchBarController.shared
-            controller.setSimulator(enabled)
+            let wasEnabled = AppSettings.simulatorEnabled
+            if let parsedEnabled {
+                controller.setSimulator(parsedEnabled)
+            }
+            if configChanged && AppSettings.simulatorEnabled && (parsedEnabled == nil || wasEnabled == parsedEnabled) {
+                controller.applySimulatorPreferences(animateReveal: modeChangedToNotch)
+            }
             respondJSON(urlSchemeTask, dict: [
                 "success": true,
                 "simulator": AppSettings.simulatorEnabled,
+                "simulatorMode": AppSettings.simulatorMode,
+                "simulatorNotchStyle": AppSettings.simulatorNotchStyle,
+                "simulatorTrigger": AppSettings.simulatorTrigger,
+                "simulatorHotkey": AppSettings.simulatorHotkey,
+                "simulatorHideAfterTap": AppSettings.simulatorHideAfterTap,
                 "enabled": AppSettings.touchBarEnabled,
                 "simulatorRenderer": controller.simulatorRenderer.map { $0 as Any } ?? NSNull(),
                 "layoutCapacity": controller.studioLayoutCapacity.map { $0 as Any } ?? NSNull()
@@ -261,6 +339,11 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                     response["workspace"] = store.apiWorkspace
                 }
                 response["simulator"] = AppSettings.simulatorEnabled
+                response["simulatorMode"] = AppSettings.simulatorMode
+                response["simulatorNotchStyle"] = AppSettings.simulatorNotchStyle
+                response["simulatorTrigger"] = AppSettings.simulatorTrigger
+                response["simulatorHotkey"] = AppSettings.simulatorHotkey
+                response["simulatorHideAfterTap"] = AppSettings.simulatorHideAfterTap
                 response["simulatorRenderer"] = controller.simulatorRenderer.map { $0 as Any } ?? NSNull()
                 response["layoutCapacity"] = controller.studioLayoutCapacity.map { $0 as Any } ?? NSNull()
                 response["studioGroupPath"] = controller.studioGroupPath

@@ -91,7 +91,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSLog("MTMR 2026: Startup complete.")
     }
 
-    func applicationWillTerminate(_: Notification) {}
+    func applicationWillTerminate(_: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        TouchBarController.shared.clearSimulatorIfPresent()
+        _ = StudioDismissAnyCompactOverlay()
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         DesignerWindowController.shared.showWindow()

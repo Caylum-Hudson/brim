@@ -27,6 +27,12 @@ function validateRawItemShape(items, label, budget, depth = 0) {
     }
     if (item.width != null && (!Number.isFinite(item.width) || item.width < 1 || item.width > 1085)) return 'Widget width must be between 1 and 1085.';
     if (item.studioPosition !== undefined && (!Number.isFinite(item.studioPosition) || item.studioPosition < 0 || item.studioPosition > 1085)) return 'Widget X position must be between 0 and 1085.';
+    if (item.notchZone !== undefined && item.notchZone !== 'leftWing' && item.notchZone !== 'rightWing') {
+      return `${label}: Unsupported notch zone.`;
+    }
+    if (item.notchZone !== undefined && depth > 0) {
+      return `${label}: Notch wing placement is only supported on top-level widgets.`;
+    }
     if (item.background !== undefined && !validColor(item.background)) return 'Expected a hexadecimal widget color.';
     if (item.title !== undefined && typeof item.title !== 'string') return `${label}: Control title must be text.`;
     if (item.type === 'staticButton' && typeof item.title !== 'string') return `${label}: Static buttons need a text title.`;

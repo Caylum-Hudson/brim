@@ -16,6 +16,7 @@ struct BarItemDefinition: Decodable {
     let additionalParameters: [GeneralParameters.CodingKeys: GeneralParameter]
     // Runtime-only identity for the generated Resolve page selector. It is never decoded or encoded.
     let isStudioResolvePagePicker: Bool
+    let notchZone: String?
     var studioId: String? {
         if case let .studioId(value)? = additionalParameters[.studioId] { return value }
         return nil
@@ -24,15 +25,17 @@ struct BarItemDefinition: Decodable {
     private enum CodingKeys: String, CodingKey {
         case type
         case actions
+        case notchZone
     }
 
-    init(type: ItemType, actions: [Action], action: LegacyActionType, legacyLongAction: LegacyLongActionType, additionalParameters: [GeneralParameters.CodingKeys: GeneralParameter], isStudioResolvePagePicker: Bool = false) {
+    init(type: ItemType, actions: [Action], action: LegacyActionType, legacyLongAction: LegacyLongActionType, additionalParameters: [GeneralParameters.CodingKeys: GeneralParameter], isStudioResolvePagePicker: Bool = false, notchZone: String? = nil) {
         self.type = type
         self.actions = actions
         self.legacyAction = action
         self.legacyLongAction = legacyLongAction
         self.additionalParameters = additionalParameters
         self.isStudioResolvePagePicker = isStudioResolvePagePicker
+        self.notchZone = (notchZone == "leftWing" || notchZone == "rightWing") ? notchZone : nil
     }
 
     private struct AnyCodingKey: CodingKey {
@@ -46,6 +49,8 @@ struct BarItemDefinition: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let type = try container.decode(String.self, forKey: .type)
         let actions = try container.decodeIfPresent([Action].self, forKey: .actions)
+        let rawNotchZone = try container.decodeIfPresent(String.self, forKey: .notchZone)
+        let notchZone = (rawNotchZone == "leftWing" || rawNotchZone == "rightWing") ? rawNotchZone : nil
         let parametersDecoder = SupportedTypesHolder.sharedInstance.lookup(by: type, actions: actions ?? [])
         var additionalParameters = try GeneralParameters(from: decoder).parameters
 
@@ -72,7 +77,7 @@ struct BarItemDefinition: Decodable {
             }
         }
         parameters.forEach { if additionalParameters[$0] == nil { additionalParameters[$0] = $1 } }
-        self.init(type: itemType, actions: decodedActions, action: action, legacyLongAction: longAction, additionalParameters: additionalParameters)
+        self.init(type: itemType, actions: decodedActions, action: action, legacyLongAction: longAction, additionalParameters: additionalParameters, notchZone: notchZone)
     }
 }
 
@@ -329,6 +334,14 @@ enum ItemType: Decodable {
     case darkMode
     case swipe(direction: String, fingers: Int, minOffset: Float, sourceApple: SourceProtocol?, sourceBash: SourceProtocol?)
     case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool, interval: Double)
+    case notchProfile
+    case notchPin
+    case notchFileShelf
+    case notchAirDrop
+    case notchScratchpad
+    case notchMirror
+    case notchClipboard
+    case notchMiniMedia
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -413,6 +426,14 @@ enum ItemType: Decodable {
         case darkMode
         case swipe
         case upnext
+        case notchProfile
+        case notchPin
+        case notchFileShelf
+        case notchAirDrop
+        case notchScratchpad
+        case notchMirror
+        case notchClipboard
+        case notchMiniMedia
     }
 
     init(from decoder: Decoder) throws {
@@ -615,6 +636,30 @@ enum ItemType: Decodable {
                 throw DecodingError.dataCorruptedError(forKey: .refreshInterval, in: container, debugDescription: "Invalid upnext parameters")
             }
             self = .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize, interval: interval)
+
+        case .notchProfile:
+            self = .notchProfile
+
+        case .notchPin:
+            self = .notchPin
+
+        case .notchFileShelf:
+            self = .notchFileShelf
+
+        case .notchAirDrop:
+            self = .notchAirDrop
+
+        case .notchScratchpad:
+            self = .notchScratchpad
+
+        case .notchMirror:
+            self = .notchMirror
+
+        case .notchClipboard:
+            self = .notchClipboard
+
+        case .notchMiniMedia:
+            self = .notchMiniMedia
         }
     }
 }

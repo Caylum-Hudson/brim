@@ -90,6 +90,12 @@ const generateItemJSON = (item) => {
     result.matchAppId = item.matchAppId;
   }
 
+  if (item.notchZone === 'leftWing' || item.notchZone === 'rightWing') {
+    result.notchZone = item.notchZone;
+  } else {
+    delete result.notchZone;
+  }
+
   // Add type-specific properties
   addTypeSpecificProperties(result, item);
 
@@ -419,6 +425,11 @@ const parseItem = (item, index) => {
   if (item.title) result.title = item.title;
   if (item.image) result.image = item.image;
   if (item.matchAppId) result.matchAppId = item.matchAppId;
+  if (item.notchZone === 'leftWing' || item.notchZone === 'rightWing') {
+    result.notchZone = item.notchZone;
+  } else {
+    delete result.notchZone;
+  }
 
   // Copy type-specific properties
   const typeSpecificProps = [

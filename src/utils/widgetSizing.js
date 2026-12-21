@@ -115,6 +115,14 @@ export function widgetContentWidth(item) {
     case 'windowSnap': return item.mode && item.mode !== 'strip' ? 44 : 142;
     case 'micMute': return 44;
     case 'audioOutput': return 112;
+    case 'notchProfile': return 112;
+    case 'notchPin': return 38;
+    case 'notchFileShelf': return 168;
+    case 'notchAirDrop': return 88;
+    case 'notchScratchpad': return 84;
+    case 'notchMirror': return 88;
+    case 'notchClipboard': return 88;
+    case 'notchMiniMedia': return 108;
     case 'quickShortcut': {
       const raw = item.title?.trim() || item.shortcut?.trim() || 'Shortcut';
       const clipped = raw.length > 16 ? raw.slice(0, 15) + '…' : raw;

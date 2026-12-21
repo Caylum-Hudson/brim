@@ -87,6 +87,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
             defer: false
         )
         window.title = compact ? "Launcher" : "Touch Bar Studio"
+        window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: compact ? 500 : 900, height: compact ? 300 : 600)
         window.delegate = self
         window.contentView = webView
@@ -152,6 +153,10 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        webView?.navigationDelegate = nil
+        webView?.uiDelegate = nil
+        window?.delegate = nil
+        window?.contentView = nil
         window = nil
         webView = nil
     }

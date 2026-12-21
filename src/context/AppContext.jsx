@@ -2,15 +2,31 @@
 import { createContext, useContext, useReducer, useCallback, useEffect, useState, useMemo } from 'react';
 import { createElement } from '../data/elementDefinitions.js';
 import { spacingGap, nextSpacedPosition, itemWidth, combineLegacySystemMetrics, splitSystemMonitorMetrics } from '../utils/positionLayout.js';
-import { ActionTypes, appReducer, initialState, findItem, commitProfileItems, validGroupPath } from './appReducer.js';
+import { ActionTypes as BaseActionTypes, appReducer, initialState, findItem, commitProfileItems, validGroupPath } from './appReducer.js';
 import { everydayProfiles } from '../utils/everydayWorkspace.js';
+
+const ActionTypes = {
+  ...BaseActionTypes,
+  CLEAR_NOTCH_WINGS: 'CLEAR_NOTCH_WINGS',
+};
+
+function studioAppReducer(state, action) {
+  if (action.type === ActionTypes.CLEAR_NOTCH_WINGS) {
+    const remaining = state.items.filter(item => !item.notchZone);
+    if (remaining.length === state.items.length) return state;
+    const next = appReducer(state, { type: BaseActionTypes.REORDER_ITEMS, payload: remaining });
+    const removedSelected = state.selectedItemId && !findItem(remaining, state.selectedItemId);
+    return removedSelected ? { ...next, selectedItemId: null } : next;
+  }
+  return appReducer(state, action);
+}
 
 // Create context
 const AppContext = createContext(null);
 
 // Provider component
 export function AppProvider({ children }) {
-  const [state, dispatch] = useReducer(appReducer, initialState, base => {
+  const [state, dispatch] = useReducer(studioAppReducer, initialState, base => {
     try {
       const saved = JSON.parse(localStorage.getItem('touchbar-studio-profiles'));
       if (saved?.default?.items) {
@@ -35,16 +51,26 @@ export function AppProvider({ children }) {
   const addItem = useCallback((type, overrides = {}, targetParent = parentId) => {
     const item = createElement(type, overrides);
     if (item) {
-      const siblings = targetParent === parentId ? currentItems : (targetParent ? findItem(state.items,targetParent)?.items || [] : state.items);
-      const gap = spacingGap(siblings);
-      if (gap !== null) {
-        item.studioGap = gap;
-        if (!Number.isFinite(item.studioPosition)) {
-          const x = nextSpacedPosition(siblings,itemWidth(item),gap);
-          if (x !== null) { item.studioPosition = x; item.width = itemWidth(item); }
+      const isWingItem = overrides?.notchZone === 'leftWing' || overrides?.notchZone === 'rightWing';
+      const resolvedParent = isWingItem ? undefined : targetParent;
+      if (isWingItem) {
+        item.notchZone = overrides.notchZone;
+        delete item.position;
+        delete item.studioPosition;
+        delete item.studioGap;
+      } else {
+        const siblings = resolvedParent === parentId ? currentItems : (resolvedParent ? findItem(state.items,resolvedParent)?.items || [] : state.items);
+        const barSiblings = siblings.filter(sibling => !sibling.notchZone);
+        const gap = spacingGap(barSiblings);
+        if (gap !== null) {
+          item.studioGap = gap;
+          if (!Number.isFinite(item.studioPosition)) {
+            const x = nextSpacedPosition(barSiblings,itemWidth(item),gap);
+            if (x !== null) { item.studioPosition = x; item.width = itemWidth(item); }
+          }
         }
       }
-      dispatch({ type: ActionTypes.ADD_ITEM, payload: {item, parentId:targetParent} });
+      dispatch({ type: ActionTypes.ADD_ITEM, payload: {item, parentId:resolvedParent} });
     }
     return item;
   }, [parentId, currentItems, state.items]);
@@ -70,6 +96,14 @@ export function AppProvider({ children }) {
   const reorderItems = useCallback((items) => {
     dispatch(parentId ? {type: ActionTypes.REORDER_GROUP_ITEMS, payload:{groupId:parentId,items}} : { type: ActionTypes.REORDER_ITEMS, payload: items });
   }, [parentId]);
+
+  const reorderRootItems = useCallback((items) => {
+    dispatch({ type: ActionTypes.REORDER_ITEMS, payload: items });
+  }, []);
+
+  const clearNotchWings = useCallback(() => {
+    dispatch({ type: ActionTypes.CLEAR_NOTCH_WINGS });
+  }, []);
 
   const selectItem = useCallback((id) => {
     dispatch({ type: ActionTypes.SELECT_ITEM, payload: id });
@@ -122,12 +156,14 @@ export function AppProvider({ children }) {
     combineSystemMonitor,
     splitSystemMonitor,
     reorderItems,
+    reorderRootItems,
+    clearNotchWings,
     selectItem,
     deselectItem,
     undo, redo, getSelectedItem,
     addProfile: choice => { setGroupPath([]); dispatch({type:'ADD_PROFILE',payload:choice}); },
   }), [currentItems, state, profiles, restoreWorkspace, groupPath, deselectItem, canUndo, canRedo,
-    addItem, removeItem, updateItem, combineSystemMonitor, splitSystemMonitor, reorderItems, selectItem, undo, redo, getSelectedItem]);
+    addItem, removeItem, updateItem, combineSystemMonitor, splitSystemMonitor, reorderItems, reorderRootItems, clearNotchWings, selectItem, undo, redo, getSelectedItem]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

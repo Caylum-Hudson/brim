@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.0 — Notch Drop-Down Mode, Customizable Notch Wings & 53 built-in widgets · 21 December 2026
+
+- **Notch Drop-Down Mode (Dynamic Island for Mac):** Works out of the box on Apple Silicon & non-Touch Bar Macs (hardware auto-detected on launch), with a 120fps GPU spring expand and critically-damped blur-fade retract into the camera housing. Open via top-edge notch hover, dragging files toward the top of the screen, or a Carbon global hotkey (`⌥⇧T`, no Accessibility required). Physical Touch Bar hardware remains completely untouched.
+- **Customizable Notch Wings & 8 Notch/Shelf Modules (53 built-in widgets total):** Drag and drop any widget into the **Left Wing**, **Right Wing**, or **Main Bar** right inside Studio's Notch preview:
+  - **File Shelf** (drag files in & out, pin clipboard, right-click management), **AirDrop Zone** (drop files directly onto the notch to AirDrop), **Active Profile Pill**, **Pin Open**, **Quick Scratchpad**, **Camera Mirror** (on-demand `AVCaptureSession`, zero camera/CPU usage when closed), **Clipboard History** (last 5 clips, skips concealed password-manager items), and **Mini Media**.
+- **0% Idle CPU / GPU:** Collapsed notch wings and animations pause completely with zero background polling timers or active Core Image filters at rest.
+- **120fps GPU Now Playing Marquee & Liquid Glass Simulator Pills:** Rebuilt Now Playing scrolling on a pure GPU `CATextLayer` marquee and styled on-screen simulator pills with Liquid Glass gradients and hover states.
+- **Forgiving Drag-and-Drop & Close-Crash Fix:** Dropping widgets into the bar or wings now accepts either pointer-within or widget-overlap bounds, and fixed an `NSWindow` double-release crash when closing or quitting the app.
+
 ## 0.18.0 — 45 widgets, window snapping, audio/mic controls, zero-key weather & width parity · 20 December 2026
 
 - Expanded the everyday widget library from 27 to **45 built-in widgets** across all four packs:

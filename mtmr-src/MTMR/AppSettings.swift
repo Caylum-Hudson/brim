@@ -1,11 +1,64 @@
+import Darwin
 import Foundation
+
+enum StudioHardware {
+    /// Known Apple MacBook Pro hardware identifiers equipped with a physical Touch Bar.
+    private static let touchBarModels: Set<String> = [
+        "MacBookPro13,2", "MacBookPro13,3",
+        "MacBookPro14,2", "MacBookPro14,3",
+        "MacBookPro15,1", "MacBookPro15,2", "MacBookPro15,3", "MacBookPro15,4",
+        "MacBookPro16,1", "MacBookPro16,2", "MacBookPro16,3", "MacBookPro16,4",
+        "MacBookPro17,1",
+        "Mac14,7",
+    ]
+
+    static let modelIdentifier: String = {
+        var size = 0
+        sysctlbyname("hw.model", nil, &size, nil, 0)
+        guard size > 0 else { return "" }
+        var buffer = [CChar](repeating: 0, count: size)
+        sysctlbyname("hw.model", &buffer, &size, nil, 0)
+        return String(cString: buffer)
+    }()
+
+    static let hasPhysicalTouchBar: Bool = touchBarModels.contains(modelIdentifier)
+}
 
 struct AppSettings {
     private static var simulatorSessionOverride: Bool?
     private static var touchBarSessionOverride: Bool?
 
-    @UserDefault(key: "nz.caylum.touchbarstudio.simulator", defaultValue: false)
-    private static var storedSimulatorEnabled: Bool
+    private static let simulatorDefaultsKey = "nz.caylum.touchbarstudio.simulator"
+
+    private static var storedSimulatorEnabled: Bool {
+        get {
+            if let explicit = UserDefaults.standard.object(forKey: simulatorDefaultsKey) as? Bool {
+                return explicit
+            }
+            // Auto-detect hardware on first launch: physical Touch Bar Macs use hardware,
+            // Notch / non-Touch-Bar Macs default to the Notch Drop-Down simulator.
+            return !StudioHardware.hasPhysicalTouchBar
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: simulatorDefaultsKey)
+            UserDefaults.standard.synchronize()
+        }
+    }
+
+    @UserDefault(key: "nz.caylum.touchbarstudio.simulatorMode", defaultValue: "notch")
+    static var simulatorMode: String
+
+    @UserDefault(key: "nz.caylum.touchbarstudio.simulatorNotchStyle", defaultValue: "auto")
+    static var simulatorNotchStyle: String
+
+    @UserDefault(key: "nz.caylum.touchbarstudio.simulatorTrigger", defaultValue: "hover")
+    static var simulatorTrigger: String
+
+    @UserDefault(key: "nz.caylum.touchbarstudio.simulatorHotkey", defaultValue: "optionShiftT")
+    static var simulatorHotkey: String
+
+    @UserDefault(key: "nz.caylum.touchbarstudio.simulatorHideAfterTap", defaultValue: false)
+    static var simulatorHideAfterTap: Bool
 
     @UserDefault(key: "nz.caylum.touchbarstudio.touchBarEnabled", defaultValue: true)
     private static var storedTouchBarEnabled: Bool

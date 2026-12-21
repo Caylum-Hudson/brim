@@ -19,12 +19,60 @@ import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntim
 // The native capacity API reports horizontal bounds only; Touch Bar controls use a 30 pt content row.
 const NATIVE_PREVIEW_HEIGHT = 30;
 
+function NotchWingZone({
+  id,
+  side,
+  label,
+  emptyHint,
+  items,
+  dragging,
+  selectedItemId,
+  onSelectItem,
+  onContextMenu,
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`notch-wing-zone notch-wing-${side} ${dragging ? 'is-drop-ready' : ''} ${isOver ? 'is-over' : ''}`}
+      data-notch-zone={side === 'left' ? 'leftWing' : 'rightWing'}
+      aria-label={`${label} droppable zone`}
+    >
+      <SortableContext items={items.map(item => item.id)} strategy={horizontalListSortingStrategy}>
+        {items.length > 0 ? (
+          <div className="notch-wing-items">
+            {items.map(item => (
+              <TouchBarItem
+                key={item.id}
+                item={item}
+                inNotchWing
+                isSelected={selectedItemId === item.id}
+                onSelect={() => onSelectItem(item)}
+                onContextMenu={e => onContextMenu(e, item.id)}
+              />
+            ))}
+          </div>
+        ) : (
+          <span className="notch-wing-empty">{emptyHint}</span>
+        )}
+      </SortableContext>
+    </div>
+  );
+}
+
 export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}}) {
-  const { undo, redo, canUndo, canRedo, items, selectItem, selectedItemId, removeItem, addItem, reorderItems, profiles, profileId, resolvePageId, groupPath } = useApp();
+  const { undo, redo, canUndo, canRedo, items, rootItems, selectItem, selectedItemId, removeItem, addItem, reorderItems, clearNotchWings, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { keepControlStrip, updateKeepControlStrip, native, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled, previewScalePercent = 100, updatePreviewScalePercent } = useRuntimePermissions();
   const { active: draggedThing } = useDndContext();
   const draggingControlStrip = draggedThing?.data.current?.type === 'native-control-strip';
-  const precise=isPrecise(items);
+  const draggingWidget = Boolean(draggedThing) && !draggingControlStrip;
+  const barItems = items.filter(item => !item.notchZone);
+  const leftWingItems = rootItems.filter(item => item.notchZone === 'leftWing');
+  const rightWingItems = rootItems.filter(item => item.notchZone === 'rightWing');
+  const wingItemCount = leftWingItems.length + rightWingItems.length;
+  const hasCustomWings = wingItemCount > 0;
+  const [notchWingsOpen, setNotchWingsOpen] = useState(() => hasCustomWings);
+  const precise = isPrecise(barItems);
   const visibleRightEdge = BAR_WIDTH;
   const [containerWidth, setContainerWidth] = useState(BAR_WIDTH);
   const [contextMenu, setContextMenu] = useState(null);
@@ -33,7 +81,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   const [placementStatus, setPlacementStatus] = useState('');
   const placementFeedbackKey = useRef(null);
   const placementContextKey = JSON.stringify([profileId, groupPath]);
-  const currentPlacementKey = JSON.stringify([placementContextKey, items]);
+  const currentPlacementKey = JSON.stringify([placementContextKey, barItems]);
   useEffect(() => {
     if (placementFeedbackKey.current !== currentPlacementKey) {
       setPlacementError('');
@@ -44,12 +92,13 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   const [previewId, setPreviewId] = useState(null);
   const [previewValue, setPreviewValue] = useState(50);
   const [controlStripExpanded, setControlStripExpanded] = useState(false);
-  const gap = spacingGap(items);
-  const expanded = items.find(item => item.id === previewId && ['volume','brightness'].includes(item.type));
+  const gap = spacingGap(barItems);
+  const expanded = barItems.find(item => item.id === previewId && ['volume','brightness'].includes(item.type));
   const showControlStrip = keepControlStrip && !expanded;
   useEffect(() => {
     if (!keepControlStrip) setControlStripExpanded(false);
   }, [keepControlStrip]);
+  const saveBarItems = nextBarItems => reorderItems([...nextBarItems, ...items.filter(item => item.notchZone)]);
   const chooseControl = item => {
     selectItem(item.id);
     if (['volume','brightness'].includes(item.type)) { setPreviewId(item.id); setPreviewValue(50); }
@@ -58,7 +107,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
     try {
       const source = repack ? renderItems.map(item => { const next={...item}; delete next.studioGap; return next; }) : renderItems;
       const arranged = setConsistentSpacing(source, value, layoutOptions);
-      reorderItems(saveLayoutPositions(items,arranged,{clearGaps:repack}));
+      saveBarItems(saveLayoutPositions(barItems,arranged,{clearGaps:repack}));
       setSpacingError('');
     } catch (error) { setSpacingError(error.message); }
   };
@@ -69,11 +118,11 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   const autoPlaceItems = () => {
     try {
       if (placementUnavailable) throw new Error('Turn on the Touch Bar and wait for its size to be available, then try again.');
-      if (native && items.some(item => item.type === 'dock' && item.autoResize !== false) && !Number.isFinite(dockPreview.preferredWidth)) throw new Error('Wait for the Dock preview to load, then try again.');
+      if (native && barItems.some(item => item.type === 'dock' && item.autoResize !== false) && !Number.isFinite(dockPreview.preferredWidth)) throw new Error('Wait for the Dock preview to load, then try again.');
       const arranged = distributeItemsEvenly(renderItems, {dockPreferredWidth: dockPreview.preferredWidth, contentScale: contentScale || 1});
-      const savedArranged = saveLayoutPositions(items,arranged,{clearGaps:true});
+      const savedArranged = saveLayoutPositions(barItems,arranged,{clearGaps:true});
       placementFeedbackKey.current = JSON.stringify([placementContextKey, savedArranged]);
-      reorderItems(savedArranged);
+      saveBarItems(savedArranged);
       setPlacementError('');
       setPlacementStatus('Items placed evenly.');
     } catch (error) {
@@ -84,7 +133,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   };
   const disableSpacing = () => {
     setSpacingError('');
-    reorderItems(items.map(item => { const next={...item}; delete next.studioGap; return next; }));
+    saveBarItems(barItems.map(item => { const next={...item}; delete next.studioGap; return next; }));
   };
   const containerRef = useRef(null);
 
@@ -110,7 +159,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
     return () => observer.disconnect();
   }, []);
   const matchedMonitorPreviews = matchSystemMonitorRuntimePreviews({rows:systemMonitorPreviews,profiles,profileId,resolvePageId,groupPath,activeProfile:activeRuntimeProfile,activeResolvePage:activeRuntimeResolvePage,activeGroupPath:activeStudioGroupPath,runtimeEnabled:activeRuntimeEnabled});
-  const renderItems = items.map(item => item.type === 'systemMonitor' && item.autoFitContent && matchedMonitorPreviews.has(item.id)
+  const renderItems = barItems.map(item => item.type === 'systemMonitor' && item.autoFitContent && matchedMonitorPreviews.has(item.id)
     ? {...item,runtimePreview:matchedMonitorPreviews.get(item.id)} : item);
   const layoutOptions={dockPreferredWidth:dockPreview.preferredWidth,visibleRightEdge,contentScale:contentScale || 1};
   const frames=layoutFrames(renderItems,layoutOptions);
@@ -167,7 +216,8 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
     const handleKeyDown = (e) => {
       if (e.defaultPrevented || e.target.isContentEditable || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedItemId && items.some(item => item.id === selectedItemId) && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        const hasSelected = selectedItemId && (barItems.some(item => item.id === selectedItemId) || rootItems.some(item => item.id === selectedItemId && item.notchZone));
+        if (hasSelected && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
           removeItem(selectedItemId);
         }
       }
@@ -181,19 +231,35 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selectedItemId, items, removeItem, selectItem]);
+  }, [selectedItemId, barItems, rootItems, removeItem, selectItem]);
 
   return (
     <div className="touchbar-container" ref={containerRef}>
       <div className="layout-heading"><strong>Touch Bar preview</strong>
-        <span className="item-count">{items.length} {items.length===1?'widget':'widgets'}</span>
+        <span className="item-count">{barItems.length} {barItems.length===1?'widget':'widgets'}</span>
+        <button
+          type="button"
+          className="notch-wings-toggle"
+          aria-pressed={notchWingsOpen}
+          onClick={() => setNotchWingsOpen(open => !open)}
+          title="Show or hide the customizable Notch Left and Right Wings"
+        >
+          <span className="notch-wings-toggle-glyph" aria-hidden="true">
+            <svg width="14" height="10" viewBox="0 0 14 10" fill="none">
+              <rect x="0.75" y="0.75" width="12.5" height="8.5" rx="2" stroke="currentColor" strokeWidth="1.2" />
+              <path d="M4.5 1h5v2.4a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V1z" fill="currentColor" />
+            </svg>
+          </span>
+          <span>Notch wings</span>
+          {hasCustomWings && <span className="notch-wings-count">{wingItemCount}</span>}
+        </button>
         <StripButton/>
         <button type="button" disabled={!canUndo} onClick={undo}>Undo</button>
         <button type="button" disabled={!canRedo} onClick={redo}>Redo</button>
-        <button type="button" className="auto-place-button" disabled={!items.length} onClick={autoPlaceItems} title="Align the edge items with the usable bar edges and divide remaining space into equal interior gaps. Keeps item sizes and can be undone.">Auto-place evenly</button><details className="layout-settings"><summary>Layout settings <span>{precise?'Precise':'Automatic'}</span></summary><div className="layout-settings-content">
-      <div className="layout-toolbar"><div><strong>Placement</strong><span>{precise?'Drag freely or set X in Properties':'Automatic left, centre and right alignment'}</span></div><button aria-pressed={precise} onClick={()=>reorderItems(items.map(item=>{if(precise){const rest={...item};delete rest.studioPosition;delete rest.studioGap;return rest;}return {...item,studioPosition:frames.get(item.id).x};}))}>{precise?'Use automatic alignment':'Precise placement'}</button></div>
+        <button type="button" className="auto-place-button" disabled={!barItems.length} onClick={autoPlaceItems} title="Align the edge items with the usable bar edges and divide remaining space into equal interior gaps. Keeps item sizes and can be undone.">Auto-place evenly</button><details className="layout-settings"><summary>Layout settings <span>{precise?'Precise':'Automatic'}</span></summary><div className="layout-settings-content">
+      <div className="layout-toolbar"><div><strong>Placement</strong><span>{precise?'Drag freely or set X in Properties':'Automatic left, centre and right alignment'}</span></div><button aria-pressed={precise} onClick={()=>saveBarItems(barItems.map(item=>{if(precise){const rest={...item};delete rest.studioPosition;delete rest.studioGap;return rest;}return {...item,studioPosition:frames.get(item.id).x};}))}>{precise?'Use automatic alignment':'Precise placement'}</button></div>
       <div className="spacing-toolbar">
-        <label><input type="checkbox" checked={gap !== null} disabled={!items.length} onChange={event => event.target.checked ? applySpacing(12) : disableSpacing()}/>Consistent spacing</label>
+        <label><input type="checkbox" checked={gap !== null} disabled={!barItems.length} onChange={event => event.target.checked ? applySpacing(12) : disableSpacing()}/>Consistent spacing</label>
         {gap !== null && <><label>Gap <input aria-label="Consistent spacing gap" type="number" min="0" max="64" step="1" value={gap} onChange={event => applySpacing(event.target.value)}/> units</label><button onClick={()=>applySpacing(gap,true)}>Space all evenly</button></>}
         <span>{gap !== null ? 'Snap within 10 units of a neighbour; drag farther away to place freely.' : 'Enable to use equal gaps with optional free placement.'}</span>
       </div>
@@ -201,6 +267,55 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
 
       {spacingError && <p className="layout-warning" role="alert">{spacingError}</p>}
       </div></details></div>
+      {notchWingsOpen && (
+        <div className="notch-preview-container" aria-label="Notch wings preview">
+          <div className="notch-preview-header">
+            <span className="notch-preview-caption">
+              {hasCustomWings
+                ? 'Notch wings · drag to reorder, move across wings, or drop onto the Touch Bar'
+                : 'Notch wings · showing sleek defaults — drag any widget here to customize'}
+            </span>
+            {hasCustomWings && (
+              <button
+                type="button"
+                className="notch-reset-button"
+                onClick={clearNotchWings}
+                title="Clear custom wing items and revert to default Notch wings (undoable)"
+              >
+                Reset wings
+              </button>
+            )}
+          </div>
+          <div className="notch-preview-shell">
+            <NotchWingZone
+              id="notch-left-wing"
+              side="left"
+              label="Left Wing"
+              emptyHint="Default: Profile + Pin · Drag any widget here"
+              items={leftWingItems}
+              dragging={draggingWidget}
+              selectedItemId={selectedItemId}
+              onSelectItem={item => selectItem(item.id)}
+              onContextMenu={handleContextMenu}
+            />
+            <div className="notch-camera-cutout" aria-label="Camera notch">
+              <span className="notch-camera-glyph" aria-hidden="true">📷</span>
+              <span className="notch-camera-lens" aria-hidden="true" />
+            </div>
+            <NotchWingZone
+              id="notch-right-wing"
+              side="right"
+              label="Right Wing"
+              emptyHint="Default: File Shelf + AirDrop · Drag any widget here"
+              items={rightWingItems}
+              dragging={draggingWidget}
+              selectedItemId={selectedItemId}
+              onSelectItem={item => selectItem(item.id)}
+              onContextMenu={handleContextMenu}
+            />
+          </div>
+        </div>
+      )}
       {!precise && overlappingItems(renderItems,layoutOptions) && <p role="alert" className="layout-warning">Widgets overlap. Use Auto-place evenly or remove a widget.</p>}
       {placementError && <p className="layout-warning auto-place-feedback" role="alert">{placementError}</p>}
       {placementStatus && <p className="auto-place-feedback" role="status">{placementStatus}</p>}
@@ -219,7 +334,7 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
           <div className="preview-scale-stage precise-scale-stage" style={{...previewScaleStyle,width:previewOuterWidth}}>
             <div className={`touchbar-frame preview-projected ${showControlStrip?'with-control-strip':''} ${isOver?'drag-over':''}`} style={{width:previewWidth}}>
               <div className={`touchbar-screen preview-projected precise-preview ${showControlStrip?'with-control-strip':''}`} style={{width:previewWidth,height:NATIVE_PREVIEW_HEIGHT}}>
-                <div className="precise-scroll" ref={attachViewport} style={{width:physicalWidth,flex:`0 0 ${physicalWidth}px`}}><div id="precise-touchbar-canvas" className="precise-canvas" data-base-scale={projection.baseScale} data-child-scale={projection.childScale} data-fit-scale={projection.fitScale} data-reserved={reservedWidth} style={{width:physicalWidth,height:NATIVE_PREVIEW_HEIGHT}}>{reservedWidth>0&&<div className="preview-native-navigation" style={{width:reservedWidth*projection.baseScale}} aria-label="Back to parent group"><span style={{width:54*projection.baseScale}}>‹ Back</span></div>}<SortableContext items={items.map(i=>i.id)} strategy={horizontalListSortingStrategy}>{projectedItems}</SortableContext></div></div>
+                <div className="precise-scroll" ref={attachViewport} style={{width:physicalWidth,flex:`0 0 ${physicalWidth}px`}}><div id="precise-touchbar-canvas" className="precise-canvas" data-base-scale={projection.baseScale} data-child-scale={projection.childScale} data-fit-scale={projection.fitScale} data-reserved={reservedWidth} style={{width:physicalWidth,height:NATIVE_PREVIEW_HEIGHT}}>{reservedWidth>0&&<div className="preview-native-navigation" style={{width:reservedWidth*projection.baseScale}} aria-label="Back to parent group"><span style={{width:54*projection.baseScale}}>‹ Back</span></div>}<SortableContext items={barItems.map(i=>i.id)} strategy={horizontalListSortingStrategy}>{projectedItems}</SortableContext></div></div>
               {showControlStrip&&<div className="control-strip-widget-slot" ref={setControlStripSlotRef}><button type="button" className="control-strip-remove" onClick={()=>updateKeepControlStrip?.(false)} aria-label="Remove macOS Control Strip" title="Remove Control Strip">×</button><ControlStripPreview expanded={false} onExpand={()=>setControlStripExpanded(true)}/></div>}
               {controlStripDropTarget}
             </div>
@@ -231,8 +346,8 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
         <div className={`touchbar-screen preview-projected ${showControlStrip?'with-control-strip':''}`} style={{width:previewWidth,height:previewContentHeight}}>
           <div className="touchbar-custom-region" ref={attachViewport} id="precise-touchbar-canvas" data-base-scale={projection.baseScale} data-child-scale={projection.childScale} data-fit-scale={projection.fitScale} data-reserved={reservedWidth} style={{width:physicalWidth,flex:`0 0 ${physicalWidth}px`,height:NATIVE_PREVIEW_HEIGHT,position:'relative',overflow:'hidden'}}>
           {reservedWidth>0&&<div className="preview-native-navigation" style={{width:reservedWidth*projection.baseScale}} aria-label="Back to parent group"><span style={{width:54*projection.baseScale}}>‹ Back</span></div>}
-          <SortableContext items={items.map((i) => i.id)} strategy={horizontalListSortingStrategy}>{projectedItems}</SortableContext>
-          {items.length===0&&<div className="touchbar-empty" style={{width:physicalWidth}}>Drag widgets here or use + above</div>}
+          <SortableContext items={barItems.map((i) => i.id)} strategy={horizontalListSortingStrategy}>{projectedItems}</SortableContext>
+          {barItems.length===0&&<div className="touchbar-empty" style={{width:physicalWidth}}>Drag widgets here or use + above</div>}
           </div>
           {showControlStrip&&<div className="control-strip-widget-slot" ref={setControlStripSlotRef}><button type="button" className="control-strip-remove" onClick={()=>updateKeepControlStrip?.(false)} aria-label="Remove macOS Control Strip" title="Remove Control Strip">×</button><ControlStripPreview expanded={false} onExpand={()=>setControlStripExpanded(true)}/></div>}
           {controlStripDropTarget}
@@ -294,12 +409,20 @@ export default function TouchBar({dockPreview = {apps: [], preferredWidth: null}
   );
 
   function duplicateItem(itemId) {
-    const item = items.find((i) => i.id === itemId);
+    const item = items.find((i) => i.id === itemId) || rootItems.find((i) => i.id === itemId && i.notchZone);
     if (item) {
       const copy = duplicateControl(item);
+      if (item.notchZone) {
+        copy.notchZone = item.notchZone;
+        delete copy.position;
+        delete copy.studioPosition;
+        delete copy.studioGap;
+        addItem(item.type, copy, null);
+        return;
+      }
       if (precise) {
         const scaledWidth = Math.ceil(contentFitWidth(copy) / (contentScale || 1));
-        const x = nextSpacedPosition(renderItems, scaledWidth, spacingGap(items) ?? 4, layoutOptions);
+        const x = nextSpacedPosition(renderItems, scaledWidth, spacingGap(barItems) ?? 4, layoutOptions);
         if (x === null) { setPlacementError('Make space on the bar before duplicating this widget.'); return; }
         copy.studioPosition = x;
       }

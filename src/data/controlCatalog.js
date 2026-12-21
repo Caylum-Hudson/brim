@@ -66,6 +66,16 @@ export const controlCatalog = [
     ['delete', 'Forward delete', 'Delete the next character.', keyPress],
     ['exitTouchbar', 'Dismiss bar', 'Dismiss the custom Touch Bar.'],
   ]),
+  pack('notch', 'Notch & Shelf', 'File drop shelf, AirDrop, scratchpad, camera mirror and quick controls for the Notch Drop-Down.', 'notchFileShelf', 'violet', [
+    ['notchProfile', 'Profile pill', 'Show your active profile badge and switch profiles from the notch.'],
+    ['notchPin', 'Pin notch', 'Keep the Notch Drop-Down pinned open while you work.'],
+    ['notchFileShelf', 'File shelf', 'Drop files onto the notch to stage and drag them out later.'],
+    ['notchAirDrop', 'AirDrop', 'Share staged files or drop items directly to AirDrop.'],
+    ['notchScratchpad', 'Scratchpad', 'Jot down quick notes right inside the Notch Drop-Down.'],
+    ['notchMirror', 'Camera mirror', 'Preview your camera feed in a quick pop-down mirror.'],
+    ['notchClipboard', 'Clipboard', 'Browse and re-copy recent clipboard history items.'],
+    ['notchMiniMedia', 'Mini media', 'Compact play/pause and track controls inside the notch.'],
+  ]),
 ];
 
 const controls = new Map(controlCatalog.flatMap(group => group.controls.map(control => [control.key, control])));
