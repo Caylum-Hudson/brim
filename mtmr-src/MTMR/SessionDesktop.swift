@@ -50,7 +50,7 @@ enum SessionDesktop {
             defer { presentingAlert = false }
             let alert = NSAlert()
             alert.messageText = "Accessibility access is needed for a new Desktop"
-            alert.informativeText = "Allow Touch Bar Studio in System Settings → Privacy & Security → Accessibility (after rebuilding, remove the old entry and add this copy), then retry."
+            alert.informativeText = "Allow Brim in System Settings → Privacy & Security → Accessibility (after rebuilding, remove the old entry and add this copy), then retry."
             alert.addButton(withTitle: "Open Settings")
             alert.addButton(withTitle: "Cancel")
             NSApp.activate(ignoringOtherApps: true)
@@ -58,12 +58,15 @@ enum SessionDesktop {
             return
         }
         running = true
+        // Immediately collapse the Notch overlay so it never obstructs Mission Control's top Spaces bar.
+        NotificationCenter.default.post(name: Notification.Name("StudioCollapseNotchImmediately"), object: nil)
         Task { @MainActor in
             defer { running = false }
+            try? await Task.sleep(nanoseconds: 140_000_000)
             switch await switchToNewSpace() {
             case .switched:
                 // Give macOS a brief moment to settle the Space transition so newly launched apps open on this Desktop.
-                try? await Task.sleep(nanoseconds: 450_000_000)
+                try? await Task.sleep(nanoseconds: 520_000_000)
                 await start()
             case .failed(let reason):
                 logger.error("SessionDesktop failed: \(reason, privacy: .public)")
@@ -110,6 +113,9 @@ enum SessionDesktop {
 
     private nonisolated static func safeCloseButtons(for pid: pid_t) -> [AXUIElement] {
         let app = appElement(pid: pid)
+        // Enable AXEnhancedUserInterface so Electron / CEF apps (e.g. Spotify, Discord, Slack)
+        // expose their window hierarchy and frameless close buttons to Accessibility.
+        _ = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         guard let windows = value(app, kAXWindowsAttribute as String) as? [AXUIElement] else {
             return []
         }
@@ -120,6 +126,14 @@ enum SessionDesktop {
             if let rawClose = value(win, kAXCloseButtonAttribute as String),
                CFGetTypeID(rawClose) == AXUIElementGetTypeID() {
                 buttons.append(rawClose as! AXUIElement)
+                continue
+            }
+            // Fallback for custom frameless Electron/CEF titlebars where kAXCloseButtonAttribute is nil
+            // but an AXButton child has AXSubrole == "AXCloseButton".
+            if let subClose = findAll(in: win, maxDepth: 2, matching: { el in
+                stringAttribute(el, "AXSubrole") == (kAXCloseButtonSubrole as String)
+            }).first {
+                buttons.append(subClose)
             }
         }
         return buttons
@@ -909,8 +923,13 @@ enum SessionDesktop {
         var addedHost: MissionControlHost?
         var before: [String]?
         var sawAPIDisabled = false
-        for _ in 0..<25 {
+        for attempt in 0..<28 {
             try? await Task.sleep(nanoseconds: 120_000_000)
+            if attempt == 9 {
+                // Retry opening Mission Control once in case the initial launch was swallowed
+                // while the Notch overlay or button focus was dismissing.
+                _ = try? await openMissionControl(at: url)
+            }
             switch await attemptAddSpace(hosts: hosts) {
             case .notReady(let apiDisabled):
                 if apiDisabled { sawAPIDisabled = true }
@@ -933,7 +952,7 @@ enum SessionDesktop {
 
         // Phase 2: Separate budget to wait for the newly added Space to appear.
         var newIndex: Int?
-        for _ in 0..<25 {
+        for _ in 0..<30 {
             try? await Task.sleep(nanoseconds: 120_000_000)
             if let index = await findAddedSpace(host: activeHost, before: before) {
                 newIndex = index
@@ -963,8 +982,12 @@ enum SessionDesktop {
         guard await pressAddedSpace(host: activeHost, before: before, expectedIndex: newIndex) else {
             return .failed("could not select the new Desktop")
         }
-        for _ in 0..<30 {
+        for tick in 0..<32 {
             try? await Task.sleep(nanoseconds: 100_000_000)
+            if tick == 10 && !switched {
+                // Retry pressing the new Space once if Mission Control was still animating on the first press.
+                _ = await pressAddedSpace(host: activeHost, before: before, expectedIndex: newIndex)
+            }
             if switched {
                 if !(await isMissionControlOpen(hosts: hosts)) {
                     return .switched

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Tips &amp; Hidden Settings · Touch Bar Studio for Mac</title>
-  <meta name="description" content="Discover harder-to-find Touch Bar Studio settings: per-app native Touch Bar fallback (⌘B), custom shortcuts, Focus timer long-press, nested Groups, and keyboard shortcuts.">
+  <title>Tips &amp; Hidden Settings · Brim for Mac</title>
+  <meta name="description" content="Discover harder-to-find Brim settings: per-app native Touch Bar fallback (⌘B), custom shortcuts, Focus timer long-press, nested Groups, and keyboard shortcuts.">
   <meta name="theme-color" content="#121619">
   <link rel="icon" href="assets/studio.svg">
   <style>
@@ -43,11 +43,19 @@
     footer { border-top:1px solid #363c3e; color:#bfc3c7; font-size:14px }
     .footer-links { display:flex; align-items:center; gap:18px; flex-wrap:wrap }
     @media(max-width:760px) { .grid { grid-template-columns:1fr } nav { gap:10px } .brand { font-size:16px; gap:8px } }
-  </style>
+  @media (prefers-reduced-motion: no-preference) {
+  .brand:hover img { animation: ally-tip .55s ease-in-out; }
+  @keyframes ally-tip {
+    0%, 100% { transform: rotate(0); }
+    33% { transform: rotate(10deg); }
+    68% { transform: rotate(-3deg); }
+  }
+}
+</style>
 </head>
 <body>
   <header>
-    <a class="brand" href="index.html"><img src="assets/studio.svg" alt="" width="36" height="36">Touch Bar Studio</a>
+    <a class="brand" href="index.html"><img src="assets/studio.svg" alt="" width="36" height="36">Brim</a>
     <nav>
       <a href="index.html">Home</a>
       <a href="index.html#preview">Preview</a>
@@ -59,7 +67,7 @@
     <div class="hero">
       <div class="eyebrow">Power-user guide</div>
       <h1>Tips &amp; harder-to-find settings</h1>
-      <p>Quick tricks, keyboard shortcuts, and per-app controls that make Touch Bar Studio feel effortless once you know where they live.</p>
+      <p>Quick tricks, keyboard shortcuts, and per-app controls that make Brim feel effortless once you know where they live.</p>
     </div>
 
     <section>
@@ -67,7 +75,7 @@
       <div class="grid">
         <article class="card featured">
           <div class="card-top"><span class="badge">⌘B</span><h3>Keep any app’s native Touch Bar</h3></div>
-          <p>Love Safari’s tab scrubber, Logic Pro’s controls, or Xcode’s built-in Touch Bar? Focus that app, click the <strong>Studio waveform icon</strong> in your macOS menu bar, and choose <strong>Use native bar in current app</strong> (<code>⌘B</code>). You can also manage your full list anytime in <strong>Settings → Apps that use Apple’s native Touch Bar</strong>.</p>
+          <p>Love Safari’s tab scrubber, Logic Pro’s controls, or Xcode’s built-in Touch Bar? Focus that app, click the <strong>Brim hat icon</strong> in your macOS menu bar, and choose <strong>Use native bar in current app</strong> (<code>⌘B</code>). You can also manage your full list anytime in <strong>Settings → Apps that use Apple’s native Touch Bar</strong>.</p>
         </article>
         <article class="card">
           <div class="card-top"><span class="badge">Per-app</span><h3>Give one app its own custom layout</h3></div>
@@ -141,7 +149,7 @@
         </article>
         <article class="card">
           <div class="card-top"><span class="badge">Permissions</span><h3>Shortcuts stopped working after updating?</h3></div>
-          <p>macOS binds Accessibility permissions to each build. After installing an update, open <strong>Settings → Review Accessibility settings</strong>, remove the old Touch Bar Studio entry with <code>−</code>, add the current copy, and click <strong>Recheck access</strong>.</p>
+          <p>macOS binds Accessibility permissions to each build. After installing an update, open <strong>Settings → Review Accessibility settings</strong>, remove the old Brim entry with <code>−</code>, add the current copy, and click <strong>Recheck access</strong>.</p>
         </article>
         <article class="card">
           <div class="card-top"><span class="badge">Tutorial</span><h3>Reopen the Quick Start Tutorial</h3></div>
@@ -150,10 +158,10 @@
       </div>
     </section>
 
-    <p class="star-note">Free &amp; open source. If Touch Bar Studio makes your Touch Bar useful again, a <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ star on GitHub</a> helps other MacBook Pro owners find it.</p>
+    <p class="star-note">Free &amp; open source. If Brim makes your Touch Bar useful again, a <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ star on GitHub</a> helps other MacBook Pro owners find it.</p>
   </main>
   <footer>
-    <span>Touch Bar Studio · Built on MTMR Designer and MTMR</span>
+    <span>Brim · Built on MTMR Designer and MTMR</span>
     <span class="footer-links">
       <a href="index.html">Home</a>
       <a href="https://github.com/Caylum-Hudson/touch-bar-studio">★ Star on GitHub</a>

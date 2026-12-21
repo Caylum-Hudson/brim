@@ -65,12 +65,7 @@ function NotchItemIcon({ type }) {
   };
   switch (type) {
     case 'notchProfile':
-      return (
-        <svg {...props}>
-          <circle cx="8" cy="5.5" r="2.75" />
-          <path d="M2.75 13.5c.7-2.6 2.8-4 5.25-4s4.55 1.4 5.25 4" />
-        </svg>
-      );
+      return <ControlIcon type="notchProfile" className="touchbar-icon" />;
     case 'notchPin':
       return (
         <svg {...props}>

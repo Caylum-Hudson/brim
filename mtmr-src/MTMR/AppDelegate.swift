@@ -11,6 +11,16 @@ import ServiceManagement
 
 
 
+enum BrimIcon {
+    static func template(size: CGFloat) -> NSImage {
+        // Copy before sizing so the menu, profile and Control Strip stay independent.
+        let icon = #imageLiteral(resourceName: "StatusImage").copy() as! NSImage
+        icon.size = NSSize(width: size, height: size)
+        icon.isTemplate = true
+        return icon
+    }
+}
+
 class AppDelegate: NSObject, NSApplicationDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var isBlockedApp: Bool = false
@@ -28,13 +38,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // 1. Status bar icon FIRST — this must succeed before anything risky
         NSLog("MTMR 2026: Creating Status Bar Item...")
         if let button = statusItem.button {
-            button.image = createMenuBarIcon()
+            button.image = BrimIcon.template(size: 20)
+            button.toolTip = "Brim"
+            button.setAccessibilityLabel("Brim")
             NSLog("MTMR 2026: Status Item Button Image Set.")
         } else {
             NSLog("MTMR 2026: ERROR — Status Item Button is nil!")
         }
         let mainMenu = NSMenu()
-        let appMenu = NSMenu(title:"Touch Bar Studio")
+        let appMenu = NSMenu(title:"Brim")
         appMenu.addItem(withTitle:"Open Studio",action:#selector(openDesigner(_:)),keyEquivalent:"0").target = self
         let touchBarToggle = NSMenuItem(title:"",action:#selector(toggleCustomTouchBar(_:)),keyEquivalent:"")
         touchBarToggle.target = self
@@ -50,8 +62,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(services)
         NSApp.servicesMenu = services.submenu
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle:"Quit Touch Bar Studio",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
-        let appEntry = NSMenuItem(title:"Touch Bar Studio",action:nil,keyEquivalent:"")
+        appMenu.addItem(withTitle:"Quit Brim",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let appEntry = NSMenuItem(title:"Brim",action:nil,keyEquivalent:"")
         appEntry.submenu = appMenu
         mainMenu.addItem(appEntry)
         let editMenu = NSMenu(title:"Edit")
@@ -66,7 +78,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSLog("MTMR 2026: Menu Created.")
 
         // Permission status is checked silently; never prompt on launch.
-        NSLog("Touch Bar Studio: Keyboard permission: %@", StudioPermissions.keyboardAccess ? "granted" : "not granted")
+        NSLog("Brim: Keyboard permission: %@", StudioPermissions.keyboardAccess ? "granted" : "not granted")
 
         // 4. Touch Bar setup (deferred — uses private APIs that may fail)
         DispatchQueue.main.async {
@@ -106,30 +118,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// Generates a template menu bar icon matching the Touch Bar Studio waveform logo.
-    func createMenuBarIcon() -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let scale = min(rect.width, rect.height) / 36.0
-            let bars: [(CGFloat, CGFloat, CGFloat)] = [
-                (8, 16, 20), (13, 11, 25), (18, 14, 22), (23, 12, 24), (28, 16, 20),
-            ]
-            NSColor.black.setStroke()
-            for (x, y1, y2) in bars {
-                let path = NSBezierPath()
-                path.lineWidth = 2.8 * scale
-                path.lineCapStyle = .round
-                path.move(to: NSPoint(x: x * scale, y: (36.0 - y1) * scale))
-                path.line(to: NSPoint(x: x * scale, y: (36.0 - y2) * scale))
-                path.stroke()
-            }
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-
-
     @objc func openDesigner(_: Any?) {
         DesignerWindowController.shared.showWindow()
     }
@@ -154,7 +142,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             ])
         }
 
-        credits.append(NSAttributedString(string: "Touch Bar Studio", attributes: titleAttrs))
+        credits.append(NSAttributedString(string: "Brim", attributes: titleAttrs))
         credits.append(NSAttributedString(string: "\n", attributes: bodyAttrs))
         credits.append(link("github.com/Caylum-Hudson/touch-bar-studio", "https://github.com/Caylum-Hudson/touch-bar-studio"))
         credits.append(NSAttributedString(string: "\n\nBuilt on MTMR Designer by Jose (", attributes: bodyAttrs))
@@ -285,7 +273,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(startAtLogin)
         menu.addItem(multitouchGestures)
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "About Touch Bar Studio", action: #selector(showAbout(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "About Brim", action: #selector(showAbout(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }

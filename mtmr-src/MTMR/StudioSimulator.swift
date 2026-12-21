@@ -525,6 +525,7 @@ final class StudioSimulator: NSPanel {
     private var hoverCloseTimer: Timer?
     private var hideAfterTapTimer: Timer?
     private var collapseBackdropWorkItem: DispatchWorkItem?
+    private var previousPointer: NSPoint?
     private var isMouseInHotzone = false
     private var activeNotchScreen: NSScreen?
     private var hotKeyManager: StudioHotKeyManager?
@@ -680,6 +681,18 @@ final class StudioSimulator: NSPanel {
             name: Notification.Name("StudioSimulatorTogglePin"),
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleCollapseImmediatelyNotification),
+            name: Notification.Name("StudioCollapseNotchImmediately"),
+            object: nil
+        )
+    }
+
+    @objc private func handleCollapseImmediatelyNotification() {
+        if isNotchMode && isNotchOpen {
+            collapseNotch(animated: false)
+        }
     }
 
     @objc private func handleTogglePinNotification() {
@@ -930,9 +943,16 @@ final class StudioSimulator: NSPanel {
         }
     }
 
-    /// Global screen rect for the notch hover trigger — extends all the way
-    /// to (and slightly above) `screen.maxY` so slamming the cursor into the
-    /// top screen edge under the notch ALWAYS triggers reliably.
+    // Intersect the pointer path with the bottom edge. A diagonal move can
+    // start below the notch but still enter through a side between events.
+    static func enteredFromBelow(_ zone: NSRect, from start: NSPoint, to end: NSPoint) -> Bool {
+        guard start.y < zone.minY, zone.contains(end) else { return false }
+        let fraction = (zone.minY - start.y) / (end.y - start.y)
+        let crossingX = start.x + fraction * (end.x - start.x)
+        return crossingX >= zone.minX && crossingX < zone.maxX
+    }
+
+    /// Extend above the display so an upward flick can end at the top pixel.
     static func notchHotzoneFrame(for geometry: NotchGeometry) -> NSRect {
         let screen = geometry.screenFrame
         let width = geometry.notchWidth + 36
@@ -1106,7 +1126,9 @@ final class StudioSimulator: NSPanel {
             return
         }
 
-        // Collapsed: check if cursor is anywhere inside/under the notch (including top pixel edge!)
+        // Keep sampling after side entry so lingering or moving within the
+        // menu bar never arms the dwell timer. Exit below to try again.
+        defer { previousPointer = mouse }
         guard AppSettings.simulatorTrigger == "hover",
               let screen = NotchGeometry.activeScreen() else { return }
         let geo = NotchGeometry.current(for: screen)
@@ -1114,6 +1136,8 @@ final class StudioSimulator: NSPanel {
         let inHotzone = hotzone.contains(mouse)
 
         if inHotzone && !isMouseInHotzone {
+            guard let previousPointer, screen.frame.contains(previousPointer),
+                  Self.enteredFromBelow(hotzone, from: previousPointer, to: mouse) else { return }
             isMouseInHotzone = true
             activeNotchScreen = screen
             let style = resolvedNotchVisualStyle(for: geo)
@@ -1207,6 +1231,7 @@ final class StudioSimulator: NSPanel {
         guard isNotchMode else { return }
         cancelTimers()
         isMouseInHotzone = false
+        let shouldGreet = animated && !isNotchOpen
         isNotchOpen = true
         summonedByHotkey = byHotkey
 
@@ -1235,6 +1260,11 @@ final class StudioSimulator: NSPanel {
         layoutContents(in: expandedLocal, style: style)
         orderFrontRegardless()
         installNotchMouseMonitors()
+        if shouldGreet && !leftWingContainer.isHidden {
+            for case let profile as NotchProfileBarItem in leftWingItems + rightWingItems {
+                profile.greet()
+            }
+        }
 
         NotificationCenter.default.post(name: Notification.Name("StudioSimulatorDidOpen"), object: self)
 
@@ -1283,6 +1313,7 @@ final class StudioSimulator: NSPanel {
         cancelTimers()
         lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
         childWindows?.filter(\.isVisible).forEach { $0.close() }
+        previousPointer = NSEvent.mouseLocation
         isMouseInHotzone = false
         isNotchOpen = false
         summonedByHotkey = false

@@ -1,39 +1,42 @@
-<p align="center"><img src="docs/assets/studio.svg" width="64" alt=""></p>
-<h1 align="center">Touch Bar Studio</h1>
-<p align="center"><strong>One tap opens a fresh Mac Desktop with your apps, websites and Focus ready for study or work.</strong></p>
+<p align="center"><img src="docs/assets/studio.svg" width="80" alt="Ally, the Brim hat"></p>
+<h1 align="center">Brim</h1>
+<p align="center"><strong>A customizable shortcut bar for any Mac running macOS 13 or later.</strong><br>Use the notch, a floating bar above the Dock, or your physical Touch Bar.</p>
+<p align="center">Formerly Touch Bar Studio. The <a href="#install-on-your-mac">v0.19.0 download</a> still uses that name. <a href="#build-from-source">Build Brim from source</a> for the new icon and upward-only notch hover.</p>
 <p align="center"><a href="#install-on-your-mac"><strong>Download for Mac</strong></a>　·　<a href="FIRST-RUN.md#start-a-study-or-work-session">Set up a session</a>　·　<a href="https://caylum-hudson.github.io/touch-bar-studio/">Website</a>　·　<a href="CHANGELOG.md">What’s new</a></p>
 
-## Turn one Touch Bar button into a study session
+## Open your study setup with one button
 
-Tap **Study** before a lecture. Studio can create a new macOS Desktop, open Notes and Calendar, and bring up your course page and inbox in a fresh browser window. Add an Apple Shortcut to silence notifications until class ends.
+Tap **Study** before a lecture. Brim can create a new macOS Desktop, open Notes and Calendar, and bring up your course page and inbox in a fresh browser window. Add an Apple Shortcut to silence notifications until class ends.
 
-**New in v0.19.0:** **Notch Drop-Down Mode & Customizable Notch Wings** bring your entire widget bar to **any Mac** — including M1–M6 MacBooks without a Touch Bar. Hover under the camera notch, drag files to the top of the screen, or press **`⌥⇧T`** for a 120fps Dynamic Island-style drop-down with **53 built-in widgets** (including a drag-and-drop **File Shelf**, **AirDrop Zone**, **Clipboard History**, **Scratchpad**, **Camera Mirror**, **Active Profile Pill**, and **Pin Open**), all at **0% idle CPU/GPU**. Physical Touch Bar Macs work identically and are auto-detected on launch. Included in the [Mac installer](#install-on-your-mac).
+**No Touch Bar or notch required.** Press **⌥⇧T** to bring down your controls from the top of the screen. Prefer them within reach of the Dock? Switch to the floating bottom bar in [Settings → Touch Bar Simulator](FIRST-RUN.md#test-without-a-physical-touch-bar).
 
 [![Study mode in Touch Bar Studio with Open on a new Desktop selected, Notes and Calendar, two university links and a Study button on the bar](docs/screenshots/study-session.jpg)](FIRST-RUN.md#start-a-study-or-work-session)
 
 1. Add **Study mode** or **Work mode** under **Studio → Sessions**. Rename the button for a course or project.
 2. Choose up to **12 apps** and paste up to **20 links**, one per line. Add an Apple Shortcut for Focus, music or a timer. A single link works too.
-3. Enable **Open on a new Desktop** for a separate Space. Choose **Review & run…** to try it, then **Apply & Save**. Studio asks for approval the first time you run each combination on a Mac.
+3. Enable **Open on a new Desktop** for a separate Space. Choose **Review & run…** to try it, then **Apply & Save**. Brim asks for approval the first time you run each combination on a Mac.
 
-New Desktop uses Accessibility to control Mission Control. Window placement depends on the app. Studio may close and reopen existing windows in some single-window apps, including Spotify. [Read the setup guide](FIRST-RUN.md#start-a-study-or-work-session) for details.
+New Desktop uses Accessibility to control Mission Control. Window placement depends on the app. Brim may close and reopen existing windows in some single-window apps, including Spotify. [Read the setup guide](FIRST-RUN.md#start-a-study-or-work-session) for details.
 
-**No physical Touch Bar? You’re covered automatically.** On MacBooks with a notch (or any Mac running macOS 13+), Studio auto-enables **Notch Drop-Down Mode** — hover under the camera notch, drag files to the top edge, or press **`⌥⇧T`** to drop down your customizable wings and widget bar (or switch to a floating bottom bar in [Settings → Touch Bar Simulator](FIRST-RUN.md#test-without-a-physical-touch-bar)).
+## Move across the menu bar without opening Brim
+
+In the **Brim source build**, move the pointer up into the notch from below to open it. Cross from either side and the bar stays closed, even if you pause over the camera. You can still click the notch, use **⌥⇧T**, or drag files to the top edge. Look for the mint hat in Finder and its matching silhouette beside **Default bar**.
 
 ## Customize your everyday Touch Bar & Notch
 
-**Any Mac (Notch Drop-Down or Physical Touch Bar) · macOS 13 or later · Intel and Apple silicon · v0.19.0**
+**macOS 13 or later · Intel and Apple silicon · v0.19.0**
 
 Start with the clock, playback buttons and brightness and volume sliders. Drag an icon down to the preview or into the **Left / Right Notch Wings**, choose **Auto-place evenly**, then **Apply & Save**. Use the Touch Bar switch to return to Apple’s layout at any time.
 
 ## What’s new in v0.19.0
 
-Touch Bar Studio now ships **53 built-in widgets** across five packs — adding a full **Notch Drop-Down Mode** with customizable **Left & Right Wings** for Apple Silicon and non-Touch Bar Macs while keeping physical Touch Bar behavior 100% untouched.
+Choose from **53 widgets** across five packs. Keep everyday controls in the middle and place tools like File Shelf and AirDrop on either side of the camera.
 
 ![Liquid Glass Studio with 53 widgets including Notch Wings, File Shelf, AirDrop, Now Playing, Window snap, Mic mute, Audio output, Weather, split CPU and Memory, and Dark mode](docs/screenshots/glass-Studio.jpg)
 
-- **Notch Drop-Down Mode (Dynamic Island for Mac).** Hover under the camera notch, drag files toward the top of your display, or press **`⌥⇧T`** (configurable global hotkey, no Accessibility required) to spring open your bar at 120fps with a smooth blur-fade retract and **0% idle CPU/GPU**.
+- **Notch Drop-Down Mode.** Bring up your layout at the top of the screen with a hover or the configurable **⌥⇧T** shortcut. The shortcut works without Accessibility access.
 - **Customizable Notch Wings & 8 Notch/Shelf Modules.** Drag and drop **File Shelf**, **AirDrop Zone**, **Active Profile Pill**, **Pin Open**, **Quick Scratchpad**, **Camera Mirror**, **Clipboard History**, or **Mini Media** directly into the Left Wing, Right Wing, or Main Bar.
-- **Window snapping, mic, audio & 120fps Now Playing.** Snap active windows (Left, Right, Maximize, Center), mute your Mac microphone with a live red indicator, cycle Speakers / AirPods / HDMI with **Audio output**, and follow Spotify or Apple Music tracks on a smooth GPU **Now Playing** marquee.
+- **Window snapping, mic, audio & Now Playing.** Snap active windows (Left, Right, Maximize, Center), mute your Mac microphone with a live red indicator, cycle Speakers / AirPods / HDMI with **Audio output**, and follow Spotify or Apple Music tracks on a smooth GPU **Now Playing** marquee.
 - **Pinned Apps, App blocks & Quick Shortcuts.** Pin any single Mac app (with optional label and unread Dock notification badge), group up to 12 apps in a compact **App block**, or trigger any Apple Shortcut with one tap.
 - **Zero-key Weather, Up next & split Mac monitors.** Check live local or city weather via Open-Meteo with no API key, glance at your next Calendar event or live **Network speed**, toggle **Dark mode / Night Shift / Do Not Disturb / Sleep**, or split **System Monitor** into standalone **CPU**, **Memory**, **GPU**, and **Temperature** widgets.
 - **Choose Glass or Solid.** The [first-run tutorial popup](docs/screenshots/glass-Setup.jpg) starts with Liquid Glass selected. Change it later in **Settings → Appearance → Liquid Glass**. Press **⌘F** in Studio or [Browse](docs/screenshots/glass-Browse.jpg) to search all 53 widgets by name.
@@ -53,7 +56,7 @@ Touch Bar Studio now ships **53 built-in widgets** across five packs — adding 
 
 **Keep the familiar arrow.** Click **+ macOS Control Strip** above the preview. Apple’s own controls live on the right across all layouts. Tap the arrow on the physical bar to expand them. [See the expanded preview](docs/screenshots/everyday-expanded.png).
 
-**Keep any app’s built-in Touch Bar.** Want Logic Pro, Safari, or another app to keep its default macOS Touch Bar? Click the Touch Bar Studio icon in the menu bar and choose **Use native bar in current app** (`⌘B`), or manage your list in **Settings → Apps that use Apple’s native Touch Bar**. Studio steps aside for those apps and returns automatically when you switch away. [See how it works](FIRST-RUN.md#5-keep-an-apps-native-touch-bar).
+**Keep any app’s built-in Touch Bar.** Want Logic Pro, Safari, or another app to keep its default macOS Touch Bar? Click the Brim icon in the menu bar and choose **Use native bar in current app** (`⌘B`), or manage your list in **Settings → Apps that use Apple’s native Touch Bar**. Brim steps aside for those apps and returns automatically when you switch away. [See how it works](FIRST-RUN.md#5-keep-an-apps-native-touch-bar).
 
 ![Settings showing macOS Control Strip and Apps that use Apple’s native Touch Bar](docs/screenshots/settings-native-apps.jpg)
 
@@ -104,7 +107,7 @@ git clone https://github.com/Caylum-Hudson/touch-bar-studio.git &&
 cd touch-bar-studio &&
 npm ci --ignore-scripts &&
 ./build-local.sh &&
-open "../Touch Bar Studio.app"
+open "../Brim.app"
 ```
 
 For browser-only development, run `npm run dev`. Use `npm run build` followed by `npm start` to preview the production bundle. Mac integration is available inside the app. Run `npm run lint` and `npm test` for the cross-platform checks.
@@ -117,6 +120,6 @@ To produce a universal installer, run `./scripts/package-mac.sh` from the projec
 
 [Build and verification notes](VERIFICATION.md) · [Change history](CHANGELOG.md) · [Report a problem](https://github.com/Caylum-Hudson/touch-bar-studio/issues)
 
-If Touch Bar Studio makes your Touch Bar useful again, consider giving the repo a ★ star!
+If Brim makes your Touch Bar useful again, consider giving the repo a ★ star!
 
-Touch Bar Studio builds on [MTMR Designer](https://github.com/josmanvis/mtmr-designer) and the bundled [MTMR runtime](https://github.com/Toxblh/MTMR). See the [MIT license](LICENSE), [original documentation](docs/UPSTREAM-README.md), [MTMR license](mtmr-src/LICENSE) and individual source notices.
+Brim builds on [MTMR Designer](https://github.com/josmanvis/mtmr-designer) and the bundled [MTMR runtime](https://github.com/Toxblh/MTMR). See the [MIT license](LICENSE), [original documentation](docs/UPSTREAM-README.md), [MTMR license](mtmr-src/LICENSE) and individual source notices.

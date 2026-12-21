@@ -1,4 +1,4 @@
-[← Touch Bar Studio](README.md)　/　Getting started
+[← Brim](README.md)　/　Getting started
 
 # Build your first bar
 
@@ -59,7 +59,7 @@ Click **Touch Bar on** in Studio whenever you want macOS to take over again. You
 
 You can set this up in two ways (both stay in sync):
 
-1. **Fastest way (from any app):** Switch to the app you want to keep native, click the **Touch Bar Studio waveform icon** in your macOS menu bar, and choose **Use native bar in current app** (`⌘B`).
+1. **Fastest way (from any app):** Switch to the app you want to keep native, click the **Brim hat icon** in your macOS menu bar, and choose **Use native bar in current app** (`⌘B`).
 2. **Manage your full list in Settings:** Open **Studio → Settings → Apps that use Apple’s native Touch Bar**. Click **+ Choose app…** to add apps ahead of time, or click **Remove** to bring Studio back for that app.
 
 ![Settings showing Apps that use Apple’s native Touch Bar](docs/screenshots/settings-native-apps.jpg)
@@ -82,11 +82,15 @@ Open **Default bar → + Add app layout…** and select an app. You’ll start w
 
 ## Test without a physical Touch Bar
 
-Available in the current development build (the public v0.16.0 installer predates this feature). Choose **Settings → Touch Bar Simulator** or **Show Touch Bar Simulator** from the waveform menu. The bar sits above the Dock on your main display and stays visible across Spaces. Click **Apply & Save** after editing your layout. The simulator uses your saved controls, including app-specific profiles and submenus.
+On macOS 13 or later, open **Settings → Touch Bar Simulator**. Choose the drop-down at the top of your screen or a floating bar above the Dock. Both work without a physical Touch Bar or a camera notch. Press **⌥⇧T** to show the drop-down.
+
+In the **Brim source build**, hover opens the bar only when you move up into the notch from below. You can cross it sideways at any speed. The **Touch Bar Studio v0.19.0** download still opens on hover from any direction.
+
+Click **Apply & Save** after editing your layout. The simulator uses your saved controls, including app-specific profiles and submenus.
 
 Right-click the bar to switch between 1,085 and 1,004 point widths or stress-test an 861 point bar. With the compact strip enabled, that last preset leaves 685 points for widgets. Check **Settings → Touch Bar Simulator** for the current renderer and widget width.
 
-Click for a tap, hold for at least 0.4 seconds and release for a long press, or drag an expanded slider. These actions are live. For example, the volume slider changes your Mac’s volume. The expandable strip is a simulation of common controls. Apple’s own app-specific bars, haptics and multi-finger gestures require hardware. To hide the panel, use the waveform menu or right-click anywhere on the bar.
+Click for a tap, hold for at least 0.4 seconds and release for a long press, or drag an expanded slider. These actions are live. For example, the volume slider changes your Mac’s volume. The expandable strip is a simulation of common controls. Apple’s own app-specific bars, haptics and multi-finger gestures require hardware. To hide the panel, use the Brim menu or right-click anywhere on the bar.
 
 ## Start a study or work session
 
@@ -130,6 +134,6 @@ Turning off Developer mode hides My widgets. Removing a template from the librar
 | A widget is cut off | Try **Auto-place evenly**. Remove a widget or put several in a Group if you need more space. The native strip reserves the right edge. |
 | A reading is unavailable | In System Monitor, uncheck readings your Mac doesn't expose. Some Macs lack a supported GPU or temperature sensor. |
 | The bar looks unchanged | Check **Touch Bar on**, the selected app layout and **Apply & Save**. Browser preview cannot drive hardware. |
-| An app needs its own built-in Touch Bar | Focus the app, open the **Touch Bar Studio** menu bar icon and click **Use native bar in current app** (`⌘B`), or add it in **Settings → Apps that use Apple’s native Touch Bar**. |
+| An app needs its own built-in Touch Bar | Focus the app, open the **Brim** menu bar icon and click **Use native bar in current app** (`⌘B`), or add it in **Settings → Apps that use Apple’s native Touch Bar**. |
 
 The four shortcut widgets send fixed keyboard shortcuts. **Spotlight** sends ⌘ Space, **Capture area** sends ⇧ ⌘ 4, **Mission Control** sends ⌃ ↑ and **App windows** sends ⌃ ↓. See Apple’s [Mac keyboard shortcuts](https://support.apple.com/en-us/102650) and [screenshot guide](https://support.apple.com/en-ie/102646).

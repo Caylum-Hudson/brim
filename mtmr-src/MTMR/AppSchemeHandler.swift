@@ -382,7 +382,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                       object["version"] as? Int == 1, object["profiles"] is [String:Any] else { throw URLError(.badServerResponse) }
                 try StudioStore.validateLayoutLimits(object)
                 let panel = NSSavePanel()
-                panel.nameFieldStringValue = "Touch Bar Studio.json"
+                panel.nameFieldStringValue = "Brim.json"
                 panel.allowedContentTypes = [.json]
                 present(panel, for: urlSchemeTask, in: webView) { url in
                     try JSONSerialization.data(withJSONObject:object,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)

@@ -3,18 +3,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 OUT="$ROOT/local-build"
-destination="${STUDIO_APP_PATH:-$ROOT/../Touch Bar Studio.app}"
+destination="${STUDIO_APP_PATH:-$ROOT/../Brim.app}"
 if [[ "$destination" != *.app || "$destination" == ".app" ]]; then
   echo "STUDIO_APP_PATH must end with .app: $destination" >&2
   exit 1
 fi
-if [[ -e "$destination" && ! -f "$destination/Contents/MacOS/TouchBarStudio" ]]; then
+if [[ -e "$destination" ]] && [[ -L "$destination" || ! -f "$destination/Contents/MacOS/Brim" ||
+    "$(plutil -extract CFBundleIdentifier raw "$destination/Contents/Info.plist" 2>/dev/null)" != nz.caylum.touchbarstudio ]]; then
   echo "Unexpected bundle at $destination" >&2
   exit 1
 fi
 mkdir -p "$(dirname "$destination")"
 stage=$(mktemp -d "$(dirname "$destination")/.studio-build.XXXXXX")
-APP="$stage/Touch Bar Studio.app"
+APP="$stage/Brim.app"
 cleanup() {
   if [[ -e "$stage/previous.app" && ! -e "$destination" ]]; then
     mv "$stage/previous.app" "$destination" || return
@@ -51,11 +52,11 @@ for arch in "${architectures[@]}"; do
     -import-objc-header mtmr-src/MTMR/CBridge/TouchBarPrivateApi-Bridging.h \
     -F "$SDK/System/Library/PrivateFrameworks" -framework Cocoa -framework WebKit -framework Carbon \
     -framework IOKit -framework DFRFoundation -framework MultitouchSupport \
-    -framework CoreBrightness "${objects[@]}" "${swift_sources[@]}" -o "$directory/TouchBarStudio" \
+    -framework CoreBrightness "${objects[@]}" "${swift_sources[@]}" -o "$directory/Brim" \
     2> "$OUT/compiler-$arch.log" || { tail -60 "$OUT/compiler-$arch.log" >&2; exit 1; }
-  binaries+=("$directory/TouchBarStudio")
+  binaries+=("$directory/Brim")
 done
-lipo -create "${binaries[@]}" -output "$APP/Contents/MacOS/TouchBarStudio"
+lipo -create "${binaries[@]}" -output "$APP/Contents/MacOS/Brim"
 "${NODE_EXECUTABLE:-$(command -v node)}" local-build/stage-webapp.mjs dist "$APP/Contents/Resources/WebApp"
 python3 - "$APP" <<'PY'
 import json,plistlib,sys

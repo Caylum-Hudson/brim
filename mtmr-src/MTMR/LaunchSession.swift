@@ -467,16 +467,21 @@ struct LaunchSession: Codable {
                 )
                 SessionDesktop.logSessionStep("App \(entry.id): closeWindowsForReopen -> \(closed)")
                 if closed {
-                    for _ in 0..<6 {
+                    for _ in 0..<14 {
                         if SessionDesktop.normalWindowCount(pid: pid, onScreenOnly: false) == 0 { break }
-                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        try? await Task.sleep(nanoseconds: 100_000_000)
                     }
                     let config = NSWorkspace.OpenConfiguration()
                     config.activates = true
                     workspace.openApplication(at: entry.url, configuration: config) { _, error in
                         if let error { Self.warn(error.localizedDescription) }
                     }
-                    openedOnNewDesktop = await Self.waitForNewOnScreenWindow(pid: pid, above: onScreenBefore, timeoutSeconds: 1.8)
+                    openedOnNewDesktop = await Self.waitForNewOnScreenWindow(pid: pid, above: onScreenBefore, timeoutSeconds: 1.5)
+                    if !openedOnNewDesktop {
+                        // CEF/Electron apps like Spotify occasionally swallow the first reopen right after closing their window; retry once.
+                        workspace.openApplication(at: entry.url, configuration: config) { _, _ in }
+                        openedOnNewDesktop = await Self.waitForNewOnScreenWindow(pid: pid, above: onScreenBefore, timeoutSeconds: 1.5)
+                    }
                     SessionDesktop.logSessionStep("App \(entry.id): reopened on new Desktop -> \(openedOnNewDesktop)")
                 }
             }

@@ -1,4 +1,4 @@
-name: Build Touch Bar Studio (manual)
+name: Build Brim (manual)
 
 on:
   workflow_dispatch:

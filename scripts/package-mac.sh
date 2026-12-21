@@ -17,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$stage/contents" "$mount"
-export STUDIO_APP_PATH="$stage/contents/Touch Bar Studio.app"
+export STUDIO_APP_PATH="$stage/contents/Brim.app"
 export STUDIO_UNIVERSAL=1
 ./build-local.sh
 if [[ -n "${STUDIO_NOTARY_PROFILE:-}" ]]; then
@@ -28,7 +28,7 @@ if [[ -n "${STUDIO_NOTARY_PROFILE:-}" ]]; then
   xcrun stapler validate "$STUDIO_APP_PATH"
 fi
 ln -s /Applications "$stage/contents/Applications"
-hdiutil create -quiet -fs HFS+ -format UDZO -volname "Touch Bar Studio" -srcfolder "$stage/contents" "$image"
+hdiutil create -quiet -fs HFS+ -format UDZO -volname "Brim" -srcfolder "$stage/contents" "$image"
 if [[ -n "${STUDIO_NOTARY_PROFILE:-}" ]]; then
   codesign --timestamp --sign "$STUDIO_SIGNING_IDENTITY" "$image"
   xcrun notarytool submit "$image" --keychain-profile "$STUDIO_NOTARY_PROFILE" --wait
@@ -38,9 +38,9 @@ fi
 hdiutil verify -quiet "$image"
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image"
 test "$(readlink "$mount/Applications")" = /Applications
-bundle="$mount/Touch Bar Studio.app"
+bundle="$mount/Brim.app"
 codesign --verify --deep --strict "$bundle"
-exe="$bundle/Contents/MacOS/TouchBarStudio"
+exe="$bundle/Contents/MacOS/Brim"
 archs=$(lipo -archs "$exe")
 for cpu in arm64 x86_64; do
   [[ " $archs " == *" $cpu "* ]] || { echo "Missing $cpu" >&2; exit 1; }

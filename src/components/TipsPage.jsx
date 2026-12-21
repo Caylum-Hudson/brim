@@ -7,7 +7,7 @@ const TIP_SECTIONS = [
       {
         badge: '⌘B',
         heading: 'Keep an app’s native Touch Bar',
-        body: 'Want Safari, Logic Pro, Xcode, or Final Cut Pro to keep Apple’s built-in Touch Bar? Focus that app, click the Studio waveform icon in the macOS menu bar, and choose Use native bar in current app (⌘B) — or add apps ahead of time in Settings → Apps that use Apple’s native Touch Bar.',
+        body: 'Want Safari, Logic Pro, Xcode, or Final Cut Pro to keep Apple’s built-in Touch Bar? Focus that app, click the Brim hat icon in the macOS menu bar, and choose Use native bar in current app (⌘B) — or add apps ahead of time in Settings → Apps that use Apple’s native Touch Bar.',
         actionLabel: 'Manage native bar apps',
         action: 'settings',
       },
@@ -115,7 +115,7 @@ const TIP_SECTIONS = [
       {
         badge: 'Permissions',
         heading: 'Shortcuts stopped working after an update?',
-        body: 'macOS ties Accessibility permissions to each app build. After updating, open Settings → Review Accessibility settings, remove the old Touch Bar Studio entry with (−), add the new copy, and click Recheck access.',
+        body: 'macOS ties Accessibility permissions to each app build. After updating, open Settings → Review Accessibility settings, remove the old Brim entry with (−), add the new copy, and click Recheck access.',
         actionLabel: 'Check permissions',
         action: 'settings',
       },

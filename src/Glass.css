@@ -10,14 +10,29 @@
 }
 
 .studio-shell[data-glass=on] {
-  --glass-edge:color-mix(in srgb,var(--studio-border),white 9%);
-  --glass-pane:color-mix(in srgb,var(--studio-surface) 67%,transparent);
-  --glass-shine:linear-gradient(155deg,#fff1,transparent 55%);
-  --glass-depth:inset 0 1px 0 #ffffff22,inset 0 -1px 0 #0001,0 5px 16px #0000000a;
+  --glass-edge:color-mix(in srgb,var(--studio-border),white 11%);
+  --glass-pane:color-mix(in srgb,var(--studio-surface) 64%,transparent);
+  --glass-shine:linear-gradient(180deg,#ffffff16 0%,#ffffff05 28%,transparent 65%);
+  --glass-depth:inset 0 1px 0 #ffffff2a,inset 0 -1px 0 #0002,0 8px 24px #00000018;
   background-image:
-    radial-gradient(ellipse 67% 90% at -8% 8%,color-mix(in srgb,var(--studio-accent) 28%,transparent),transparent),
-    radial-gradient(ellipse 54% 95% at 96% 88%,color-mix(in srgb,var(--studio-accent) 18%,transparent),transparent),
-    radial-gradient(ellipse 60% 72% at 83% -20%,#8484f533,transparent);
+    radial-gradient(ellipse 72% 46% at 50% -12%,color-mix(in srgb,var(--studio-accent) 26%,transparent),transparent 72%),
+    radial-gradient(ellipse 52% 80% at -6% 12%,color-mix(in srgb,var(--studio-accent) 16%,transparent),transparent),
+    radial-gradient(ellipse 50% 80% at 104% 86%,#7c8cf828,transparent);
+}
+[data-glass=on] .studio-header {
+  position:relative;
+  border-bottom-color:color-mix(in srgb,var(--studio-accent) 24%,var(--glass-edge));
+}
+[data-glass=on] .studio-header::after {
+  content:"";
+  position:absolute;
+  left:50%;
+  bottom:-1px;
+  transform:translateX(-50%);
+  width:min(360px,46%);
+  height:1.5px;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--studio-accent) 78%,white),transparent);
+  pointer-events:none;
 }
 [data-glass=on] :is(.studio-header,.welcome-panel,.pack-card,.settings-page>section,.touchbar-container,.properties-panel,.star-nudge,.tip-card) {
   background:var(--glass-shine),var(--glass-pane);

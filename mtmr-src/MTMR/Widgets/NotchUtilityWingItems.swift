@@ -306,12 +306,41 @@ private final class NotchMirrorPopoverViewController: NSViewController {
 
 // MARK: - 2. Active Profile Pill
 
+// Only the image rotates. The label, hit target and measured width never move.
+private final class AllyGreeting: NSAnimation {
+    weak var button: NSButton?
+
+    override var currentProgress: NSAnimation.Progress {
+        didSet { button?.needsDisplay = true }
+    }
+
+    var angle: CGFloat {
+        let t = CGFloat(currentProgress)
+        guard t > 0.22, t < 1 else { return 0 }
+        let phase = (t - 0.22) / 0.78
+        return 15 * sin(phase * 2 * .pi) * pow(1 - phase, 2)
+    }
+}
+
 final class NotchProfileBarItem: CustomButtonTouchBarItem {
+    private let greeting = AllyGreeting(duration: 0.65, animationCurve: .linear)
+    var greetingAngle: CGFloat { greeting.angle }
+
+    func greet() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              !greeting.isAnimating else { return }
+        greeting.button = view as? NSButton
+        greeting.animationBlockingMode = .nonblocking
+        greeting.frameRate = 60
+        greeting.currentProgress = 0
+        greeting.start()
+    }
+
     private var appObserver: NSObjectProtocol?
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "Default bar")
-        image = notchWingSymbol("waveform", description: "Active profile", size: 14)
+        image = BrimIcon.template(size: 19)
         view.setAccessibilityLabel("Active Touch Bar profile")
         actions.append(ItemAction(trigger: .singleTap) {
             if let delegate = NSApp.delegate as? AppDelegate {
@@ -351,7 +380,7 @@ final class NotchProfileBarItem: CustomButtonTouchBarItem {
         let displayName: String
         if activeProfile == "default" {
             displayName = "Default bar"
-            view.toolTip = "Active profile: Default bar\nClick to open Touch Bar Studio"
+            view.toolTip = "Active profile: Default bar\nClick to open Brim"
         } else if let bundleID, !bundleID.isEmpty {
             if let appName = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName,
                !appName.isEmpty {
@@ -359,10 +388,10 @@ final class NotchProfileBarItem: CustomButtonTouchBarItem {
             } else {
                 displayName = bundleID.split(separator: ".").last.map(String.init) ?? bundleID
             }
-            view.toolTip = "Active profile: \(displayName) (\(bundleID))\nClick to open Touch Bar Studio"
+            view.toolTip = "Active profile: \(displayName) (\(bundleID))\nClick to open Brim"
         } else {
             displayName = activeProfile
-            view.toolTip = "Active profile: \(displayName)\nClick to open Touch Bar Studio"
+            view.toolTip = "Active profile: \(displayName)\nClick to open Brim"
         }
 
         let compact = displayName.count > 16 ? String(displayName.prefix(15)) + "…" : displayName

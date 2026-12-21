@@ -256,7 +256,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         isAwaitingLocation = false
         if lastDisplayLabel == nil {
             title = "Weather"
-            view.toolTip = "Location unavailable. Set a city in Touch Bar Studio."
+            view.toolTip = "Location unavailable. Set a city in Brim."
         }
     }
 

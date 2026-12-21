@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Brim
+
+- Touch Bar Studio is now Brim. The app, menu bar and profile button share the new hat icon. Existing layouts use the same storage location.
+- Enter the notch from below to open it. Moving sideways over the camera leaves the menu bar clear. Clicks, file drags and the keyboard shortcut still work.
+
 ## 0.19.0 — Notch Drop-Down Mode, Customizable Notch Wings & 53 built-in widgets · 21 December 2026
 
 - **Notch Drop-Down Mode (Dynamic Island for Mac):** Works out of the box on Apple Silicon & non-Touch Bar Macs (hardware auto-detected on launch), with a 120fps GPU spring expand and critically-damped blur-fade retract into the camera housing. Open via top-edge notch hover, dragging files toward the top of the screen, or a Carbon global hotkey (`⌥⇧T`, no Accessibility required). Physical Touch Bar hardware remains completely untouched.

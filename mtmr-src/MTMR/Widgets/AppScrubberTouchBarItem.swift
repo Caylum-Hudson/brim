@@ -510,7 +510,7 @@ final class AppLauncherTouchBarItem: CustomButtonTouchBarItem {
             image = icon
         }
         view.setAccessibilityLabel(defaultName)
-        view.toolTip = trimmed.isEmpty ? "Choose an app in Touch Bar Studio" : defaultName
+        view.toolTip = trimmed.isEmpty ? "Choose an app in Brim" : defaultName
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.openApp()

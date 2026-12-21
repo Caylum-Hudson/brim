@@ -937,6 +937,20 @@ enum StudioControlChecks {
                      "Notch hotzone must include the very top screen edge")
         precondition(hotzone.contains(NSPoint(x: notchGeo.screenFrame.midX, y: notchGeo.screenFrame.maxY - notchGeo.notchHeight)),
                      "Notch hotzone must include the area directly underneath the notch")
+        let below = NSPoint(x: hotzone.midX, y: hotzone.minY - 20)
+        let top = NSPoint(x: hotzone.midX, y: notchGeo.screenFrame.maxY)
+        let inside = NSPoint(x: hotzone.midX, y: hotzone.midY)
+        precondition(StudioSimulator.enteredFromBelow(hotzone, from: below, to: top))
+        precondition(!StudioSimulator.enteredFromBelow(hotzone, from: inside, to: top))
+        precondition(!StudioSimulator.enteredFromBelow(hotzone, from: top, to: inside))
+        for edge in [hotzone.minX - 10, hotzone.maxX + 10] {
+            let side = NSPoint(x: edge, y: inside.y)
+            precondition(!StudioSimulator.enteredFromBelow(hotzone, from: side, to: inside))
+            let corner = NSPoint(x: edge, y: hotzone.minY - 1)
+            precondition(!StudioSimulator.enteredFromBelow(hotzone, from: corner, to: top))
+            precondition(StudioSimulator.enteredFromBelow(hotzone, from: NSPoint(x: edge, y: below.y), to: inside))
+        }
+        print("PASS: upward notch entry, lateral crossings, lingering and diagonal approaches.")
         AppSettings.simulatorMode = "notch"
         panel.expandNotch(animated: false, byHotkey: true)
         precondition(panel.isNotchOpen, "expandNotch must mark notch open")
@@ -981,7 +995,12 @@ enum StudioControlChecks {
                      "NotchFileShelfView must evict oldest items past max capacity")
 
         // Notch utility wing items instantiate cleanly and clipboard ignores concealed pasteboard types
-        let _ = NotchProfileBarItem(identifier: .init("simulator.notchProfile"))
+        let profile = NotchProfileBarItem(identifier: .init("simulator.notchProfile"))
+        let menuIcon = BrimIcon.template(size: 20)
+        precondition(menuIcon.isTemplate && menuIcon.isValid && profile.image?.isTemplate == true)
+        precondition(profile.image?.size.width == 19 && menuIcon.size.width == 20)
+        precondition(profile.greetingAngle == 0)
+        profile.greet()
         let _ = NotchPinBarItem(identifier: .init("simulator.notchPin"))
         let _ = NotchScratchpadBarItem(identifier: .init("simulator.notchScratchpad"))
         let _ = NotchMirrorBarItem(identifier: .init("simulator.notchMirror"))

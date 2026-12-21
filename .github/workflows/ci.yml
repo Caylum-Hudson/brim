@@ -1,4 +1,4 @@
-name: Build Touch Bar Studio
+name: Build Brim
 
 on:
   push:

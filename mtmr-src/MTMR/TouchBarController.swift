@@ -601,7 +601,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
         DFRSystemModalShowsCloseBoxWhenFrontMost(!AppSettings.touchBarEnabled)
         let item = NSCustomTouchBarItem(identifier: .controlStripItem)
-        item.view = NSButton(image: #imageLiteral(resourceName: "StatusImage"), target: self, action: #selector(presentTouchBar))
+        item.view = NSButton(image: BrimIcon.template(size: 24), target: self, action: #selector(presentTouchBar))
         NSTouchBarItem.addSystemTrayItem(item)
         updateControlStripPresence()
     }

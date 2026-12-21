@@ -1,3 +1,4 @@
+import allyIcon from '../docs/assets/studio.svg';
 import DeveloperMode from './components/DeveloperMode';
 import PackBrowser from './components/Palette/PackBrowser';
 import TipsPage from './components/TipsPage';
@@ -33,7 +34,7 @@ function writePreference(key, value) {
 }
 const native = location.protocol === 'mtmr-app:';
 async function api(route, data) {
-  if (!native) throw new Error('Open Touch Bar Studio.app to use Mac integration.');
+  if (!native) throw new Error('Open Brim.app to use Mac integration.');
   const response = await fetch('/api/' + route, data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {});
   const result = await response.json().catch(() => null);
   if (!response.ok || !result?.success) throw new Error(result?.error || `The Mac action failed (${response.status}).`);
@@ -43,7 +44,7 @@ function download(name, data) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   const a = document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-const defaults = {accent:'#95ead4',background:'#121619',motion:'off',keepControlStrip:false,previewScalePercent:100};
+const defaults = {accent:'#8ef0d8',background:'#0d1116',motion:'off',keepControlStrip:false,previewScalePercent:100};
 const formatSimulatorInfo = r => r?.simulatorRenderer
   ? r.simulatorRenderer + (r.layoutCapacity ? ' · ' + Math.round(r.layoutCapacity.physicalWidth) + ' × 30 pt for widgets' : '')
   : '';
@@ -306,7 +307,7 @@ export default function StudioShell() {
     const data=workspace();
     const problem=workspaceImportError(data);
     if(problem) throw new Error(problem);
-    if(!native) return download('Touch Bar Studio.json',data);
+    if(!native) return download('Brim.json',data);
     const result=await api('export-workspace',data);
     if(!result.cancelled)setStatus('Workspace exported.');
   });
@@ -373,10 +374,7 @@ export default function StudioShell() {
       backgroundImage:validImage(settings.image)?'linear-gradient(var(--studio-bg) 0%,transparent 200%),url("'+settings.image+'")':undefined}}>
     <header className="studio-header">
       <div className="brand">
-        <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
-          <rect width="36" height="36" rx="10" fill="currentColor" stroke="none"/>
-          <path d="M8 16v4m5-9v14m5-11v8m5-10v12m5-8v4" stroke="var(--studio-primary-text)" strokeWidth="2.8"/>
-        </svg>Touch Bar Studio
+        <img className="ally-icon" src={allyIcon} alt="" width="34" height="34" />Brim<span className="brand-sub">Notch &amp; Touch Bar</span>
       </div>
       <nav aria-label="Main">{['Studio','Browse','Tips','Settings'].map(t=>
         <button key={t} aria-current={tab===t?'page':undefined} onClick={()=>changeTab(t)}>{t}</button>)}</nav>
@@ -388,9 +386,9 @@ export default function StudioShell() {
     </header>
     {status && <div className="studio-feedback" role="status">{status}<button className="plain" aria-label="Dismiss message" onClick={()=>setStatus('')}>×</button></div>}
     {starPrompt.visible && !showTutorial && !status && !workspaceLoadError && !controlStripError && (
-      <aside className="star-nudge" aria-label="Support Touch Bar Studio">
+      <aside className="star-nudge" aria-label="Support Brim">
         <span aria-hidden="true" className="star-nudge-icon">★</span>
-        <span>Enjoying Touch Bar Studio?</span>
+        <span>Enjoying Brim?</span>
         <a href={GITHUB_REPO_URL} onClick={dismissStarPromptForever}>Star on GitHub ↗</a>
         <button type="button" className="plain" onClick={dismissStarPromptLater}>Later</button>
         <button type="button" className="plain" aria-label="Don’t show star prompt again" onClick={dismissStarPromptForever}>Don’t ask</button>
@@ -401,13 +399,13 @@ export default function StudioShell() {
         <div className="tutorial-header">
           <div>
             <span className="tutorial-eyebrow">Quick start tutorial</span>
-            <h2 id="tutorial-heading">Welcome to Touch Bar Studio</h2>
+            <h2 id="tutorial-heading">Welcome to Brim</h2>
           </div>
           <button type="button" className="plain" aria-label="Close tutorial" onClick={finishSetup}>×</button>
         </div>
         <ol className="tutorial-steps">
           <li><strong>1. Build your bar</strong><p>Click <b>+</b> or drag widgets down to the preview, choose <b>Auto-place evenly</b>, then click <b>Apply &amp; Save</b>.</p></li>
-          <li className="tutorial-highlight"><strong>2. Keep any app’s native Touch Bar</strong><p>Want Safari, Logic Pro, or another app to keep its own built-in Touch Bar? Click the <b>Studio waveform icon</b> in the macOS menu bar while that app is open and choose <b>Use native bar in current app</b> (<code>⌘B</code>) — or manage your full list in <b>Settings → Apps that use Apple’s native Touch Bar</b>.</p></li>
+          <li className="tutorial-highlight"><strong>2. Keep any app’s native Touch Bar</strong><p>Want Safari, Logic Pro, or another app to keep its own built-in Touch Bar? Click the <b>Brim hat icon</b> in the macOS menu bar while that app is open and choose <b>Use native bar in current app</b> (<code>⌘B</code>) — or manage your full list in <b>Settings → Apps that use Apple’s native Touch Bar</b>.</p></li>
           <li><strong>3. Keep Apple’s Control Strip</strong><p>Click <b>+ macOS Control Strip</b> above the preview to keep Apple’s expandable controls a tap away on the right.</p></li>
           <li><strong>4. Start a study or work session</strong><p>Add a button from <b>Sessions</b> to open apps and websites together. Choose an Apple Shortcut to turn on Do Not Disturb or a custom Focus.</p></li>
           <li><strong>5. Create custom shortcuts &amp; per-app bars</strong><p>Switch layouts from the top-left <b>Default bar</b> menu, or turn on <b>Settings → Developer mode</b> to add your own keyboard shortcut buttons.</p></li>
@@ -491,7 +489,7 @@ export default function StudioShell() {
     {tab==='Browse' && <PackBrowser/>}
     {tab==='Tips' && <TipsPage onNavigate={changeTab} onOpenTutorial={()=>setTutorialOpen(true)}/>}
     {tab==='Settings' && <main className="settings-page">
-      <div className="settings-heading"><h1>Settings</h1><small>Touch Bar Studio · v{appMetadata.version}</small></div>
+      <div className="settings-heading"><h1>Settings</h1><small>Brim · v{appMetadata.version}</small></div>
       {native && <section><h2>Touch Bar Simulator</h2>
         <label>Enable on-screen Touch Bar (Notch Drop-Down or floating bar)
           <input type="checkbox" checked={simulator} disabled={simulatorBusy || enabled===null} onChange={e=>toggleSimulator(e.target.checked)}/>
@@ -513,7 +511,7 @@ export default function StudioShell() {
             </label>
             <label>Open when
               <select value={simulatorPrefs.trigger} disabled={simulatorBusy} onChange={e=>updateSimulatorPrefs({trigger:e.target.value})}>
-                <option value="hover">Hover camera notch, click, or hotkey</option>
+                <option value="hover">Move up into the notch, click, or use the hotkey</option>
                 <option value="click">Click notch or hotkey</option>
                 <option value="hotkey">Global hotkey only</option>
               </select>
@@ -554,7 +552,7 @@ export default function StudioShell() {
             </div>)}
           </div> : <p><small>No apps added yet. Studio will show your custom bar in every app.</small></p>}
           <button type="button" onClick={addNativeBarApp}>+ Choose app…</button>
-        </> : <p><small>Open Touch Bar Studio.app on your Mac to manage per-app native Touch Bar rules.</small></p>}
+        </> : <p><small>Open Brim.app on your Mac to manage per-app native Touch Bar rules.</small></p>}
       </section>
       <section><h2>Appearance</h2>
         <label>Liquid Glass<input type="checkbox" role="switch" checked={glass}

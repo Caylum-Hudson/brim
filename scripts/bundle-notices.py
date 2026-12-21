@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 
 notices = [
-    "Touch Bar Studio builds on MTMR Designer by Jose and MTMR by Anton Palgunov.\n"
+    "Brim builds on MTMR Designer by Jose and MTMR by Anton Palgunov.\n"
     "Source and credits are available at https://github.com/Caylum-Hudson/touch-bar-studio",
     Path("mtmr-src/LICENSE").read_text(),
 ]

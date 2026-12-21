@@ -349,6 +349,21 @@ class CustomButtonCell: NSButtonCell {
         self.parentItem = parentItem
     }
 
+    override func drawImage(_ image: NSImage, withFrame frame: NSRect, in controlView: NSView) {
+        guard let profile = parentItem as? NotchProfileBarItem, profile.greetingAngle != 0 else {
+            super.drawImage(image, withFrame: frame, in: controlView)
+            return
+        }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        var rotation = AffineTransform()
+        rotation.translate(x: frame.midX, y: frame.midY)
+        rotation.rotate(byDegrees: profile.greetingAngle)
+        rotation.translate(x: -frame.midX, y: -frame.midY)
+        (rotation as NSAffineTransform).concat()
+        super.drawImage(image, withFrame: frame, in: controlView)
+    }
+
     override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {
         guard controlView.window is StudioSimulator else {
             super.drawBezel(withFrame:frame,in:controlView)

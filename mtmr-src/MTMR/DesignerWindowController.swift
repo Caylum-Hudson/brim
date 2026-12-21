@@ -86,7 +86,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
             backing: .buffered,
             defer: false
         )
-        window.title = compact ? "Launcher" : "Touch Bar Studio"
+        window.title = compact ? "Launcher" : "Brim"
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: compact ? 500 : 900, height: compact ? 300 : 600)
         window.delegate = self
@@ -128,7 +128,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Touch Bar Studio"
+        alert.messageText = "Brim"
         alert.informativeText = message
         alert.alertStyle = .warning
         alert.addButton(withTitle:"Continue").keyEquivalent = ""
@@ -143,7 +143,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Touch Bar Studio"
+        alert.messageText = "Brim"
         alert.informativeText = message
         alert.addButton(withTitle:"OK")
         if let window = webView.window { alert.beginSheetModal(for:window) { _ in completionHandler() } }
