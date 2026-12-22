@@ -1,0 +1,14 @@
+[
+  {
+    "id": "tide", "name": "Tide", "background": "#0c161b", "accent": "#83f5d6",
+    "muted": "#c1d5dc", "border": "#516b75", "rim": "#83f5d6", "wing": "#124e51", "end": "#194467"
+  },
+  {
+    "id": "iris", "name": "Iris", "background": "#171426", "accent": "#dac0ff",
+    "muted": "#d4cdea", "border": "#75698d", "rim": "#dac0ff", "wing": "#55317c", "end": "#353d83"
+  },
+  {
+    "id": "daybreak", "name": "Daybreak", "background": "#fff6e9", "accent": "#993c14",
+    "muted": "#60493f", "border": "#a78670", "rim": "#ffbd7e", "wing": "#70351f", "end": "#65344b"
+  }
+]

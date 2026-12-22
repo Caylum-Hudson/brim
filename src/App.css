@@ -1,4 +1,3 @@
 .editor-host,.app,.app-main,.control-library { flex:1; min-width:0; min-height:0; display:flex }
 .app {flex-direction:column}
-.sidebar-right {width:298px; flex:none; min-height:0}
 .touchbar-wrapper {flex:none; position:relative; z-index:4}

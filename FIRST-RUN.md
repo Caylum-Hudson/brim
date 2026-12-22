@@ -84,7 +84,7 @@ Open **Default bar → + Add app layout…** and select an app. You’ll start w
 
 On macOS 13 or later, open **Settings → Touch Bar Simulator**. Choose the drop-down at the top of your screen or a floating bar above the Dock. Both work without a physical Touch Bar or a camera notch. Press **⌥⇧T** to show the drop-down.
 
-In the **Brim source build**, hover opens the bar only when you move up into the notch from below. You can cross it sideways at any speed. The **Touch Bar Studio v0.19.0** download still opens on hover from any direction.
+Move up into the notch to open Brim. Crossing the menu bar sideways or dragging a window to the top edge leaves it closed.
 
 Click **Apply & Save** after editing your layout. The simulator uses your saved controls, including app-specific profiles and submenus.
 

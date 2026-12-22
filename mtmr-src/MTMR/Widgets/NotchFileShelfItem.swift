@@ -212,7 +212,6 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
     static let maxItems = 6
     private static let maxImageBytes = 8 * 1024 * 1024
 
-    private static let mintColor = NSColor(red: 0.584, green: 0.918, blue: 0.831, alpha: 1.0)
     private static let acceptedTypes: [NSPasteboard.PasteboardType] = [.fileURL, .string, .URL, .png, .tiff]
     private static let barHeight: CGFloat = 30
     private static let chipHeight: CGFloat = 22
@@ -242,9 +241,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
         }
     }
 
-    private var isFlashingMint = false {
+    private var isFlashingAccent = false {
         didSet {
-            if isFlashingMint != oldValue {
+            if isFlashingAccent != oldValue {
                 needsDisplay = true
             }
         }
@@ -401,20 +400,20 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
         let radius = min(9, pillRect.height / 2)
         let containerPath = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
 
-        if isDragOver || isFlashingMint {
-            let top = Self.mintColor.withAlphaComponent(isDragOver ? 0.28 : 0.22)
-            let bottom = Self.mintColor.withAlphaComponent(isDragOver ? 0.14 : 0.10)
+        if isDragOver || isFlashingAccent {
+            let top = NotchPalette.current.rim.withAlphaComponent(isDragOver ? 0.28 : 0.22)
+            let bottom = NotchPalette.current.rim.withAlphaComponent(isDragOver ? 0.14 : 0.10)
             NSGradient(starting: top, ending: bottom)?.draw(in: containerPath, angle: 90)
-            Self.mintColor.withAlphaComponent(isDragOver ? 0.85 : 0.65).setStroke()
+            NotchPalette.current.rim.withAlphaComponent(isDragOver ? 0.85 : 0.65).setStroke()
             containerPath.lineWidth = isDragOver ? 1.2 : 1.0
             if items.isEmpty && isDragOver {
                 containerPath.setLineDash([4, 2.5], count: 2, phase: 0)
             }
             containerPath.stroke()
         } else if items.isEmpty {
-            NSColor(white: 1.0, alpha: 0.06).setFill()
+            NSColor.black.withAlphaComponent(0.32).setFill()
             containerPath.fill()
-            NSColor(white: 1.0, alpha: 0.22).setStroke()
+            NotchPalette.current.rim.withAlphaComponent(0.8).setStroke()
             containerPath.lineWidth = 0.9
             containerPath.setLineDash([3.5, 2.5], count: 2, phase: 0)
             containerPath.stroke()
@@ -447,7 +446,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
         let labelText = "Drop files"
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
-            .foregroundColor: isDragOver ? Self.mintColor : NSColor(white: 1.0, alpha: 0.72),
+            .foregroundColor: isDragOver ? NotchPalette.current.rim : NSColor.white,
         ]
         let attributed = NSAttributedString(string: labelText, attributes: attrs)
         let textSize = attributed.size()
@@ -457,7 +456,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
 
         if let symbol = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: "Drop files") {
             let iconRect = NSRect(x: startX, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
-            let color = isDragOver ? Self.mintColor : NSColor(white: 1.0, alpha: 0.74)
+            let color = NotchPalette.current.rim
             let tinted = tintedShelfSymbol(symbol, color: color, pointSize: iconSize)
             tinted.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1.0)
         }
@@ -599,9 +598,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
 
     private func flashMintConfirmation() {
         flashWorkItem?.cancel()
-        isFlashingMint = true
+        isFlashingAccent = true
         let work = DispatchWorkItem { [weak self] in
-            self?.isFlashingMint = false
+            self?.isFlashingAccent = false
             self?.flashWorkItem = nil
         }
         flashWorkItem = work
@@ -706,7 +705,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
         let path = NSBezierPath(roundedRect: NSRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
         NSColor(white: 0.14, alpha: 0.92).setFill()
         path.fill()
-        Self.mintColor.withAlphaComponent(0.65).setStroke()
+        NotchPalette.current.rim.withAlphaComponent(0.65).setStroke()
         path.lineWidth = 1.0
         path.stroke()
         drawIcon(item.icon, in: NSRect(x: 6, y: 4, width: 16, height: 16))
@@ -851,7 +850,6 @@ final class NotchAirDropBarItem: NSCustomTouchBarItem {
 // MARK: - AirDrop Drop Zone View
 
 final class NotchAirDropView: NSView {
-    private static let mintColor = NSColor(red: 0.584, green: 0.918, blue: 0.831, alpha: 1.0)
     private static let acceptedTypes: [NSPasteboard.PasteboardType] = [.fileURL, .string, .URL]
 
     private var trackingAreaRef: NSTrackingArea?
@@ -939,26 +937,25 @@ final class NotchAirDropView: NSView {
         let path = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
 
         if isDragOver || isPressed {
-            let top = Self.mintColor.withAlphaComponent(isDragOver ? 0.34 : 0.28)
-            let bottom = Self.mintColor.withAlphaComponent(isDragOver ? 0.18 : 0.14)
+            let top = NotchPalette.current.rim.withAlphaComponent(isDragOver ? 0.34 : 0.28)
+            let bottom = NotchPalette.current.rim.withAlphaComponent(isDragOver ? 0.18 : 0.14)
             NSGradient(starting: top, ending: bottom)?.draw(in: path, angle: 90)
-            Self.mintColor.withAlphaComponent(0.75).setStroke()
+            NotchPalette.current.rim.withAlphaComponent(0.75).setStroke()
             path.lineWidth = 1.05
             path.stroke()
         } else {
-            let topAlpha: CGFloat = isHovered ? 0.24 : 0.15
-            let bottomAlpha: CGFloat = isHovered ? 0.14 : 0.08
-            NSGradient(
-                starting: NSColor(white: 1.0, alpha: topAlpha),
-                ending: NSColor(white: 1.0, alpha: bottomAlpha)
-            )?.draw(in: path, angle: 90)
-            NSColor(white: 1.0, alpha: isHovered ? 0.30 : 0.14).setStroke()
-            path.lineWidth = 0.85
-            path.stroke()
+            let fill = isHovered ? NotchPalette.current.rim.withAlphaComponent(0.20) : NSColor.black.withAlphaComponent(0.32)
+            fill.setFill()
+            path.fill()
+            if isHovered {
+                NotchPalette.current.rim.withAlphaComponent(0.94).setStroke()
+                path.lineWidth = 1.25
+                path.stroke()
+            }
         }
 
         let iconSize: CGFloat = 14
-        let tint: NSColor = (isDragOver || isPressed) ? Self.mintColor : NSColor(white: 1.0, alpha: isHovered ? 1.0 : 0.90)
+        let tint: NSColor = (isDragOver || isPressed) ? NotchPalette.current.rim : NSColor(white: 1.0, alpha: isHovered ? 1.0 : 0.90)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
             .foregroundColor: tint,

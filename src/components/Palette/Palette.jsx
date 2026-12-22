@@ -1,3 +1,4 @@
+import WidgetSymbol from '../WidgetSymbol';
 import {sessionButton} from '../../utils/launchSession';
 import LibrarySearch from './LibrarySearch';
 import {library,button,shortcut} from '../../utils/customWidgets';
@@ -5,12 +6,11 @@ import {useEffect, useState} from 'react';
 import {useDraggable} from '@dnd-kit/core';
 import {useApp} from '../../context/AppContext';
 import {useRuntimePermissions} from '../../context/useRuntimePermissions';
-import {controlPacks, hiddenControlPacks, normalizeControlPackPreferences, visibleControlPacks} from '../../data/controlPacks';
+import {hiddenControlPacks, normalizeControlPackPreferences, visibleControlPacks} from '../../data/controlPacks';
 import {getControlStatus} from '../../data/controlAvailability';
-import ControlIcon from '../ControlIcon/ControlIcon';
 import './Palette.css';
 
-export default function Palette() {
+export default function Palette({layoutTools, onTutorial, liveNotch}) {
   const {addItem} = useApp();
   const [query, setQuery] = useState('');
   const [prefs, setPrefs] = useState(() => {
@@ -32,18 +32,31 @@ export default function Palette() {
     (name.toLowerCase()+' mode session focus launch apps websites shortcuts do not disturb battery desktop space').includes(search));
   const groups = filter(visibleControlPacks(prefs));
   const hidden = filter(hiddenControlPacks(prefs));
-  const favorites = controlPacks.filter(pack => prefs.installed.includes(pack.id)).flatMap(pack => pack.controls).filter(c => prefs.favorites.includes(c.key));
   const toggle = (field,key) => setPrefs(current => ({...current, [field]: current[field].includes(key)
     ? current[field].filter(id=>id!==key) : [...current[field],key]}));
   const renderGroup = (pack, isHidden=false) => (
     <WidgetGroup key={pack.id} pack={pack} hidden={isHidden} searching={Boolean(search)}
-      onHide={pack.id==='favorites' ? null : ()=>toggle('hidden',pack.id)}
+      onHide={()=>toggle('hidden',pack.id)}
       favorites={prefs.favorites} onFavorite={key=>toggle('favorites',key)} onAdd={key=>addItem(key)}/>
   );
+  const notch = groups.find(pack=>pack.id==='notch');
+  const firstRow = [
+    ...sessions.map(name=>({
+      key:name==='Study'?'pomodoro':'dock',label:name+' mode',tone:name==='Study'?'teal':'blue',
+      benefit:'Launch apps, websites and an optional Apple Shortcut together.',status:'Built in',
+      template:sessionButton(name),
+    })),
+    ...(notch?.controls || []),
+  ];
   return <div className="palette">
     <div className="palette-header">
-      <div><h1>Widgets</h1><p>Drag an icon down to the preview, or click + to add it.</p></div>
+      {layoutTools}
+      <p className="drag-hint">{liveNotch?'Drag to the notch or click to add.':'Drag to the preview or click to add.'}</p>
       <LibrarySearch label="Search widgets" query={query} setQuery={setQuery}/>
+      <button className="plain help-toggle" onClick={onTutorial}>
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3m0 3v.1"/></svg>
+        Tutorial
+      </button>
     </div>
     <div className="palette-content">
       {mine.length>0 && <section className="widget-group">
@@ -52,20 +65,16 @@ export default function Palette() {
           control={{key:'inputsource',label:w.name,tone:'blue',benefit:shortcut(w),status:'Accessibility required'}}
           template={button(w)} onAdd={()=>addItem('staticButton',button(w))}/>)}</div>
       </section>}
-      {favorites.length>0 && !search && renderGroup({id:'favorites',label:'Favorites',controls:favorites})}
-      {sessions.length>0 && <section className="widget-group">
-        <div className="group-heading"><strong>Sessions</strong></div>
-        <div className="widget-grid">{sessions.map(name=><Widget key={name} section="sessions"
-          control={{key:name==='Study'?'pomodoro':'dock',label:name+' mode',tone:name==='Study'?'teal':'blue',
-            benefit:'Launch apps, websites and an optional Apple Shortcut together.',status:'Built in'}}
-          template={sessionButton(name)} onAdd={()=>addItem('staticButton',sessionButton(name))}/>)}</div>
-      </section>}
-      {groups.map(pack=>renderGroup(pack))}
+      {firstRow.length>0 && <WidgetGroup pack={{id:'quick',label:notch?'Sessions & notch':'Sessions',controls:firstRow}}
+        onHide={notch ? ()=>toggle('hidden',notch.id) : undefined}
+        searching={Boolean(search)} favorites={prefs.favorites} onFavorite={key=>toggle('favorites',key)}
+        onAdd={(key,template)=>template?addItem('staticButton',template):addItem(key)}/>}
+      {groups.filter(pack=>pack!==notch).map(pack=>renderGroup(pack))}
       {hidden.length>0 && <details className="more-widgets" key={Boolean(search)} open={Boolean(search)}>
         <summary>More controls · {hidden.length} hidden {hidden.length===1?'pack':'packs'}</summary>
         {hidden.map(pack=>renderGroup(pack,true))}
       </details>}
-      {!sessions.length && !mine.length && !groups.length && !hidden.length && (search || !favorites.length) && <p role="status" className="empty-state">{search?'No matching widgets. Try another name or check Browse.':'Add a widget pack in Browse to get started.'} {search && <button onClick={()=>setQuery('')}>Clear search</button>}</p>}
+      {!sessions.length && !mine.length && !groups.length && !hidden.length && <p role="status" className="empty-state">{search?'No matching widgets. Try another name or check Browse.':'Add a widget pack in Browse to get started.'} {search && <button onClick={()=>setQuery('')}>Clear search</button>}</p>}
     </div>
   </div>;
 }
@@ -73,20 +82,22 @@ export default function Palette() {
 function WidgetGroup({pack, hidden, searching, onHide, favorites, onFavorite, onAdd}) {
   const [expanded,setExpanded] = useState(true);
   const open = expanded || searching;
-  const label = (hidden?'Show ':'Hide ')+pack.label+' pack';
-  return <section className="widget-group">
+  const sorted = [...pack.controls].sort((a,b)=>Number(favorites.includes(b.key)&&!b.template)-Number(favorites.includes(a.key)&&!a.template));
+  const label = (hidden?'Show ':'Hide ')+(pack.id==='quick'?'Notch & Shelf':pack.label)+' pack';
+  return <section className="widget-group" data-pack={pack.id}>
     <div className="group-heading">
       <button className="plain" onClick={()=>setExpanded(!expanded)} aria-expanded={open} disabled={searching}>
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d={open?'M3 6l5 5 5-5':'M6 3l5 5-5 5'}/></svg>
         {pack.label} <span className="group-total">{pack.controls.length}</span>
       </button>
+      <span className="key-ruler" aria-hidden="true"/>
       {onHide && <button className="plain eye" onClick={onHide} aria-label={label} title={label}>
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hidden && <path d="M4 4l16 16"/>}</svg>
       </button>}
     </div>
-    {open && <div className="widget-grid">{pack.controls.map(control=>
-      <Widget key={control.key} section={pack.id} control={control} favorite={favorites.includes(control.key)}
-        onFavorite={()=>onFavorite(control.key)} onAdd={()=>onAdd(control.key)}/>)}</div>}
+    {open && <div className="widget-grid">{sorted.map(control=>
+      <Widget key={control.key} section={pack.id} control={control} template={control.template} favorite={favorites.includes(control.key)}
+        onFavorite={()=>onFavorite(control.key)} onAdd={()=>onAdd(control.key,control.template)}/>)}</div>}
   </section>;
 }
 
@@ -100,8 +111,11 @@ function Widget({template,control, section, favorite, onFavorite, onAdd}) {
   const starLabel = favorite ? 'Remove '+label+' from favorites' : 'Add '+label+' to favorites';
   return <article data-tone={tone} className={'widget'+(isDragging?' dragging':'')} title={benefit+' '+getControlStatus(control,accessibilityAccess)}>
     <button className="widget-face" ref={setNodeRef} {...attributes} {...listeners}
-      aria-label={'Drag '+label+' to the Touch Bar'} onClick={onAdd}>
-      <ControlIcon type={key}/><span>{label}</span>
+      aria-label={'Drag '+label+' to the layout'} onClick={onAdd}>
+      <span className="keycap">
+        <WidgetSymbol name={control.template ? (key==='pomodoro'?'study':'work') : key}/>
+      </span>
+      <span className="key-label">{label}</span>
     </button>
     <button className="plain widget-plus" onClick={onAdd} aria-label={'Add '+label} title={'Add '+label}>+</button>
     {!template && <button className={'plain star'+(favorite?' starred':'')} onClick={onFavorite} aria-pressed={favorite} aria-label={starLabel} title={starLabel}>

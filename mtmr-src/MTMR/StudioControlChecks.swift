@@ -103,14 +103,63 @@ enum StudioFocusRefreshPolicy {
 /// Read-only runtime checks: decode defaults and render local status controls without sending actions.
 #if STUDIO_SELF_TEST
 enum StudioControlChecks {
+    // Supply only a deterministic release point. WebKit still handles the
+    // pointer sequence, draft, inspector and preview serialization.
+    private final class EditorDropCheck: NSObject, WKScriptMessageHandlerWithReply {
+        var dragID: String?
+        var validPreview = false
+        var paletteRequests: [String] = []
+        let store: StudioStore
+
+        init(store: StudioStore) { self.store = store }
+
+        func userContentController(_ controller: WKUserContentController,
+            didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+            guard let body = message.body as? [String:Any] else { replyHandler(false,nil); return }
+            switch body["action"] as? String {
+            case "palette":
+                guard let id = body["id"] as? String, body["reveal"] as? Bool == true,
+                      NotchPalette.all.contains(where: { $0.id == id }) else { replyHandler(false,nil); return }
+                paletteRequests.append(id)
+                replyHandler(true,nil)
+            case "begin":
+                guard let lanes = body["lanes"] as? [[Double]], !lanes.isEmpty else {
+                    replyHandler(false,nil); return
+                }
+                dragID = body["id"] as? String
+                replyHandler(true,nil)
+            case "finish" where dragID != nil && dragID == body["id"] as? String:
+                dragID = nil
+                replyHandler(["zone":"rightWing","index":0,"fraction":0.4,"count":0] as [String:Any],nil)
+            case "preview":
+                let items = body["items"] as? [[String:Any]] ?? []
+                validPreview = store.validates(items) && items.contains {
+                    $0["notchZone"] as? String == "rightWing" && $0["title"] as? String == "Study"
+                }
+                replyHandler(["shown":validPreview],nil)
+            default: replyHandler(false,nil)
+            }
+        }
+    }
+
     static func runEditorCheck() {
         _ = NSApplication.shared
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let root = Bundle.main.resourceURL!.appendingPathComponent("WebApp")
-        let isolatedDir = FileManager.default.temporaryDirectory.appendingPathComponent("TouchBarStudio-editor-selftest-\(UUID().uuidString)")
+        let isolatedDir = FileManager.default.temporaryDirectory.appendingPathComponent("Brim-editor-selftest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: isolatedDir) }
         let isolatedStore = StudioStore(directory: isolatedDir)
+        let dropCheck = EditorDropCheck(store: isolatedStore)
+        configuration.userContentController.addScriptMessageHandler(dropCheck,contentWorld:.page,name:"brimNotch")
+        let modeKey = "nz.caylum.touchbarstudio.simulatorMode"
+        let priorMode = UserDefaults.standard.object(forKey: modeKey)
+        AppSettings.enableSimulatorForSessionOnly()
+        AppSettings.simulatorMode = "notch"
+        defer {
+            AppSettings.clearSessionOverrides()
+            UserDefaults.standard.set(priorMode,forKey:modeKey)
+        }
         configuration.setURLSchemeHandler(AppSchemeHandler(webRoot:root, store: isolatedStore), forURLScheme:AppSchemeHandler.scheme)
         let web = WKWebView(frame:NSRect(x:0,y:0,width:1100,height:760),configuration:configuration)
         web.load(URLRequest(url:URL(string:"mtmr-app://app/index.html")!))
@@ -149,8 +198,34 @@ enum StudioControlChecks {
             const wait = () => new Promise(resolve => setTimeout(resolve, 80));
             document.querySelector('[aria-label="Close tutorial"]').click();
             await wait();
-            document.querySelector('[aria-label="Add Study mode"]').click();
+            const tabs = document.querySelectorAll('.studio-header nav button');
+            tabs[3].click();
             await wait();
+            for (const [i,id] of ['tide','iris','daybreak'].entries()) {
+                const swatch = document.querySelectorAll('.theme-presets button')[i];
+                swatch.click();
+                await wait();
+                if (swatch.getAttribute('aria-pressed') !== 'true' ||
+                    document.querySelector('.studio-shell').dataset.palette !== id ||
+                    document.querySelectorAll('.theme-presets [aria-pressed="true"]').length !== 1 ||
+                    getComputedStyle(tabs[0].parentElement).borderWidth !== '0px') return false;
+            }
+            tabs[0].click();
+            await wait();
+            const key = document.querySelector('[aria-label="Add Study mode"]').closest('article').querySelector('.widget-face');
+            const rect = key.getBoundingClientRect();
+            function pointer(type, x, y) {
+                key.dispatchEvent(new PointerEvent(type, {pointerId:1, pointerType:'mouse', isPrimary:true,
+                    bubbles:true, button:0, buttons:type==='pointerup'?0:1, clientX:x, clientY:y}));
+            }
+            pointer('pointerdown',rect.x+20,rect.y+16);
+            pointer('pointermove',rect.x+20,rect.y-20);
+            await wait();
+            pointer('pointermove',640,-70);
+            await wait();
+            pointer('pointerup',640,-70);
+            for (let i = 0; i < 20 && !document.querySelector('.session-editor'); i++) await wait();
+            if (document.querySelector('.notch-wings-toggle').getAttribute('aria-pressed') !== 'true') return false;
             const editor = document.querySelector('.session-editor');
             if (!editor || !editor.querySelector('.session-test').disabled) return false;
             const addAppBtn = Array.from(editor.querySelectorAll('button')).find(b => b.textContent.trim() === '+ Add app');
@@ -179,8 +254,11 @@ enum StudioControlChecks {
         while sessionResult == nil && Date() < sessionDeadline {
             RunLoop.current.run(until:Date().addingTimeInterval(0.1))
         }
+        precondition(dropCheck.paletteRequests == ["tide", "iris", "daybreak"], "Palette preview requests did not match the editor")
+        print("PASS: WebKit selects all three palettes and sends the matching notch preview requests.")
         precondition(sessionResult == true, "Could not configure a Study session")
-        print("PASS: WebKit adds a Study button, edits its links and enables review.")
+        precondition(dropCheck.validPreview, "Dropped Study key must produce a valid native preview")
+        print("PASS: WebKit drags Study onto a simulated wing, validates the native preview, opens settings and edits its links.")
         print("PASS: bundled editor renders in WebKit, status fetch succeeds, removed routes return 404.")
     }
 
@@ -824,6 +902,82 @@ enum StudioControlChecks {
         print("PASS: actual AppKit Date and CPU buttons fit at narrow canvas scale, keep saved X positions, and update transiently without rebuilding the positioned view.")
     }
 
+    // Use an actual panel and a second window. Generate mouse-up events in
+    // the originating window's coordinates without moving the user's cursor.
+    private static func checkEditorDrop(_ panel: StudioSimulator) {
+        let styleKey = "nz.caylum.touchbarstudio.simulatorNotchStyle"
+        let savedStyle = UserDefaults.standard.object(forKey: styleKey)
+        defer {
+            UserDefaults.standard.set(savedStyle, forKey: styleKey)
+            panel.setWingItems(left: [], right: [])
+            panel.collapseNotch(animated: false)
+        }
+        AppSettings.simulatorNotchStyle = "notch"
+        let origin = NSWindow(contentRect: NSRect(x:64,y:80,width:350,height:240),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        func wingKey(_ name: String, _ width: CGFloat) -> NSCustomTouchBarItem {
+            let key = NSCustomTouchBarItem(identifier: .init(name))
+            key.view = NSView(frame: NSRect(x:0,y:0,width:width,height:28))
+            return key
+        }
+        let first = wingKey("one", 40)
+        let second = wingKey("two", 70)
+        panel.setWingItems(left: [first, second], right: [wingKey("wide", 1600)])
+        panel.expandNotch(animated: false)
+        precondition(panel.overflowingWings == ["right"])
+        let mid = first.view.convert(NSPoint(x:first.view.frame.width + 3,y:14), to:nil)
+        let location = origin.convertPoint(fromScreen: panel.convertPoint(toScreen: mid))
+        let release = NSEvent.mouseEvent(with:.leftMouseUp,location:location,modifierFlags:[],
+            timestamp:1,windowNumber:origin.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:0)!
+        panel.beginEditorDrag(lanes:[[0,1]])
+        let target = panel.finishEditorDrag(release: release)
+        precondition(target?["zone"] as? String == "leftWing" && target?["index"] as? Int == 1,
+                     "Release from another window must insert between the two native controls")
+        panel.beginEditorDrag(lanes:[[0,1]])
+        precondition(panel.finishEditorDrag(cancelled: true) == nil && panel.finishEditorDrag(release: release) == nil)
+        print("PASS: AppKit cross-window release coordinates, between-widget insertion, overflow and cancellation.")
+    }
+
+    private static func capturePalettes(_ panel: StudioSimulator, row: NSView, prefix: String) {
+        let styleKey = "nz.caylum.touchbarstudio.simulatorNotchStyle"
+        let previous = UserDefaults.standard.object(forKey: styleKey)
+        let initial = NotchPalette.current
+        let keys = ["09:41", "backward.fill", "play.fill", "forward.fill", "CPU  14%", "RAM  62%"].enumerated().map { i, name in
+            let item = CustomButtonTouchBarItem(identifier: .init("visual.\(i)"), title: name.contains(".") ? "" : name)
+            if name.contains(".") { item.image = NSImage(systemSymbolName: name, accessibilityDescription: nil) }
+            row.addSubview(item.view)
+            item.view.frame = NSRect(x: [108, 362, 427, 492, 697, 785][i], y: 0, width: i < 4 ? 62 : 85, height: 30)
+            return item
+        }
+        defer {
+            UserDefaults.standard.set(previous, forKey: styleKey)
+            NotchPalette.current = initial
+            keys.forEach { $0.view.removeFromSuperview() }
+            panel.setWingItems(left: [], right: [])
+            panel.collapseNotch(animated: false)
+        }
+        panel.setWingItems(left: [NotchProfileBarItem(identifier: .init("visual.profile")), NotchPinBarItem(identifier: .init("visual.pin")), NotchFileShelfBarItem(identifier: .init("visual.shelf"))],
+            right: [NotchAirDropBarItem(identifier: .init("visual.airdrop")), NotchMirrorBarItem(identifier: .init("visual.mirror")), NotchClipboardBarItem(identifier: .init("visual.clip"))])
+        for style in ["notch", "pill"] {
+            AppSettings.simulatorNotchStyle = style
+            panel.expandNotch(animated: false)
+            for palette in NotchPalette.all {
+                NotchPalette.current = palette
+                panel.refreshPalette()
+                let content = panel.contentView!
+                content.layoutSubtreeIfNeeded()
+                content.displayIfNeeded()
+                panel.display()
+                CATransaction.flush()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+                let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+                let context = NSGraphicsContext(bitmapImageRep: bitmap)!.cgContext
+                content.layer!.render(in: context)
+                try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath: "\(prefix)-\(style)-\(palette.id).png"))
+            }
+        }
+    }
+
     static func checkSimulator() {
         let savedWidth = UserDefaults.standard.object(forKey: "studio.simulatorWidth")
         defer {
@@ -950,12 +1104,47 @@ enum StudioControlChecks {
             precondition(!StudioSimulator.enteredFromBelow(hotzone, from: corner, to: top))
             precondition(StudioSimulator.enteredFromBelow(hotzone, from: NSPoint(x: edge, y: below.y), to: inside))
         }
-        print("PASS: upward notch entry, lateral crossings, lingering and diagonal approaches.")
+        precondition(StudioSimulator.shouldAllowNotchHover(eventType: .mouseMoved, pressedMouseButtons: 0),
+                     "Normal pointer movement without pressed buttons must allow hover")
+        precondition(!StudioSimulator.shouldAllowNotchHover(eventType: .leftMouseDragged, pressedMouseButtons: 1),
+                     "Dragging a window to the top edge must not trigger notch hover")
+        precondition(!StudioSimulator.shouldAllowNotchHover(eventType: .leftMouseDragged, pressedMouseButtons: 0),
+                     "Drag events must never trigger notch hover")
+        precondition(!StudioSimulator.shouldAllowNotchHover(eventType: .mouseMoved, pressedMouseButtons: 1),
+                     "Pointer movement while a mouse button is held must not trigger notch hover")
+        let leftTarget = NSRect(x: 0,y: 48,width: 100,height: 32)
+        let rightTarget = NSRect(x: 200,y: 48,width: 100,height: 32)
+        let mainTarget = NSRect(x: 0,y: 0,width: 271,height: 48)
+        func editorHit(_ x: CGFloat, _ y: CGFloat, wings: Bool = true) -> String? {
+            StudioSimulator.editorDestination(point: NSPoint(x:x,y:y),
+                left:wings ? leftTarget : nil, right:wings ? rightTarget : nil, bar:mainTarget)
+        }
+        precondition(editorHit(10,70) == "leftWing" && editorHit(250,70) == "rightWing")
+        precondition(editorHit(150,70) == nil && editorHit(50,60,wings:false) == nil)
+        precondition(editorHit(180,20) == "bar" && editorHit(280,20) == nil && editorHit(-1,30) == nil)
+        let slots = [NSRect(x:10,y:0,width:20,height:28), NSRect(x:36,y:0,width:60,height:28)]
+        precondition(StudioSimulator.wingInsertion(at: 14, frames: slots) == (0, 10))
+        precondition(StudioSimulator.wingInsertion(at: 54, frames: slots) == (1, 33))
+        precondition(StudioSimulator.wingInsertion(at: 70, frames: slots) == (2, 96))
+        precondition(StudioSimulator.wingInsertion(at: 24, frames: []) == (0, 24))
+        print("PASS: editor drag targets exclude camera, hidden wings and reserved Control Strip.")
+        print("PASS: upward notch entry, lateral crossings, lingering, window-drag suppression and diagonal approaches.")
         AppSettings.simulatorMode = "notch"
         panel.expandNotch(animated: false, byHotkey: true)
         precondition(panel.isNotchOpen, "expandNotch must mark notch open")
         panel.collapseNotch(animated: false)
         precondition(!panel.isNotchOpen, "collapseNotch must mark notch closed")
+        checkEditorDrop(panel)
+        precondition(NotchPalette.all.map(\.id) == ["tide", "iris", "daybreak"])
+        precondition(NotchPalette.resolve(["accent":"#d357fe","background":"#000000"]).id == "iris")
+        precondition(NotchPalette.resolve(["background":"#f0f3f6"]).id == "daybreak")
+        precondition(NotchPalette.resolve(["palette":"unknown"]).id == "tide")
+        precondition(NotchPalette.resolve(["accent":"#d5f8"]).id == "iris")
+        precondition(NotchPalette.resolve(["background":"#fff","accent":"#d357feff"]).id == "daybreak")
+        precondition(NotchPalette.resolve(["background":"#ffffffff","palette":"iris"]).id == "iris")
+        if let prefix = ProcessInfo.processInfo.environment["STUDIO_NOTCH_TEST_IMAGE"] {
+            capturePalettes(panel, row: row, prefix: prefix)
+        }
 
         // applyConfiguration must never resurrect a disabled simulator
         let priorSimEnabled = AppSettings.simulatorEnabled
@@ -1098,6 +1287,22 @@ enum StudioControlChecks {
         controller.leaveSubmenu()
         precondition(controller.studioGroupPath.isEmpty && controller.jsonItems.count == 1,
                      "Leaving a simulator submenu should restore the parent layout")
+        let draft = [["type":"staticButton", "title":"Draft"]]
+        precondition(!controller.previewEditorLayout(draft), "Only a notch accepts editor previews")
+        AppSettings.simulatorMode = "notch"
+        precondition(controller.previewEditorLayout(draft))
+        controller.enterSubmenu([groupDef], studioId: "preview-group")
+        controller.leaveSubmenu()
+        controller.enterSubmenu([groupDef], studioId: "nested-preview")
+        RunLoop.current.run(until: Date().addingTimeInterval(3.35))
+        precondition(controller.navigationStack.isEmpty && controller.studioGroupPath.isEmpty,
+                     "Back must never restore a draft after a preview ends")
+        precondition(controller.previewEditorLayout(draft))
+        controller.createAndUpdatePreset(newJsonItems: [groupDef, groupDef])
+        controller.endEditorPreview()
+        precondition(controller.jsonItems.count == 2, "An applied layout supersedes the preview timer")
+        print("PASS: notch previews restore after submenu navigation and respect an applied layout.")
+        AppSettings.simulatorMode = "bottom"
         controller.createAndUpdatePreset(newJsonItems: priorItems)
         controller.clearSimulatorIfPresent()
 

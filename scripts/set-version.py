@@ -30,12 +30,13 @@ info['CFBundleShortVersionString'] = version
 info['CFBundleVersion'] = str(previous_build + (version != previous_version))
 targets = (
     ('README.md', re.compile(rf'(· )v{re.escape(previous_version)}(\*\*)'), rf'\g<1>v{version}\g<2>'),
+    ('docs/index.html', re.compile(rf'(Download Brim )v{re.escape(previous_version)}( ↓)'), rf'\g<1>v{version}\g<2>'),
     ('docs/index.html', re.compile(rf'(Free download · )v{re.escape(previous_version)}( · )'), rf'\g<1>v{version}\g<2>'),
 )
 updates = {}
 for filename, pattern, replacement in targets:
     path = root / filename
-    text = path.read_text()
+    text = updates.get(path, path.read_text())
     updated, count = pattern.subn(replacement, text, count=1)
     if count != 1:
         raise SystemExit(f'Version marker mismatch in {filename}')

@@ -167,12 +167,12 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         navigationStack.append(StudioNavigationSnapshot(items:jsonItems,groupPath:studioGroupPath))
         if let studioId { studioGroupPath.append(studioId) }
         let back = BarItemDefinition(type: .staticButton(title: "‹ Back"), actions: [Action(trigger:.singleTap,value:.custom(closure:{ [weak self] in self?.leaveSubmenu() }))], action:.none, legacyLongAction:.none, additionalParameters:[.align:.align(.left),.width:.width(54)])
-        createAndUpdatePreset(newJsonItems:[back] + items)
+        createAndUpdatePreset(newJsonItems:[back] + items, navigating: true)
     }
     func leaveSubmenu() {
         if let previous = navigationStack.popLast() {
             studioGroupPath = previous.groupPath
-            createAndUpdatePreset(newJsonItems:previous.items)
+            createAndUpdatePreset(newJsonItems:previous.items, navigating: true)
         }
     }
     var itemDefinitions: [NSTouchBarItem.Identifier: BarItemDefinition] = [:]
@@ -197,6 +197,45 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         panel.onHide = { [weak self] in self?.setSimulator(false) }
         simulatorInstance = panel
         return panel
+    }
+
+    func showPalette(_ palette: NotchPalette) {
+        guard NotchPalette.current.id != palette.id else { return }
+        NotchPalette.current = palette
+        simulatorInstance?.refreshPalette()
+    }
+
+    var editorNotch: StudioSimulator? {
+        guard AppSettings.touchBarEnabled, AppSettings.simulatorEnabled,
+              AppSettings.simulatorMode == "notch" else { return nil }
+        return simulatorInstance
+    }
+
+    // Never write a preview to the workspace. A new preset (including Apply
+    // & Save or a profile switch) supersedes the pending restoration.
+    private var editorPreviewID: UUID?
+
+    func previewEditorLayout(_ items: [[String:Any]]) -> Bool {
+        guard let panel = editorNotch, navigationStack.isEmpty,
+              StudioStore.shared.validates(items),
+              let data = try? JSONSerialization.data(withJSONObject: items),
+              data.count <= 10_000_000, let definitions = data.barItemDefinitions(), !definitions.isEmpty else { return false }
+        createAndUpdatePreset(newJsonItems: definitions)
+        let id = UUID()
+        editorPreviewID = id
+        panel.revealEditorPreview()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.editorPreviewID == id else { return }
+            self.endEditorPreview()
+        }
+        return true
+    }
+
+    func endEditorPreview() {
+        guard editorPreviewID != nil else { return }
+        editorPreviewID = nil
+        resetStudioNavigation()
+        reloadStandardConfig()
     }
 
     func setSimulator(_ enabled: Bool) {
@@ -278,7 +317,11 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     }
 
-    func createAndUpdatePreset(newJsonItems: [BarItemDefinition]) {
+    func createAndUpdatePreset(newJsonItems: [BarItemDefinition], navigating: Bool = false) {
+        if !navigating, editorPreviewID != nil {
+            editorPreviewID = nil
+            resetStudioNavigation()
+        }
         cancelExpandedNativeSlider(restorePreviousBar: false)
         if !AppSettings.simulatorEnabled, let oldBar = self.touchBar {
             dismissSystemModal(oldBar)

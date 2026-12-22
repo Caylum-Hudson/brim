@@ -204,7 +204,7 @@ final class ResolveColorDialReader {
     private var pendingWrites: [String: PendingResolveColorWrite] = [:]
     private var writeFlushScheduled = false
     private let stateLock = NSLock()
-    private let workQueue = DispatchQueue(label:"nz.caylum.touchbarstudio.resolve-color-bars",qos:.utility)
+    private let workQueue = DispatchQueue(label:"nz.caylum.brim.resolve-color-bars",qos:.utility)
 
     func sample(parameter: ResolveColorDialParameter, channel: ResolveColorDialChannel) -> (value: Double, minimum: Double, maximum: Double, valueText: String?, status: String) {
         guard AppSettings.customResolveInteractionAllowed else { return (0,0,1,nil,"Use custom Color bar") }

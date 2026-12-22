@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {themeTokens} from './themeTokens.js';
+import {paletteFor, palettes, paletteTokens, themeTokens, withPalette} from './themeTokens.js';
 
 const luminance = color => {
   const rgb = color.slice(1).match(/.{2}/g).map(value => parseInt(value,16)/255).map(value => value <= .04045 ? value/12.92 : ((value+.055)/1.055)**2.4);
@@ -32,3 +32,41 @@ test('theme tokens follow the selected background and maintain readable foregrou
   assert.ok(contrast(raisedMidtone['--studio-text'], raisedMidtone['--studio-surface-raised']) >= 4.5);
   assert.ok(contrast(raisedMidtone['--studio-muted'], raisedMidtone['--studio-surface-raised']) >= 4.5);
 });
+
+
+test('palette selection migrates legacy colours and gives an explicit choice priority', () => {
+  assert.deepEqual(palettes.map(p => p.id), ['tide', 'iris', 'daybreak']);
+  assert.equal(paletteFor({accent:'#d357fe', background:'#000000'}).id, 'iris');
+  assert.equal(paletteFor({accent:'#d5f8'}).id, 'iris');
+  assert.equal(paletteFor({background:'#fff', accent:'#d357feff'}).id, 'daybreak');
+  assert.equal(paletteFor({palette:'iris', background:'#ffffffff'}).id, 'iris');
+  assert.equal(paletteFor({palette:'obsolete'}).id, 'tide');
+  assert.equal(paletteFor().id, 'tide');
+  const preferences = {motion:'off', keepControlStrip:true, previewScalePercent:85};
+  const old = {...preferences, image:'old', background:'#000', accent:'#d357fe80'};
+  const iris = palettes.find(p => p.id === 'iris');
+  assert.deepEqual(withPalette(old), {...preferences, image:null, palette:'iris',
+    background:iris.background, accent:iris.accent});
+  assert.equal(old.image, 'old');
+});
+
+for (const palette of palettes) {
+  test(`${palette.name} keeps the tab cutout, editor labels and notch legible`, () => {
+    const tokens = paletteTokens(palette);
+    const check = (ink, paper, minimum = 4.5) => {
+      const ratio = contrast(ink, paper);
+      assert.ok(ratio >= minimum, `${ink} on ${paper} has contrast ${ratio.toFixed(2)}`);
+    };
+    for (const surface of ['bg', 'surface', 'surface-raised', 'input']) {
+      for (const label of ['text', 'muted', 'accent-text-color']) {
+        check(tokens[`--studio-${label}`], tokens[`--studio-${surface}`]);
+      }
+    }
+    check('#080910', palette.rim, 10);
+    check('#e5e6f2', '#080910');
+    check('#ffffff', palette.wing);
+    check('#ffffff', palette.end);
+    check(tokens['--studio-primary-text'], palette.accent);
+    check(palette.border, palette.background, 3);
+  });
+}

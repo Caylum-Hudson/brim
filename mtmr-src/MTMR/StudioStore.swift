@@ -109,6 +109,7 @@ final class StudioStore {
         workspace = workspaceToSave
         workspaceLoadError = nil
         AppSettings.showControlStripState = keepControlStrip
+        if self === StudioStore.shared { TouchBarController.shared.showPalette(.saved) }
         TouchBarController.shared.resetStudioNavigation()
         TouchBarController.shared.reloadStandardConfig()
     }

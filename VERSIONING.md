@@ -1,6 +1,6 @@
 # Versioning
 
-Touch Bar Studio uses **MAJOR.MINOR.PATCH**, starting at **0.1.0** (20 October 2026). This follows [Semantic Versioning](https://semver.org/), with a practical convention for development before 1.0.
+Brim uses **MAJOR.MINOR.PATCH**, starting at **0.1.0** (20 October 2026). This follows [Semantic Versioning](https://semver.org/), with a practical convention for development before 1.0.
 
 ![Version numbering explained](docs/screenshots/version-guide.png)
 

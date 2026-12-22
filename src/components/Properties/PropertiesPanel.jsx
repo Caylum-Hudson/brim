@@ -14,7 +14,7 @@ import { getControlStatus } from '../../data/controlAvailability';
 import { useRuntimePermissions } from '../../context/useRuntimePermissions';
 import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntimePreview.js';
 
-export default function PropertiesPanel() {
+export default function PropertiesPanel({warning}) {
   const { items, getSelectedItem, addItem, updateItem, removeItem, deselectItem, enterGroup, combineSystemMonitor, splitSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { accessibilityAccess, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const item = getSelectedItem();
@@ -54,6 +54,7 @@ export default function PropertiesPanel() {
       <button className="plain" aria-label="Close widget settings" onClick={deselectItem}>×</button>
     </div>
     <div className="properties-content">
+      {warning && <p className="layout-warning" role="alert">{warning}</p>}
       {isSession &&
         <SessionProperties key={item.id} item={item} updateItem={updateItem}/>}
       {control && <p>{control.benefit}</p>}

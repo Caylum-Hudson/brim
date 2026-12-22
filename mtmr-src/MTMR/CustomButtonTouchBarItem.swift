@@ -365,7 +365,7 @@ class CustomButtonCell: NSButtonCell {
     }
 
     override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {
-        guard controlView.window is StudioSimulator else {
+        guard let simulator = controlView.window as? StudioSimulator else {
             super.drawBezel(withFrame:frame,in:controlView)
             return
         }
@@ -389,7 +389,20 @@ class CustomButtonCell: NSButtonCell {
             return
         }
 
-        if isHighlighted {
+        if let accent = simulator.notchAccent {
+            let active = isHighlighted || hovered
+            let isWing = parentItem is NotchProfileBarItem || parentItem is NotchPinBarItem ||
+                parentItem is NotchMirrorBarItem || parentItem is NotchClipboardBarItem || parentItem is NotchScratchpadBarItem
+            let resting = isWing ? NSColor.black.withAlphaComponent(0.32) : accent.withAlphaComponent(0.17)
+            let fill = active ? accent.withAlphaComponent(isHighlighted ? 0.32 : 0.22) : resting
+            fill.setFill()
+            path.fill()
+            if active {
+                accent.withAlphaComponent(0.94).setStroke()
+                path.lineWidth = 1.25
+                path.stroke()
+            }
+        } else if isHighlighted {
             let mintTop = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.34)
             let mintBottom = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.20)
             NSGradient(starting: mintTop, ending: mintBottom)?.draw(in: path, angle: 90)

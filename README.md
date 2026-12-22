@@ -1,42 +1,31 @@
 <p align="center"><img src="docs/assets/studio.svg" width="84" alt="Ally, the Brim hat"></p>
 <h1 align="center">Brim</h1>
-<p align="center"><strong>Free, open-source Dynamic Island &amp; Notch shelf + customizable shortcut bar for any Mac.</strong><br>Drop files into your notch, manage clipboard history, launch one-tap Study Sessions, and arrange 53 native widgets — on Apple Silicon Notch Macs, floating above the Dock, or on a physical Touch Bar.</p>
-<p align="center"><strong>100% Free · Open Source (MIT License) · macOS 13+ · Intel &amp; Apple Silicon</strong></p>
-<p align="center"><a href="#install-on-your-mac"><strong>Download Brim.dmg</strong></a>　·　<a href="https://caylum-hudson.github.io/brim/">Website</a>　·　<a href="FIRST-RUN.md#start-a-study-or-work-session">Setup Guide</a>　·　<a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><strong>A shortcut bar for every Mac.</strong><br>Drop a file beside the camera, pull up a recent clip or open your entire study setup with one tap.</p>
+<p align="center">Free and open source · MIT · macOS 13 or later · Apple silicon and Intel</p>
+<p align="center"><a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg"><strong>Download Brim.dmg</strong></a>　·　<a href="https://caylum-hudson.github.io/brim/">Website</a>　·　<a href="FIRST-RUN.md">Setup guide</a>　·　<a href="CHANGELOG.md">Changelog</a></p>
 
-![Brim Liquid Glass Studio with customizable Notch Wings (File Shelf, AirDrop, Clipboard, Pin), Study mode, Now Playing, Window snap, Mic mute, Audio output, Weather, and Focus](docs/screenshots/glass-Studio.jpg)
+![Brim’s expanded notch with a file shelf, AirDrop, clipboard, media and system controls](docs/screenshots/brim-tide.png)
 
-## Why Brim?
+## Build your bar right on your Mac
 
-Most Mac notch apps charge $15–$25 or a monthly subscription just to drop files and show media controls. **Brim is completely free, MIT-licensed, and built natively in Swift/AppKit** — combining a full Dynamic Island–style notch shelf with a 53-widget visual layout studio and physical Touch Bar support.
+Choose from **53 widgets** in Studio. Drag one straight to the top of your screen and drop it beside the camera or in the row below. Brim previews your layout for three seconds. Choose **Apply & Save** to keep it.
 
-| Feature | Brim (MIT Open Source) | Paid Notch Apps (NotchNook, Alcove, DynamicLake) |
-| --- | --- | --- |
-| **Price & License** | **Free forever · MIT Open Source** | $15–$25+ one-time or subscription · Closed source |
-| **Drag-and-drop File Shelf & AirDrop** | Included (drag files to top edge) | Paid |
-| **Clipboard History & Scratchpad** | Included (skips password managers) | Paid / not included |
-| **Customizable Notch Wings** | Drag any of 53 widgets into Left/Right Wings | Fixed presets |
-| **One-tap Study / Work Sessions** | Opens apps, links & Focus on a fresh Desktop | Not included |
-| **Upward-only Notch Hover** | Cross menu bar sideways without triggering | Often triggers accidentally |
-| **Idle CPU / GPU** | 0% at rest (animations & timers pause) | Varies |
-| **Physical Touch Bar & Floating Bar** | Full support on Intel & Apple Silicon Macs | Notch only |
+![Brim in Tide with the notch wings, layout preview and widget library](docs/screenshots/brim-studio.jpg)
 
-## Headline Features
+- **Move files between apps.** Drag a file up to the shelf, switch windows, then drag it out. Drop it on AirDrop to send it to another device.
+- **Keep the menu bar clear.** Move up into the notch to open Brim. Crossing sideways or dragging a window up to tile it leaves Brim closed. Press **⌥⇧T** to open it from the keyboard.
+- **Pick a palette.** Under **Settings → Appearance**, try Tide, Iris or Daybreak. The editor and drop-down change together. You can still customize individual widgets.
+- **Use any display.** Choose the top-edge drop-down on a display without a notch, float the bar above the Dock or use a built-in Touch Bar.
 
-- **Notch Drop-Down Mode & Customizable Wings.** Drag and drop **File Shelf**, **AirDrop Zone**, **Clipboard History**, **Quick Scratchpad**, **Camera Mirror** (zero camera/CPU usage when closed), **Pin Open**, **Active Profile Pill**, or **Mini Media** directly into the **Left Wing**, **Right Wing**, or **Main Bar**.
-- **Upward-only hover — no accidental popups.** Move your pointer up into the notch from below to open Brim. Cross sideways across the menu bar at any speed (even pausing over the camera) and Brim stays tucked away. You can still click the notch, drag files to the top edge, or press **⌥⇧T** (works without Accessibility access).
-- **One-tap Study & Work Sessions.** Tap **Study** before a lecture to create a fresh macOS Desktop, open up to 12 apps and 20 links in a clean browser window, and trigger an Apple Shortcut for Focus or music.
-- **53 built-in widgets across five packs.** Includes **Window snap** (Left / Right / Maximize / Center), **Mic mute** with live red indicator, **Audio output** switcher (AirPods / Speakers / HDMI), 120fps GPU **Now Playing** marquee, zero-API-key **Weather**, **Up next** Calendar, **Network speed**, **Pinned Apps** with unread Dock badges, **Quick Shortcuts**, **Dark mode / Night Shift / DND / Sleep**, and split **CPU / Memory / GPU / Temperature** monitors.
-- **Liquid Glass or Solid + Per-App Layouts.** Give specific apps their own custom bar, or press **⌘B** from the menu bar to keep Apple's native Touch Bar in apps like Logic Pro or Safari.
-- **0% Idle CPU & GPU.** Collapsed notch wings and animations pause completely at rest with zero background polling timers.
+[Compare the three palettes](https://caylum-hudson.github.io/brim/#palettes) · [See the first-launch tutorial](docs/screenshots/brim-tutorial.jpg)
 
 ## Open your study setup with one button
 
 Tap **Study** before a lecture. Brim can create a new macOS Desktop, open Notes and Calendar, and bring up your course page and inbox in a fresh browser window. Add an Apple Shortcut to silence notifications until class ends.
 
-[![Study mode in Brim with Open on a new Desktop, apps, course links, and Study button on the bar](docs/screenshots/study-session.jpg)](FIRST-RUN.md#start-a-study-or-work-session)
+[![Configure a Study button with apps, websites and an optional Shortcut](docs/screenshots/brim-study.jpg)](FIRST-RUN.md#start-a-study-or-work-session)
 
-1. Add **Study mode** or **Work mode** under **Studio → Sessions**. Rename the button for a course or project.
+1. Add **Study mode** or **Work mode** under **Studio → Sessions & notch**. Rename the button for a course or project.
 2. Choose up to **12 apps** and paste up to **20 links**, one per line. Add an Apple Shortcut for Focus, music, or a timer.
 3. Enable **Open on a new Desktop** for a separate Space. Choose **Review & run…** to try it, then **Apply & Save**. Brim asks for approval the first time you run each combination on a Mac.
 
@@ -44,7 +33,7 @@ New Desktop uses Accessibility to control Mission Control. Window placement depe
 
 ## What belongs on your bar?
 
-**macOS 13 or later · Intel and Apple silicon · v0.20.0**
+**macOS 13 or later · Intel and Apple silicon · v0.21.0**
 
 | If you want to… | Try these widgets |
 | --- | --- |
@@ -56,11 +45,11 @@ New Desktop uses Accessibility to control Mission Control. Window placement depe
 | Switch display & focus modes | Dark mode, Night Shift, Do Not Disturb, Sleep, Brightness slider |
 | Share just part of your screen | Capture area, Input source, Escape, Forward delete |
 
-![Browse view showing all 53 widgets across Notch & Shelf, Display & keyboard, Navigation, Sound & media, and Time & status](docs/screenshots/glass-Browse.jpg)
+![Browse view showing all 53 widgets across Notch & Shelf, Display & keyboard, Navigation, Sound & media, and Time & status](docs/screenshots/brim-browse.jpg)
 
-**Keep Apple's controls & per-app defaults.** Click **+ macOS Control Strip** above the preview to keep Apple's expandable controls on the right, or click the Brim hat icon in the menu bar and choose **Use native bar in current app** (`⌘B`) so apps like Logic Pro or Safari keep their built-in Touch Bar.
+**Keep Apple's controls & per-app defaults.** Click **+ macOS Control Strip** in the layout toolbar to keep Apple's expandable controls on the right, or click the Brim hat icon in the menu bar and choose **Use native bar in current app** (`⌘B`) so apps like Logic Pro or Safari keep their built-in Touch Bar.
 
-![Settings showing macOS Control Strip, Apps that use Apple’s native Touch Bar, and Liquid Glass appearance](docs/screenshots/settings-native-apps.jpg)
+![Iris selected in Appearance with the on-screen bar settings below](docs/screenshots/brim-settings.jpg)
 
 ## Create your own shortcuts
 
@@ -69,7 +58,7 @@ Turn on **Settings → Developer mode** to make a button for any keyboard shortc
 ## Install on your Mac
 
 1. [Download Brim.dmg](https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg) and open it in Finder.
-2. Drag **Brim** onto **Applications**. If you’re updating from Touch Bar Studio, quit the old app first (all your saved layouts carry over automatically).
+2. Drag **Brim** onto **Applications**. Quit any running copy before replacing it. Your saved layouts carry over.
 3. Eject the disk image. Open **Applications → Brim** and choose **Start editing**.
 
 Or install with [Homebrew](https://brew.sh/):

@@ -103,7 +103,7 @@ struct SystemMetricsSnapshot {
 
 enum SystemMetrics {
     enum Monitor: Hashable { case cpu, ram, gpu, cpuTemperature }
-    static let didUpdate = Notification.Name("TouchBarStudio.SystemMetricsDidUpdate")
+    static let didUpdate = Notification.Name("Brim.SystemMetricsDidUpdate")
     private static let queue = DispatchQueue(label: "mtmr.system-metrics", qos: .utility)
     // mach_host_self() returns a send right; keep one for this sampler's
     // lifetime instead of requesting another right on every RAM refresh.

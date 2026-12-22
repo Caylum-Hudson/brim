@@ -8,7 +8,7 @@ import Cocoa
 
 final class DockBadgeReader {
     static let shared = DockBadgeReader()
-    static let didUpdate = Notification.Name("TouchBarStudio.DockBadgesDidUpdate")
+    static let didUpdate = Notification.Name("Brim.DockBadgesDidUpdate")
 
     private static let pollInterval: TimeInterval = 5
     private static let dockBundleIdentifier = "com.apple.dock"

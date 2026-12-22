@@ -221,7 +221,7 @@ final class ResolveTimelineJogView: NSView {
 final class ResolveTimelineJogTouchBarItem: NSCustomTouchBarItem {
     private let sensitivity: ResolveTimelineJogSensitivity
     private let jogView: ResolveTimelineJogView
-    private let workQueue = DispatchQueue(label:"nz.caylum.touchbarstudio.resolve-timeline-jog",qos:.userInitiated)
+    private let workQueue = DispatchQueue(label:"nz.caylum.brim.resolve-timeline-jog",qos:.userInitiated)
     private let stateLock = NSLock()
     private var generation: UInt64 = 0
     private var dragging = false

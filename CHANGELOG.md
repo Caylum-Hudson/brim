@@ -1,8 +1,16 @@
 # Changelog
 
+## 0.21.0 — Redesigned Brim editor, three coordinated palettes & live notch drag-and-drop · 22 December 2026
+
+- **Ground-up Brim Redesign:** Replaced the old card-and-sidebar layout with a full-width tactile widget library, curved notch-shaped top navigation tabs, and crisp vector widget symbols across Studio, Browse, Settings, Tips, and the first-launch Tutorial.
+- **Three Coordinated Palettes (Tide, Iris & Daybreak):** Pick a colourway under **Settings → Appearance** to theme both the editor and the live macOS notch drop-down together (with individual widget colour customization still preserved).
+- **Drag Widgets Straight Into Your Live Mac Notch:** While Brim is open, drag any widget directly to the top of your screen to drop it into the Left Wing, Right Wing, or Main Bar with a live placement marker and 3-second preview before saving.
+- **Window-Drag Hover Suppression:** Dragging a window titlebar up to the top edge of the screen to tile or maximize it no longer triggers the notch hover. File drags to the top edge still open the shelf as expected.
+- **All-In Brim Naming:** Cleaned up all remaining legacy naming across the app, docs, installer, and guides while preserving existing user layouts and settings.
+
 ## 0.20.0 — Brim rebrand, Ally icon & upward-only notch hover · 21 December 2026
 
-- **Renamed to Brim (`Brim.app` / `Brim.dmg` / `Caylum-Hudson/brim`):** Complete rebrand from Touch Bar Studio with the new **Ally** wide-brimmed hat icon across the Mac app bundle, menu bar, Control Strip, Notch profile button, and Liquid Glass editor — plus a subtle greeting tilt when the notch opens (respects Reduce Motion). Existing saved layouts and settings carry over automatically.
+- **Renamed to Brim (`Brim.app` / `Brim.dmg` / `Caylum-Hudson/brim`):** Introduced the **Ally** wide-brimmed hat icon across the Mac app bundle, menu bar, Control Strip, Notch profile button, and Liquid Glass editor — plus a subtle greeting tilt when the notch opens (respects Reduce Motion). Existing saved layouts and settings carry over automatically.
 - **Upward-only Notch Hover:** Move the pointer up into the notch from below to open Brim. Crossing sideways across menu bar icons at any speed (even pausing over the camera) keeps Brim tucked away. Clicks, file drags to the top edge, and the `⌥⇧T` hotkey still work as before.
 - **Study Desktop & Spotify Reliability:** Collapses the notch before opening Mission Control, retries Space selection cleanly, and improves single-window Electron/CEF app reopening (including Spotify) on the new Desktop.
 - **Refreshed Screenshots, Landing Page & Homebrew Cask (`brim`):** Updated documentation, comparison table, and universal `Brim.dmg` release.
@@ -43,8 +51,8 @@
 - Choose Glass or Solid during setup or in Appearance. Glass is the default.
 - Search with ⌘F and manage pack visibility in Browse.
 - Match native symbol sizing, clock borders and Dock indicators more closely in the editor.
-- Updated the Mac desktop app icon (`AppIcon.icns`) and menu bar icon to match the Touch Bar Studio waveform logo (`docs/assets/studio.svg`).
-- Added an automatic first-install quick-start tutorial popup (reopenable anytime via **Tutorial** in the toolbar), a built-in **Tips** tab and web [Tips page](https://caylum-hudson.github.io/touch-bar-studio/tips.html) for harder-to-find settings and gestures, and a **Settings → Apps that use Apple’s native Touch Bar** manager synced with the menu bar toggle (`⌘B`), plus prominent walkthrough coverage in `FIRST-RUN.md`, `README.md`, and the landing page.
+- Updated the Mac desktop app icon (`AppIcon.icns`) and menu bar icon to match the Brim waveform logo (`docs/assets/studio.svg`).
+- Added an automatic first-install quick-start tutorial popup (reopenable anytime via **Tutorial** in the toolbar), a built-in **Tips** tab and web [Tips page](https://caylum-hudson.github.io/brim/tips.html) for harder-to-find settings and gestures, and a **Settings → Apps that use Apple’s native Touch Bar** manager synced with the menu bar toggle (`⌘B`), plus prominent walkthrough coverage in `FIRST-RUN.md`, `README.md`, and the landing page.
 - Added a subtle, non-blocking periodic GitHub star nudge (appears only after real usage, snoozable for 30 days, or dismissible permanently) and refreshed README and landing page screenshots.
 - Hardened the native WebKit bridge (CSP, `WKNavigationDelegate` origin isolation, 10 MB body limit, async cancellation-safe file dialogs, strict workspace/URL/regex/numeric validation, and removal of unused legacy server/file routes).
 - Fixed Touch Bar widget recreation on app switch, replaced `LaunchAtLoginController` with `SMAppService`, eliminated `SystemMetrics` main-thread lock contention and `StudioCompactOverlay` transition leaks, and fixed CoreAudio mute, Dock, Calendar, and widget lifecycle bugs.
@@ -222,7 +230,7 @@
 
 - Added precise Touch Bar placement: a 1085-unit ruler, free horizontal dragging, numeric X position, width control and overlap warnings.
 - Added native coordinate decoding and placement so saved positions affect the runtime, including submenu layouts with space reserved for Back.
-- Kept automatic alignment available for existing MTMR layouts. Precise fields survive import/export; older MTMR runtimes may ignore the Touch Bar Studio extension.
+- Kept automatic alignment available for existing MTMR layouts. Precise fields survive import/export; older MTMR runtimes may ignore the Brim extension.
 - Modernised editor menus, palette tiles, preview controls, property fields and JSON surfaces with darker panels, lighter borders and accent highlights.
 - Added frontend/native tests for coordinates, widths, bounds and JSON round trips.
 
@@ -237,7 +245,7 @@
 
 ## 0.1.0 — 20 October 2026
 
-Initial Touch Bar Studio prerelease, based on MTMR Designer and the bundled MTMR runtime.
+Initial Brim prerelease, based on MTMR Designer and the bundled MTMR runtime.
 
 ### Included
 

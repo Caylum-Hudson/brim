@@ -82,6 +82,7 @@ body=b''.join(chunks)
 (app/'Contents/Resources/AppIcon.icns').write_bytes(b'icns'+struct.pack('>I',len(body)+8)+body)
 (app/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 PY
+cp src/data/palettes.json "$APP/Contents/Resources/palettes.json"
 cp mtmr-src/LICENSE "$APP/Contents/Resources/MTMR-LICENSE.txt"
 python3 scripts/bundle-notices.py "$APP/Contents/Resources/Third-party notices.txt"
 # A reusable certificate preserves identity across updates; default local builds are ad-hoc.

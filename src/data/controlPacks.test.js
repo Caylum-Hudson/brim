@@ -26,3 +26,10 @@ test('hidden packs remain installed and available in the extra list', () => {
 test('an explicitly saved empty installed list remains empty', () => {
   assert.deepEqual(normalizeControlPackPreferences({ installed: [] }).installed, []);
 });
+
+test('legacy notch pack migration runs once so an explicit removal survives reopening Studio', () => {
+  const installed = ['sound-media', 'display-keyboard', 'time-status', 'navigation'];
+  const upgraded = normalizeControlPackPreferences({installed});
+  assert.ok(upgraded.installed.includes('notch'));
+  assert.deepEqual(normalizeControlPackPreferences({...upgraded,installed}).installed,installed);
+});

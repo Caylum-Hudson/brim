@@ -188,22 +188,12 @@ final class NotchBackdropView: NSView {
         fillLayer.shadowRadius = 20
         fillLayer.shadowOffset = CGSize(width: 0, height: -6)
 
-        // Subtle dark glass ambient sheen inside the expanded notch
-        glowLayer.colors = [
-            NSColor(white: 1.0, alpha: 0.07).cgColor,
-            NSColor(white: 1.0, alpha: 0.01).cgColor,
-            NSColor.clear.cgColor
-        ]
-        glowLayer.locations = [0.0, 0.35, 1.0]
-        glowLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
-        glowLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
         glowLayer.mask = glowMaskLayer
 
         strokeLayer.fillColor = NSColor.clear.cgColor
         strokeLayer.strokeColor = NSColor(white: 1.0, alpha: 0.14).cgColor
         strokeLayer.lineWidth = 1.0
 
-        dwellAccentLayer.backgroundColor = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.92).cgColor
         dwellAccentLayer.cornerRadius = 1.5
         dwellAccentLayer.opacity = 0
 
@@ -265,21 +255,37 @@ final class NotchBackdropView: NSView {
             targetGlowOpacity = 0.8
         case .attachedNotch:
             targetFillColor = NSColor.black.cgColor
-            targetStrokeAlpha = expanded ? 0.14 : 0.0
+            targetStrokeAlpha = expanded ? 0.12 : 0.0
             targetShadowOpacity = expanded ? 0.62 : 0.0
             targetShadowRadius = expanded ? 22 : 0
             targetGlowOpacity = expanded ? 0.9 : 0.0
         case .floatingPill:
             targetFillColor = NSColor(white: 0.04, alpha: expanded ? 0.97 : 0.86).cgColor
-            targetStrokeAlpha = expanded ? 0.18 : 0.24
+            targetStrokeAlpha = expanded ? 0.14 : 0.28
             targetShadowOpacity = expanded ? 0.56 : 0.28
             targetShadowRadius = expanded ? 20 : 6
-            targetGlowOpacity = expanded ? 0.9 : 0.35
+            targetGlowOpacity = expanded ? 0.92 : 0.0
         }
 
         let currentBounds = bounds
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let palette = NotchPalette.current
+        let stroke = style == .bottomBar ? NSColor.white : palette.rim
+        dwellAccentLayer.backgroundColor = palette.rim.cgColor
+        strokeLayer.lineWidth = 1
+        if style == .bottomBar {
+            glowLayer.colors = [0.07, 0.01, 0].map { NSColor(white: 1, alpha: $0).cgColor }
+            glowLayer.locations = [0, 0.35, 1]
+            glowLayer.startPoint = CGPoint(x: 0.5, y: 1)
+            glowLayer.endPoint = CGPoint(x: 0.5, y: 0)
+        } else {
+            // Dark centre blends into the camera. Keep the colour on the shoulders.
+            glowLayer.colors = [palette.wing, palette.wing, .black, .black, palette.end, palette.end].map(\.cgColor)
+            glowLayer.locations = [0, 0.20, 0.41, 0.59, 0.80, 1]
+            glowLayer.startPoint = CGPoint(x: 0, y: 0.5)
+            glowLayer.endPoint = CGPoint(x: 1, y: 0.5)
+        }
         backdropGroupLayer.frame = currentBounds
         fillLayer.frame = currentBounds
         strokeLayer.frame = currentBounds
@@ -323,7 +329,7 @@ final class NotchBackdropView: NSView {
                 CATransaction.begin()
                 CATransaction.setAnimationDuration(0.22)
                 fillLayer.fillColor = targetFillColor
-                strokeLayer.strokeColor = NSColor(white: 1.0, alpha: targetStrokeAlpha).cgColor
+                strokeLayer.strokeColor = stroke.withAlphaComponent(targetStrokeAlpha).cgColor
                 fillLayer.shadowOpacity = targetShadowOpacity
                 fillLayer.shadowRadius = targetShadowRadius
                 glowLayer.opacity = targetGlowOpacity
@@ -361,7 +367,7 @@ final class NotchBackdropView: NSView {
                 CATransaction.setAnimationDuration(0.2)
                 CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
                 fillLayer.fillColor = targetFillColor
-                strokeLayer.strokeColor = NSColor(white: 1.0, alpha: targetStrokeAlpha).cgColor
+                strokeLayer.strokeColor = stroke.withAlphaComponent(targetStrokeAlpha).cgColor
                 fillLayer.shadowOpacity = targetShadowOpacity
                 fillLayer.shadowRadius = targetShadowRadius
                 glowLayer.opacity = targetGlowOpacity
@@ -378,7 +384,7 @@ final class NotchBackdropView: NSView {
             strokeLayer.path = targetPath
             glowMaskLayer.path = targetPath
             fillLayer.fillColor = targetFillColor
-            strokeLayer.strokeColor = NSColor(white: 1.0, alpha: targetStrokeAlpha).cgColor
+            strokeLayer.strokeColor = stroke.withAlphaComponent(targetStrokeAlpha).cgColor
             fillLayer.shadowOpacity = targetShadowOpacity
             fillLayer.shadowRadius = targetShadowRadius
             glowLayer.opacity = targetGlowOpacity
@@ -497,7 +503,7 @@ final class StudioSimulator: NSPanel {
     private let contentContainer = NSView()
     private let leftWingContainer = NSView()
     private let rightWingContainer = NSView()
-    private let wingDivider = NSView()
+    private let deck = NotchDeckView()
     private var leftWingItems: [NSTouchBarItem] = []
     private var rightWingItems: [NSTouchBarItem] = []
     private var row: NSView?
@@ -656,11 +662,9 @@ final class StudioSimulator: NSPanel {
         leftWingContainer.layer?.masksToBounds = true
         rightWingContainer.wantsLayer = true
         rightWingContainer.layer?.masksToBounds = true
-        wingDivider.wantsLayer = true
-        wingDivider.layer?.backgroundColor = NSColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.09).cgColor
+        contentContainer.addSubview(deck)
         contentContainer.addSubview(leftWingContainer)
         contentContainer.addSubview(rightWingContainer)
-        contentContainer.addSubview(wingDivider)
 
         surface.menu = buildContextMenu()
 
@@ -711,6 +715,20 @@ final class StudioSimulator: NSPanel {
             object: self,
             userInfo: ["pinned": isPinned]
         )
+    }
+
+    var notchAccent: NSColor? { isNotchMode ? NotchPalette.current.rim : nil }
+
+    func refreshPalette() {
+        guard isNotchMode else { return }
+        surface.setShapeRect(surface.currentShapeRect, style: surface.visualStyle,
+                             expanded: surface.isNotchExpanded, animated: false)
+        for case let pin as NotchPinBarItem in leftWingItems + rightWingItems { pin.refreshTint() }
+        func invalidate(_ view: NSView) {
+            view.needsDisplay = true
+            view.subviews.forEach(invalidate)
+        }
+        invalidate(contentContainer)
     }
 
     func setWingItems(left: [NSTouchBarItem], right: [NSTouchBarItem]) {
@@ -1090,7 +1108,152 @@ final class StudioSimulator: NSPanel {
         }
     }
 
+    // Only Studio widget drags enter this path. Window drags and the system
+    // drag pasteboard continue to use their own event handling below.
+    private var editorDrag = false
+    private var dropGlow: NSView?
+    private let dropCaret = NSView()
+    private var editorLanes: [ClosedRange<CGFloat>] = []
+
+    var overflowingWings: [String] {
+        [("left", leftWingContainer), ("right", rightWingContainer)].compactMap { side, wing in
+            guard !wing.isHidden else { return nil }
+            return wing.subviews.contains { $0.frame.maxX > wing.bounds.width + 0.5 } ? side : nil
+        }
+    }
+    private var openedForEditor = false
+
+    static func editorDestination(point: NSPoint, left: NSRect?, right: NSRect?, bar: NSRect) -> String? {
+        if let left, left.contains(point) { return "leftWing" }
+        if let right, right.contains(point) { return "rightWing" }
+        return bar.contains(point) ? "bar" : nil
+    }
+
+    static func wingInsertion(at x: CGFloat, frames: [NSRect]) -> (index: Int, caret: CGFloat) {
+        let index = frames.prefix { $0.midX <= x }.count
+        if index == 0 { return (0, frames.first?.minX ?? x) }
+        if index == frames.count { return (index, frames[index - 1].maxX) }
+        return (index, (frames[index - 1].maxX + frames[index].minX) / 2)
+    }
+
+    func beginEditorDrag(lanes: [[Double]]) {
+        guard isNotchMode, isVisible, !expanded else { return }
+        editorLanes = lanes.compactMap { lane in
+            guard lane.count == 2, lane[0] >= 0, lane[1] <= 1, lane[0] < lane[1] else { return nil }
+            return CGFloat(lane[0])...CGFloat(lane[1])
+        }
+        editorDrag = true
+        openedForEditor = !isNotchOpen
+        updateEditorDrag(at: NSEvent.mouseLocation)
+    }
+
+    @discardableResult
+    private func updateEditorDrag(at mouse: NSPoint) -> [String:Any]? {
+        guard editorDrag, isNotchMode, isVisible, let screen = NotchGeometry.activeScreen() else { return nil }
+        let geo = NotchGeometry.current(for: screen)
+        let style = resolvedNotchVisualStyle(for: geo)
+        let bounds = Self.notchExpandedFrame(for: geo, preferred: preferredWidth, style: style)
+        guard mouse.y >= bounds.minY - 28, mouse.x >= bounds.minX, mouse.x <= bounds.maxX else {
+            dropGlow?.isHidden = true
+            return nil
+        }
+        if !isNotchOpen || activeNotchScreen != screen {
+            activeNotchScreen = screen
+            expandNotch(animated: false)
+        }
+        hoverCloseTimer?.invalidate()
+        hoverCloseTimer = nil
+        let point = contentContainer.convert(convertPoint(fromScreen: mouse), from: nil)
+        guard let face = (host ?? row)?.frame, face.width > 0 else { return nil }
+        let barRect = NSRect(x: face.minX, y: 0, width: face.width, height: 48)
+        let left = leftWingContainer.frame.insetBy(dx: -5, dy: -6)
+        let right = rightWingContainer.frame.insetBy(dx: -5, dy: -6)
+        let zone = Self.editorDestination(point: point,
+            left: leftWingContainer.isHidden ? nil : left,
+            right: rightWingContainer.isHidden ? nil : right, bar: barRect)
+        guard let zone else { dropGlow?.isHidden = true; return nil }
+        if dropGlow == nil {
+            let glow = NSView()
+            glow.wantsLayer = true
+            glow.layer?.borderWidth = 2
+            glow.layer?.cornerRadius = 7
+            contentContainer.addSubview(glow, positioned: .above, relativeTo: nil)
+            dropCaret.wantsLayer = true
+            dropCaret.layer?.cornerRadius = 1.5
+            glow.addSubview(dropCaret)
+            dropGlow = glow
+        }
+        guard let glow = dropGlow else { return nil }
+        glow.isHidden = false
+        let wing = zone == "leftWing" ? leftWingContainer : rightWingContainer
+        let target = zone == "bar" ? face : wing.frame
+        glow.frame = target.insetBy(dx: -3, dy: -3)
+        let localX = point.x - target.minX
+        var result: [String:Any] = ["zone":zone, "fraction":min(1, max(0, localX / max(1, target.width)))]
+        dropCaret.isHidden = zone == "bar"
+        let color: NSColor = zone == "bar" && editorLanes.isEmpty ? .systemOrange : NotchPalette.current.rim
+        dropCaret.layer?.backgroundColor = color.cgColor
+        glow.layer?.borderColor = color.cgColor
+        glow.layer?.backgroundColor = color.withAlphaComponent(0.15).cgColor
+        if zone == "bar" {
+            let fraction = localX / target.width
+            func distance(_ lane: ClosedRange<CGFloat>) -> CGFloat {
+                max(0, lane.lowerBound - fraction, fraction - lane.upperBound)
+            }
+            if let lane = editorLanes.min(by: { distance($0) < distance($1) }) {
+                glow.frame = NSRect(x: target.minX + lane.lowerBound * target.width, y: target.minY - 3,
+                                    width: (lane.upperBound - lane.lowerBound) * target.width, height: target.height + 6)
+            }
+        } else {
+            let frames = wing.subviews.map(\.frame).sorted { $0.minX < $1.minX }
+            let placement = Self.wingInsertion(at: localX, frames: frames)
+            result["index"] = placement.index
+            result["count"] = frames.count
+            dropCaret.frame = NSRect(x: min(target.width, max(0, placement.caret)) + 1.5, y: 3,
+                                     width: 3, height: target.height)
+        }
+        return result
+    }
+
+    // The release belongs to the WebKit window even over the non-key panel.
+    func finishEditorDrag(release: NSEvent) -> [String:Any]? {
+        let point = release.window?.convertPoint(toScreen: release.locationInWindow) ?? NSEvent.mouseLocation
+        return finishEditorDrag(cancelled: false, at: point)
+    }
+
+    func finishEditorDrag(cancelled: Bool, at point: NSPoint = NSEvent.mouseLocation) -> [String:Any]? {
+        guard editorDrag else { return nil }
+        let result = cancelled ? nil : updateEditorDrag(at: point)
+        editorDrag = false
+        dropCaret.removeFromSuperview()
+        dropGlow?.removeFromSuperview()
+        dropGlow = nil
+        if isNotchOpen && openedForEditor && !isPinned {
+            if result == nil { collapseNotch(animated: true) }
+            else { scheduleAutoCollapse(delay: 2.5) }
+        }
+        openedForEditor = false
+        return result
+    }
+
+    func revealEditorPreview(animated: Bool = false) {
+        guard isNotchMode else { return }
+        activeNotchScreen = NotchGeometry.activeScreen()
+        expandNotch(animated: animated)
+        scheduleAutoCollapse(delay: 3)
+    }
+
+    // Never arm hover-open while a mouse button is held down (for example,
+    // dragging a window titlebar to the top edge to tile/maximize it).
+    static func shouldAllowNotchHover(eventType: NSEvent.EventType, pressedMouseButtons: Int) -> Bool {
+        eventType == .mouseMoved && pressedMouseButtons == 0
+    }
+
     private func handlePointerEvent(_ type: NSEvent.EventType, at mouse: NSPoint) {
+        if editorDrag {
+            if type == .leftMouseDragged { updateEditorDrag(at: mouse) }
+            return
+        }
         if type == .leftMouseDragged,
            isNotchMode,
            !isNotchOpen,
@@ -1110,6 +1273,16 @@ final class StudioSimulator: NSPanel {
                 expandNotch(animated: true, byHotkey: false)
                 return
             }
+        }
+        if !isNotchOpen && !Self.shouldAllowNotchHover(eventType: type, pressedMouseButtons: NSEvent.pressedMouseButtons) {
+            previousPointer = mouse
+            if isMouseInHotzone {
+                isMouseInHotzone = false
+                hoverOpenTimer?.invalidate()
+                hoverOpenTimer = nil
+                surface.setDwellAccentVisible(false, in: surface.currentShapeRect)
+            }
+            return
         }
         handlePointerLocation(mouse)
     }
@@ -1153,7 +1326,8 @@ final class StudioSimulator: NSPanel {
             hoverOpenTimer = Timer.scheduledTimer(withTimeInterval: 0.075, repeats: false) { [weak self] _ in
                 guard let self, !self.isNotchOpen else { return }
                 let nowMouse = NSEvent.mouseLocation
-                if Self.notchHotzoneFrame(for: geo).contains(nowMouse) {
+                if NSEvent.pressedMouseButtons == 0,
+                   Self.notchHotzoneFrame(for: geo).contains(nowMouse) {
                     self.expandNotch(animated: true, byHotkey: false)
                 } else {
                     self.isMouseInHotzone = false
@@ -1484,9 +1658,15 @@ final class StudioSimulator: NSPanel {
         let showWings = (style == .attachedNotch) && (!leftWingItems.isEmpty || !rightWingItems.isEmpty)
         leftWingContainer.isHidden = !showWings
         rightWingContainer.isHidden = !showWings
-        wingDivider.isHidden = !showWings
+        deck.isHidden = style == .bottomBar
+        deck.frame = contentContainer.bounds
+        deck.cameraWidth = style == .attachedNotch ? (validActiveScreen().map { NotchGeometry.current(for: $0).notchWidth } ?? 204) : 0
+        if !showWings {
+            deck.leftSpace = targetRect.width / 2 - deck.cameraWidth / 2 - 38
+            deck.rightSpace = deck.leftSpace
+        }
         if showWings {
-            let notchWidth = validActiveScreen().map { NotchGeometry.current(for: $0).notchWidth } ?? 204
+            let notchWidth = deck.cameraWidth
             let topCameraHeight = max(24, targetRect.height - 54)
             let wingHeight: CGFloat = 28
             let wingY = targetRect.height - topCameraHeight + (topCameraHeight - wingHeight) / 2
@@ -1497,7 +1677,6 @@ final class StudioSimulator: NSPanel {
 
             leftWingContainer.frame = NSRect(x: leftMinX, y: wingY, width: max(0, leftMaxX - leftMinX), height: wingHeight)
             rightWingContainer.frame = NSRect(x: rightMinX, y: wingY, width: max(0, rightMaxX - rightMinX), height: wingHeight)
-            wingDivider.frame = NSRect(x: 26, y: 48, width: max(0, targetRect.width - 52), height: 1)
 
             layoutWingContainer(leftWingContainer, items: leftWingItems, alignRight: false, height: wingHeight)
             layoutWingContainer(rightWingContainer, items: rightWingItems, alignRight: true, height: wingHeight)
@@ -1546,7 +1725,6 @@ final class StudioSimulator: NSPanel {
 
     private func layoutWingContainer(_ container: NSView, items: [NSTouchBarItem], alignRight: Bool, height: CGFloat) {
         let views = items.compactMap(\.view).filter { $0.superview === container }
-        guard !views.isEmpty else { return }
         let spacing: CGFloat = 6
         let widths: [CGFloat] = views.map { view in
             var w = view.fittingSize.width
@@ -1556,7 +1734,9 @@ final class StudioSimulator: NSPanel {
             return ceil(w)
         }
         let totalWidth = widths.reduce(0, +) + spacing * CGFloat(max(0, widths.count - 1))
-        var x: CGFloat = alignRight ? max(0, container.bounds.width - totalWidth) : 0
+        let freeSpace = max(0, container.bounds.width - totalWidth)
+        if alignRight { deck.rightSpace = freeSpace } else { deck.leftSpace = freeSpace }
+        var x: CGFloat = alignRight ? freeSpace : 0
         for (view, width) in zip(views, widths) {
             view.frame = NSRect(x: floor(x), y: 0, width: width, height: height)
             x += width + spacing
@@ -1666,6 +1846,7 @@ final class StudioSimulator: NSPanel {
     }
 
     func clear() {
+        _ = finishEditorDrag(cancelled: true)
         cancelTimers()
         removeAllMonitors()
         hotKeyManager?.unregister()

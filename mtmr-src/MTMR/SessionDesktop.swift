@@ -9,11 +9,11 @@ enum SessionDesktop {
     private static var running = false
     private static var presentingAlert = false
     private nonisolated static let axQueue = DispatchQueue(
-        label: "nz.caylum.touchbarstudio.sessionDesktop.ax",
+        label: "nz.caylum.brim.sessionDesktop.ax",
         qos: .userInitiated
     )
     private nonisolated static let logger = Logger(
-        subsystem: "nz.caylum.touchbarstudio",
+        subsystem: "nz.caylum.brim",
         category: "SessionDesktop"
     )
 

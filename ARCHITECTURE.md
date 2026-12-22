@@ -1,4 +1,4 @@
-# Touch Bar Studio
+# Brim
 
 The supported macOS build starts at `./build-local.sh`. Install Node 22.12 or later, Python 3 and Apple’s Command Line Tools, then run `npm ci --ignore-scripts`. The build runs lint, Node tests, state and control checks, staging checks and Vite. It compiles a temporary native test app with `STUDIO_SELF_TEST` and runs the native, WebKit and control checks before compiling an optimized release app. Set `STUDIO_APP_PATH` to choose a separate output ending in .app.
 
@@ -6,7 +6,7 @@ The supported macOS build starts at `./build-local.sh`. Install Node 22.12 or la
 
 - React starts in `src/main.jsx`. StudioShell manages import, export and native status. AppContext connects React to the pure reducer in `src/context/appReducer.js`. Layout and serialization live under `src/utils/`.
 - Vite serves a browser-only preview. The app embeds the production build in WebKit. DesignerWindowController restricts navigation and AppSchemeHandler serves the bundle and local API at `mtmr-app://app`. The app requires no HTTP server.
-- StudioStore owns `~/Library/Application Support/TouchBarStudio/workspace.json`. It checks every layout before replacing a file atomically and preserves a previous copy. Archived page layouts are retained separately from active controls. TouchBarController selects the current app profile and constructs AppKit widgets.
+- StudioStore manages `workspace.json` under the user’s Application Support directory. It checks every layout before replacing a file atomically and preserves a previous copy. Archived page layouts are retained separately from active controls. TouchBarController selects the current app profile and constructs AppKit widgets.
 - Native file dialogs require POST and cancel with their WebKit tasks. Profile choices return bundle identifiers and image choices return bounded PNG data. The editor has no generic path-opening or folder-scanning API.
 
 ## Distribution

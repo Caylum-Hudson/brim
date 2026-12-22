@@ -8,9 +8,10 @@ import { RuntimePermissionsProvider } from './context/RuntimePermissions';
 import { getPermissionLabel } from './data/controlAvailability';
 import { AppContent } from './App';
 import { generateJSON } from './utils/jsonGenerator';
+import { wingOverflowMessage } from './utils/notchDrop';
 import { normalizeSessionItems } from './utils/launchSession';
-import { workspaceImportError, validImage } from './utils/workspaceValidation';
-import { themeTokens } from './utils/themeTokens.js';
+import { workspaceImportError } from './utils/workspaceValidation';
+import { paletteFor, paletteTokens, palettes, withPalette } from './utils/themeTokens.js';
 import {
   GITHUB_REPO_URL,
   STAR_PROMPT_KEY,
@@ -23,6 +24,8 @@ import {
 import './StudioShell.css';
 import './StudioTheme.css';
 import './Glass.css';
+import StudioIcon from './components/StudioIcon';
+import './Workspace.css';
 import appMetadata from '../package.json';
 const keepEqual = next => previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
 function readPreference(key) {
@@ -44,15 +47,23 @@ function download(name, data) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   const a = document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-const defaults = {accent:'#8ef0d8',background:'#0d1116',motion:'off',keepControlStrip:false,previewScalePercent:100};
+const defaults = {motion:'subtle',keepControlStrip:false,previewScalePercent:100};
 const formatSimulatorInfo = r => r?.simulatorRenderer
   ? r.simulatorRenderer + (r.layoutCapacity ? ' · ' + Math.round(r.layoutCapacity.physicalWidth) + ' × 30 pt for widgets' : '')
   : '';
+// Echo the native camera sweeps without stroking the tab silhouette.
+function CutoutSweep({side}) {
+  return <svg aria-hidden="true" className={`cutout-sweep ${side}`} viewBox="0 0 144 52" preserveAspectRatio="none">
+    {Array.from({length:14}, (_,i) => <path key={i} opacity={(1-i/14)**1.4 * .36}
+      d={`M${124-i*9} 0 C${124-i*9} 28 ${137-i*7} 49 144 49`}/>)}
+  </svg>;
+}
+
 export default function StudioShell() {
   const app = useApp();
   const {restoreWorkspace}=app;
   const [tab,setTab] = useState('Studio');
-  const [settings,setSettings] = useState(()=> {try{return {...defaults,...JSON.parse(readPreference('studio-settings'))};}catch{return defaults;}});
+  const [settings,setSettings] = useState(()=> {try{return withPalette({...defaults,...JSON.parse(readPreference('studio-settings'))});}catch{return withPalette(defaults);}});
   const [status,setStatus] = useState('');
   const [saving,setSaving] = useState(false);
   const [workspaceLoadError,setWorkspaceLoadError] = useState('');
@@ -105,9 +116,11 @@ export default function StudioShell() {
           const loadError = r.workspaceLoadError || validationError || '';
           setWorkspaceLoadError(loadError);
           if (loadError) setStatus('Saved workspace needs attention. ' + loadError);
-          else if (r.workspace?.profiles) {
-            restoreWorkspace(r.workspace);
-            setSettings(current => ({...defaults,...current,...r.workspace.settings}));
+          else {
+            if (r.workspace?.profiles) restoreWorkspace(r.workspace);
+            // The Mac owns the applied palette. Discard a cached preview on reopen.
+            const saved = r.workspace?.settings ?? {};
+            setSettings(current => withPalette({...current,...saved}, paletteFor(saved)));
           }
           studioWorkspaceFetchedRef.current = true;
         }
@@ -170,6 +183,13 @@ export default function StudioShell() {
     const data = workspace();
     const problem = workspaceImportError(data);
     if (problem) throw new Error(problem);
+    const items = data.profiles[app.profileId]?.items;
+    const bridge = liveNotch && window.webkit?.messageHandlers?.brimNotch;
+    if (bridge && items?.some(item=>item.notchZone)) {
+      const fit = await bridge.postMessage({action:'preview',items});
+      const warning = fit?.shown ? wingOverflowMessage(fit.overflow) : 'Brim couldn’t check the notch width.';
+      if (warning && !window.confirm(warning+' Save this layout anyway?')) return;
+    }
     const result=await api('studio',{workspace:data,replaceUnreadable});
     setWorkspaceLoadError('');
     setWorkspaceReplacementPrepared(false);
@@ -180,7 +200,7 @@ export default function StudioShell() {
       writePreference(STAR_PROMPT_KEY,JSON.stringify(next));
       return {state:next,visible:shouldShowStarPrompt(next,now)};
     });
-    setStatus(result.enabled?'Saved and applied to your Touch Bar.':'Saved. Turn on the Touch Bar to use this layout.');
+    setStatus(result.enabled?'Layout saved and applied.':'Layout saved. Turn the bar on to use it.');
     } finally { setSaving(false); }
   });
   const updateControlStrip=useCallback(async value=>{
@@ -320,13 +340,24 @@ export default function StudioShell() {
     if(error)throw Error(error);
     if(!confirm('Replace your current edits with this backup? Apply & Save will make the imported layout active.'))return;
     app.restoreWorkspace(data);
-    if(data.settings)setSettings(current=>({...defaults,...data.settings,keepControlStrip:current.keepControlStrip}));
+    if(data.settings) {
+      const imported = withPalette({...defaults,...data.settings,keepControlStrip:settings.keepControlStrip});
+      setSettings(imported);
+      previewPalette(imported.palette);
+    }
     setWorkspaceReplacementPrepared(true);
     setTab('Studio');
     setStatus('Imported. Apply & Save to activate. The Mac’s Control Strip setting is unchanged.');
   });
   const changeTab=next=>{setTab(next);setProfileOpen(false);};
-  const tokens=themeTokens(settings.background,settings.accent);
+  const palette = paletteFor(settings);
+  const tokens = paletteTokens(palette);
+  function previewPalette(id, reveal = false) {
+    const bridge = window.webkit?.messageHandlers?.brimNotch;
+    if (bridge) bridge.postMessage({action:'palette', id, reveal}).then(ok => {
+      if (!ok) setStatus('Couldn’t preview this palette on the notch.');
+    }).catch(()=>setStatus('Couldn’t preview this palette on the notch.'));
+  }
   // Device preference: loading an older workspace must not reset the setup choice.
   const [glass,setGlass]=useState(()=>readPreference('studio-liquid-glass') !== 'off');
   function chooseGlass(enabled) {
@@ -369,79 +400,14 @@ export default function StudioShell() {
     window.addEventListener('keydown',onEscape);
     return ()=>window.removeEventListener('keydown',onEscape);
   },[showTutorial,finishSetup]);
-  return <div className="studio-shell" data-motion={settings.motion} data-glass={glass?'on':'off'}
-    style={{...tokens,colorScheme:tokens['--studio-text']==='#000000'?'light':'dark',
-      backgroundImage:validImage(settings.image)?'linear-gradient(var(--studio-bg) 0%,transparent 200%),url("'+settings.image+'")':undefined}}>
-    <header className="studio-header">
-      <div className="brand">
-        <img className="ally-icon" src={allyIcon} alt="" width="34" height="34" />Brim<span className="brand-sub">Notch &amp; Touch Bar</span>
-      </div>
-      <nav aria-label="Main">{['Studio','Browse','Tips','Settings'].map(t=>
-        <button key={t} aria-current={tab===t?'page':undefined} onClick={()=>changeTab(t)}>{t}</button>)}</nav>
-      <div className="header-actions">
-        {native ? <button className="runtime-toggle" aria-pressed={enabled===true} disabled={enabled===null||toggling} onClick={toggleTouchBar}>
-          <span/>{enabled===null?'Connecting…':enabled?'Touch Bar on':'Touch Bar off'}</button> : <span className="preview-note">Browser preview</span>}
-        <button className="primary" disabled={saving || (native&&enabled===null)} onClick={save}>{saving?'Saving…':'Apply & Save'}</button>
-      </div>
-    </header>
-    {status && <div className="studio-feedback" role="status">{status}<button className="plain" aria-label="Dismiss message" onClick={()=>setStatus('')}>×</button></div>}
-    {starPrompt.visible && !showTutorial && !status && !workspaceLoadError && !controlStripError && (
-      <aside className="star-nudge" aria-label="Support Brim">
-        <span aria-hidden="true" className="star-nudge-icon">★</span>
-        <span>Enjoying Brim?</span>
-        <a href={GITHUB_REPO_URL} onClick={dismissStarPromptForever}>Star on GitHub ↗</a>
-        <button type="button" className="plain" onClick={dismissStarPromptLater}>Later</button>
-        <button type="button" className="plain" aria-label="Don’t show star prompt again" onClick={dismissStarPromptForever}>Don’t ask</button>
-      </aside>
-    )}
-    {showTutorial && <div className="tutorial-backdrop" onClick={finishSetup}>
-      <section className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-heading" onClick={e=>e.stopPropagation()}>
-        <div className="tutorial-header">
-          <div>
-            <span className="tutorial-eyebrow">Quick start tutorial</span>
-            <h2 id="tutorial-heading">Welcome to Brim</h2>
-          </div>
-          <button type="button" className="plain" aria-label="Close tutorial" onClick={finishSetup}>×</button>
-        </div>
-        <ol className="tutorial-steps">
-          <li><strong>1. Build your bar</strong><p>Click <b>+</b> or drag widgets down to the preview, choose <b>Auto-place evenly</b>, then click <b>Apply &amp; Save</b>.</p></li>
-          <li className="tutorial-highlight"><strong>2. Keep any app’s native Touch Bar</strong><p>Want Safari, Logic Pro, or another app to keep its own built-in Touch Bar? Click the <b>Brim hat icon</b> in the macOS menu bar while that app is open and choose <b>Use native bar in current app</b> (<code>⌘B</code>) — or manage your full list in <b>Settings → Apps that use Apple’s native Touch Bar</b>.</p></li>
-          <li><strong>3. Keep Apple’s Control Strip</strong><p>Click <b>+ macOS Control Strip</b> above the preview to keep Apple’s expandable controls a tap away on the right.</p></li>
-          <li><strong>4. Start a study or work session</strong><p>Add a button from <b>Sessions</b> to open apps and websites together. Choose an Apple Shortcut to turn on Do Not Disturb or a custom Focus.</p></li>
-          <li><strong>5. Create custom shortcuts &amp; per-app bars</strong><p>Switch layouts from the top-left <b>Default bar</b> menu, or turn on <b>Settings → Developer mode</b> to add your own keyboard shortcut buttons.</p></li>
-        </ol>
-        <div className="tutorial-prefs">
-          <fieldset className="glass-choice">
-            <legend>Appearance style</legend>
-            <div>{[true,false].map(value=>
-              <button type="button" key={String(value)} aria-pressed={glass===value}
-                onClick={()=>chooseGlass(value)}>{value?'Liquid Glass':'Solid'}</button>)}</div>
-            <small>Change anytime in Settings.</small>
-          </fieldset>
-          {native && keyboardAccess===false && <div className="tutorial-permission">
-            <p>Keyboard and media shortcuts need Accessibility access.</p>
-            <button type="button" onClick={()=>run(()=>api('keyboard-permission',{}))}>Open Accessibility settings</button>
-          </div>}
-        </div>
-        <div className="tutorial-actions">
-          <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Open full picture tutorial ↗</a>
-          <button type="button" className="primary" onClick={finishSetup}>Start editing</button>
-        </div>
-      </section>
-    </div>}
-    {!firstRun && native && keyboardAccess===false && tab!=='Settings' && <div className="notice" role="status">
-      Keyboard and media shortcuts need Accessibility access.
-      <button onClick={()=>changeTab('Settings')}>Review access</button>
-    </div>}
-    {workspaceLoadError && <div className="notice" role="alert">{workspaceLoadError} Import a backup in Settings before saving.</div>}
-    {controlStripError && <div className="notice" role="alert">{controlStripError}</div>}
-    {tab==='Studio' && <>
+  const liveNotch = native && simulator && enabled && simulatorPrefs.mode==='notch';
+  const layoutTools = (
       <div className="studio-tools">
         <div className="profile-picker" ref={profileRef}>
           <button aria-expanded={profileOpen} onClick={()=>setProfileOpen(!profileOpen)}>
             {currentBundle && profileIcon?.bundle===currentBundle
               ? <img src={profileIcon.url} width="20" height="20" alt=""/>
-              : <span className="profile-symbol">⌘</span>}{app.profileId==='default'?'Default bar':profile.name}
+              : <StudioIcon name="bar"/>}<span className="profile-label">{app.profileId==='default'?'Default bar':profile.name}</span>
             {profile.enabled===false?' (off)':''} <span aria-hidden="true">⌄</span>
           </button>
           {profileOpen && <div className="profile-list">
@@ -471,18 +437,93 @@ export default function StudioShell() {
         </div>
         {app.groupPath.length>0 && <><button onClick={app.leaveGroup}>‹ Back</button><strong>{app.groupNames.join(' / ')}</strong></>}
         {native && enabled && active!==app.profileId && <small>Active now · {app.profiles[active]?.name || 'Default bar'}</small>}
-        <button className="plain help-toggle" onClick={()=>setTutorialOpen(true)}>
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3m0 3v.1"/></svg>
-          Tutorial
-        </button>
       </div>
+  );
+  return <div className="studio-shell" data-light={tokens['--studio-text']==='#000000'} data-motion={settings.motion} data-glass={glass?'on':'off'}
+    data-palette={palette.id} style={{...tokens,colorScheme:tokens['--studio-text']==='#000000'?'light':'dark'}}>
+    <header className="studio-header">
+      <div className="brand">
+        <svg className="ally-icon" aria-hidden="true" viewBox="0 0 100 100" width="42" height="42">
+          <path fillRule="evenodd" d="M5 70Q5 65 13 63Q24 60 24 49L24 35Q24 22 36 23Q48 24 57 19Q68 14 72 27L78 43Q82 52 92 49Q97 48 96 54C93 71 7 86 5 70ZM47 38a8 8 0 1 0 16 0a8 8 0 1 0 -16 0Z"/>
+        </svg>Brim
+      </div>
+      <nav aria-label="Main">
+        <CutoutSweep side="left"/>
+        {['Studio','Browse','Tips','Settings'].map(t=>
+          <button key={t} aria-current={tab===t?'page':undefined} onClick={()=>changeTab(t)}><StudioIcon name={t}/>{t}</button>)}
+        <CutoutSweep side="right"/>
+      </nav>
+      <div className="header-actions">
+        {native ? <button className="runtime-toggle" aria-pressed={enabled===true} disabled={enabled===null||toggling} onClick={toggleTouchBar}>
+          <span/>{enabled===null?'Connecting…':enabled?(liveNotch?'Notch on':'Touch Bar on'):'Bar off'}</button> : <span className="preview-note">Browser preview</span>}
+        <button className="primary" disabled={saving || (native&&enabled===null)} onClick={save}><StudioIcon name="save" size={16}/>{saving?'Saving…':'Apply & Save'}</button>
+      </div>
+    </header>
+    {status && <div className="studio-feedback" role="status">{status}<button className="plain" aria-label="Dismiss message" onClick={()=>setStatus('')}>×</button></div>}
+    {starPrompt.visible && !showTutorial && !status && !workspaceLoadError && !controlStripError && (
+      <aside className="star-nudge" aria-label="Support Brim">
+        <span aria-hidden="true" className="star-nudge-icon">★</span>
+        <span>Enjoying Brim?</span>
+        <a href={GITHUB_REPO_URL} onClick={dismissStarPromptForever}>Star on GitHub ↗</a>
+        <button type="button" className="plain" onClick={dismissStarPromptLater}>Later</button>
+        <button type="button" className="plain" aria-label="Don’t show star prompt again" onClick={dismissStarPromptForever}>Don’t ask</button>
+      </aside>
+    )}
+    {showTutorial && <div className="tutorial-backdrop" onClick={finishSetup}>
+      <section className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-heading" onClick={e=>e.stopPropagation()}>
+        <div className="tutorial-header">
+          <div>
+            <h2 id="tutorial-heading">Welcome to Brim</h2>
+            <p>Pick a widget in Studio to start your layout.</p>
+          </div>
+          <button type="button" className="plain" aria-label="Close tutorial" onClick={finishSetup}>×</button>
+        </div>
+        <div className="drop-demo" aria-hidden="true">
+          <div className="demo-notch">
+            <img src={allyIcon} width="20" alt=""/><span/><StudioIcon name="study"/>
+          </div>
+          <div className="demo-key"><StudioIcon name="study" size={22}/>
+            <svg viewBox="0 0 14 18" width="14" height="18"><path d="M1 1v14l4-4 3 6 3-1-3-6h5Z"/></svg>
+          </div>
+        </div>
+        <ol className="tutorial-steps">
+          <li><strong>Drag up to your notch</strong><p>With the notch enabled, drop a widget beside the camera or in the row below. Try it for three seconds. On a Touch Bar Mac, drag to the bottom preview instead.</p></li>
+          <li><strong>Make it yours</strong><p>Try <b>Study mode</b> to open apps, websites and a Focus shortcut together. Use <b>Default bar</b> for per-app layouts. Choose <b>Apply &amp; Save</b> to keep your changes.</p></li>
+          <li className="tutorial-highlight"><strong>Keep an app’s native Touch Bar</strong><p>Open that app, click the Brim hat in the menu bar and choose <b>Use native bar in current app</b> (⌘B). To keep Apple’s expandable controls, enable <b>+ macOS Control Strip</b> in Studio.</p></li>
+        </ol>
+        <div className="tutorial-prefs">
+          <fieldset className="glass-choice">
+            <legend>Appearance style</legend>
+            <div>{[true,false].map(value=>
+              <button type="button" key={String(value)} aria-pressed={glass===value}
+                onClick={()=>chooseGlass(value)}>{value?'Liquid Glass':'Solid'}</button>)}</div>
+
+          </fieldset>
+          {native && keyboardAccess===false && <div className="tutorial-permission">
+            <p>Keyboard and media shortcuts need Accessibility access.</p>
+            <button type="button" onClick={()=>run(()=>api('keyboard-permission',{}))}>Open Accessibility settings</button>
+          </div>}
+        </div>
+        <div className="tutorial-actions">
+          <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Open full picture tutorial ↗</a>
+          <button type="button" className="primary" onClick={finishSetup}>Start editing</button>
+        </div>
+      </section>
+    </div>}
+    {!firstRun && native && keyboardAccess===false && tab!=='Settings' && <div className="notice" role="status">
+      Keyboard and media shortcuts need Accessibility access.
+      <button onClick={()=>changeTab('Settings')}>Review access</button>
+    </div>}
+    {workspaceLoadError && <div className="notice" role="alert">{workspaceLoadError} Import a backup in Settings before saving.</div>}
+    {controlStripError && <div className="notice" role="alert">{controlStripError}</div>}
+    {tab==='Studio' && <>
       <div className="editor-host">
         <RuntimePermissionsProvider accessibilityAccess={keyboardAccess} eventPostingAllowed={eventPostingAllowed}
           native={native} keepControlStrip={settings.keepControlStrip===true} updateKeepControlStrip={updateControlStrip}
           controlStripBusy={controlStripBusy} layoutCapacity={layoutCapacity} systemMonitorPreviews={systemMonitorPreviews}
           activeStudioGroupPath={activeStudioGroupPath} activeRuntimeProfile={active} activeRuntimeEnabled={enabled===true}
           previewScalePercent={settings.previewScalePercent ?? 100} updatePreviewScalePercent={updatePreviewScalePercent}>
-          <AppContent/>
+          <AppContent layoutTools={layoutTools} onTutorial={()=>setTutorialOpen(true)} liveNotch={liveNotch} onFeedback={setStatus}/>
         </RuntimePermissionsProvider>
       </div>
     </>}
@@ -490,8 +531,24 @@ export default function StudioShell() {
     {tab==='Tips' && <TipsPage onNavigate={changeTab} onOpenTutorial={()=>setTutorialOpen(true)}/>}
     {tab==='Settings' && <main className="settings-page">
       <div className="settings-heading"><h1>Settings</h1><small>Brim · v{appMetadata.version}</small></div>
-      {native && <section><h2>Touch Bar Simulator</h2>
-        <label>Enable on-screen Touch Bar (Notch Drop-Down or floating bar)
+      <section><h2>Appearance</h2>
+        <div className="theme-presets" role="group" aria-label="Color palette">
+          {palettes.map(option => <button key={option.id} aria-pressed={palette.id===option.id}
+            style={paletteTokens(option)} onClick={()=>{
+              setSettings(current=>withPalette(current,option));
+              previewPalette(option.id, true);
+            }}>
+            <span aria-hidden="true" className="swatch-notch"/>
+            {option.name}<span aria-hidden="true" className="swatch-check">{palette.id===option.id?'✓':''}</span>
+          </button>)}
+        </div>
+        <p>Preview a palette in Brim and on your notch. Choose Apply &amp; Save to keep it.</p>
+        <label>Liquid Glass<input type="checkbox" role="switch" checked={glass}
+          onChange={event=>chooseGlass(event.target.checked)}/></label>
+        <label>Motion<select value={settings.motion} onChange={e=>setSettings(current=>({...current,motion:e.target.value}))}><option value="off">Off</option><option value="subtle">Subtle fade</option></select></label>
+      </section>
+      {native && <section><h2>On-screen bar</h2>
+        <label>Show Brim on screen
           <input type="checkbox" checked={simulator} disabled={simulatorBusy || enabled===null} onChange={e=>toggleSimulator(e.target.checked)}/>
         </label>
         {simulator && <>
@@ -532,7 +589,7 @@ export default function StudioShell() {
           <p>{simulatorInfo || 'Waiting for a visible layout'} · Right-click the bar to switch modes or change width.</p>
         </>}
         <p>{simulatorPrefs.mode === 'notch'
-          ? 'Move your mouse into the camera notch (or press your hotkey) to drop down your custom Touch Bar. Press Esc or move away to tuck it back in.'
+          ? 'Drag widgets up from Studio to try them in the notch. Press Esc or move away to close it.'
           : 'Apply & Save updates the floating bar above the Dock. Click to run real actions, hold for a long press, and drag sliders.'}</p>
       </section>}
       <section><h2>macOS Control Strip</h2>
@@ -553,16 +610,6 @@ export default function StudioShell() {
           </div> : <p><small>No apps added yet. Studio will show your custom bar in every app.</small></p>}
           <button type="button" onClick={addNativeBarApp}>+ Choose app…</button>
         </> : <p><small>Open Brim.app on your Mac to manage per-app native Touch Bar rules.</small></p>}
-      </section>
-      <section><h2>Appearance</h2>
-        <label>Liquid Glass<input type="checkbox" role="switch" checked={glass}
-          onChange={event=>chooseGlass(event.target.checked)}/></label>
-        <p>Use translucent panels and soft highlights. The Touch Bar stays black.</p>
-        <label>Accent color<input type="color" value={settings.accent} onChange={e=>setSettings(current=>({...current,accent:e.target.value}))}/></label>
-        <label>Background color<input type="color" value={settings.background} onChange={e=>setSettings(current=>({...current,background:e.target.value}))}/></label>
-        <label>Motion<select value={settings.motion} onChange={e=>setSettings(current=>({...current,motion:e.target.value}))}><option value="off">Off</option><option value="subtle">Subtle fade</option></select></label>
-        <button onClick={()=>run(async()=>{const r=await api('choose?kind=image',{});if(r.image)setSettings(current=>({...current,image:r.image}));})}>Choose background…</button>
-        <button onClick={()=>setSettings(current=>({...current,background:defaults.background,accent:defaults.accent,image:null}))}>Reset colors & image</button>
       </section>
       <section><h2>Keyboard access</h2>
         <p>Accessibility lets buttons send keyboard and media shortcuts. Full Disk Access is unnecessary.</p>

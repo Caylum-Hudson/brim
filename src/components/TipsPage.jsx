@@ -5,6 +5,13 @@ const TIP_SECTIONS = [
     title: 'App & macOS integration',
     items: [
       {
+        badge: 'Notch',
+        heading: 'Try a widget on your Mac before saving',
+        body: 'With the notch enabled, drag a widget from Studio up to the top centre of your screen. Drop it beside the camera or in the row below. Brim shows the layout for three seconds. Use Preview on Mac to see it again, then Apply & Save to keep it.',
+        actionLabel: 'Open Studio',
+        action: 'studio',
+      },
+      {
         badge: '⌘B',
         heading: 'Keep an app’s native Touch Bar',
         body: 'Want Safari, Logic Pro, Xcode, or Final Cut Pro to keep Apple’s built-in Touch Bar? Focus that app, click the Brim hat icon in the macOS menu bar, and choose Use native bar in current app (⌘B) — or add apps ahead of time in Settings → Apps that use Apple’s native Touch Bar.',
@@ -35,7 +42,7 @@ const TIP_SECTIONS = [
       {
         badge: 'Instant off',
         heading: 'Pause Studio without losing layouts',
-        body: 'Click Touch Bar on in the top-right header (or in the menu bar) to immediately restore macOS’s default Touch Bar. Your layouts stay saved and return the moment you turn it back on.',
+        body: 'Turn off the switch beside Apply & Save to pause your custom bar. Your layouts stay saved and return the moment you turn it back on.',
       },
     ],
   },
@@ -84,7 +91,7 @@ const TIP_SECTIONS = [
       {
         badge: 'Favorites',
         heading: 'Star favorites & hide unused packs',
-        body: 'Hover any widget in Studio and click the star to pin it to Favorites. Click the eye icon beside a pack heading (or Hide in Studio in Browse) to tuck packs into More controls without removing widgets already on your bar.',
+        body: 'Hover any widget in Studio and click the star to move it to the front of its pack. Click the eye icon beside a pack heading (or Hide in Studio in Browse) to tuck packs into More controls without removing widgets already on your bar.',
         actionLabel: 'Manage packs',
         action: 'browse',
       },
@@ -100,8 +107,8 @@ const TIP_SECTIONS = [
     items: [
       {
         badge: 'Look & feel',
-        heading: 'Liquid Glass, custom colors & wallpapers',
-        body: 'Switch between Liquid Glass and Solid panels, pick custom accent and background colors, or choose a custom background image in Settings → Appearance. Your physical Touch Bar always stays crisp black.',
+        heading: 'Match the notch to your editor',
+        body: 'Pick Tide, Iris, or Daybreak in Settings → Appearance. Open the notch to see the colors, then click Apply & Save. Liquid Glass adds translucent panels in the editor. The physical Touch Bar stays black.',
         actionLabel: 'Appearance settings',
         action: 'settings',
       },
@@ -122,7 +129,7 @@ const TIP_SECTIONS = [
       {
         badge: 'Walkthrough',
         heading: 'Reopen the Quick Start Tutorial anytime',
-        body: 'Need a quick refresher on building your bar, switching Liquid Glass/Solid, or enabling native app fallbacks? Click Tutorial in the top-right of Studio or open it right here.',
+        body: 'Need a quick refresher on building your bar, switching Liquid Glass/Solid, or enabling native app fallbacks? Click Tutorial beside the widget search field or open it right here.',
         actionLabel: 'Open Tutorial',
         action: 'tutorial',
       },
@@ -156,18 +163,18 @@ export default function TipsPage({ onNavigate, onOpenTutorial }) {
           <h2>{section.title}</h2>
           <div className="tips-grid">
             {section.items.map(item => (
-              <article className="tip-card" key={item.heading}>
-                <div className="tip-card-top">
+              <details className="tip-entry" key={item.heading} open={item.badge==='Notch'}>
+                <summary>
                   <span className="tip-badge">{item.badge}</span>
-                  <h3>{item.heading}</h3>
-                </div>
+                  <strong>{item.heading}</strong>
+                </summary>
                 <p>{item.body}</p>
                 {item.action && (
                   <button type="button" className="tip-action" onClick={() => handleAction(item.action)}>
                     {item.actionLabel} →
                   </button>
                 )}
-              </article>
+              </details>
             ))}
           </div>
         </section>

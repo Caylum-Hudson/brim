@@ -74,7 +74,7 @@ private final class ResolveNumericNode {
 /// All writes require the live Resolve Color/HDR context again; a failed check closes ownership.
 final class ResolveNumericDialReader {
     static let shared = ResolveNumericDialReader()
-    private let queue=DispatchQueue(label:"nz.caylum.touchbarstudio.resolve-numeric",qos:.userInitiated)
+    private let queue=DispatchQueue(label:"nz.caylum.brim.resolve-numeric",qos:.userInitiated)
     private let lock=NSLock()
     private var learnResult: [String:Any] = ["success":true,"state":"idle","id":"","message":""]
     private var learnGeneration=0

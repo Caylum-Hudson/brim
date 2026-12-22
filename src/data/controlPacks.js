@@ -24,6 +24,7 @@ export function normalizeControlPackPreferences(value) {
   if (
     value
     && Array.isArray(value.installed)
+    && value.notchMigrated !== true
     && !installed.includes('notch')
     && !hidden.includes('notch')
     && ['sound-media', 'display-keyboard', 'time-status', 'navigation'].every((id) => installed.includes(id))
@@ -32,6 +33,7 @@ export function normalizeControlPackPreferences(value) {
   }
   return {
     installed,
+    ...(value?.notchMigrated || installed.includes('notch') ? {notchMigrated:true} : {}),
     hidden,
     favorites: list(value?.favorites, validKeys),
     addedAt: Object.fromEntries(Object.entries(value?.addedAt || {}).filter(([id, timestamp]) => validIds.has(id) && Number.isFinite(timestamp))),

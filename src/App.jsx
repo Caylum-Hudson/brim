@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import {notchBarGuide, notchPreviewItems, placeNotchDrop, wingSignature, wingOverflowMessage} from './utils/notchDrop';
+import {generateJSON} from './utils/jsonGenerator';
+import { useState, useRef, useEffect, useMemo, useEffectEvent } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -42,7 +44,21 @@ const NOTCH_WING_LABELS = {
 const wingZoneForDropId = (id) =>
   id === NOTCH_LEFT_WING_ID ? 'leftWing' : id === NOTCH_RIGHT_WING_ID ? 'rightWing' : null;
 
-export function AppContent({dockPreviewOverride = null} = {}) {
+function WidgetSheet({warning}) {
+  const {deselectItem} = useApp();
+  const ref = useRef(null);
+  useEffect(()=>{
+    const sheet = ref.current;
+    sheet.showModal();
+    return ()=>sheet.close();
+  },[]);
+  return <dialog ref={ref} className="widget-sheet" aria-label="Widget settings"
+    onCancel={deselectItem} onClick={event=>{if(event.target===event.currentTarget)deselectItem();}}>
+    <PropertiesPanel warning={warning}/>
+  </dialog>;
+}
+
+export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial, liveNotch, onFeedback} = {}) {
   const { native, updateKeepControlStrip, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const {
     addItem, selectItem, items, rootItems, reorderItems, reorderRootItems, moveItem, updateItem, selectedItemId,
@@ -129,8 +145,72 @@ export function AppContent({dockPreviewOverride = null} = {}) {
     return [];
   };
 
+  const notchBridge = useMemo(() => liveNotch ? window.webkit?.messageHandlers?.brimNotch : null, [liveNotch]);
+  const dragToken = useRef(null);
+  const [dropRevision,setDropRevision] = useState(0);
+  const wings = wingSignature(rootItems);
+  const [wingWarning,setWingWarning] = useState(null);
+  const warning = liveNotch && wingWarning?.profileId === profileId && wings !== '[]'
+    ? wingWarning.message + ' Move a widget or undo before saving.' : null;
+  const [previewing,setPreviewing] = useState(false);
+  const previewTimer = useRef(null);
+  useEffect(() => () => clearTimeout(previewTimer.current), []);
+  const previewNotch = async () => {
+    try {
+      const items = JSON.parse(generateJSON(notchPreviewItems(rootItems)));
+      const result = await notchBridge.postMessage({action:'preview',items});
+      if (result?.shown) {
+        const message = wingOverflowMessage(result.overflow);
+        setWingWarning(message ? {profileId, message} : null);
+        clearTimeout(previewTimer.current);
+        setPreviewing(true);
+        previewTimer.current = setTimeout(() => setPreviewing(false), 3000);
+      } else {
+        onFeedback('Check the layout and exit any open submenu before previewing.');
+      }
+    } catch {
+      onFeedback('Could not show the notch. Your edits are still in Studio.');
+    }
+  };
+  const previousWings = useRef({profileId,wings,dropRevision,notchBridge});
+  const refreshPreview = useEffectEvent(previewNotch);
+  useEffect(()=>{
+    const previous = previousWings.current;
+    previousWings.current = {profileId,wings,dropRevision,notchBridge};
+    // Loading an existing Mac layout or turning the notch on isn't an edit.
+    if (!notchBridge || !previous.notchBridge) return;
+    if (previous.dropRevision !== dropRevision) {
+      refreshPreview();
+    } else if (previous.profileId === profileId && previous.wings !== wings && wings !== '[]') {
+      // Size can change while typing a label. Measure once editing pauses.
+      const timer = setTimeout(refreshPreview, 450);
+      return () => clearTimeout(timer);
+    }
+  },[notchBridge,profileId,wings,dropRevision]);
+  useEffect(()=>{
+    const cancel = () => {
+      if (dragToken.current) notchBridge?.postMessage({action:'cancel',id:dragToken.current}).catch(()=>{});
+      dragToken.current = null;
+    };
+    window.addEventListener('blur',cancel);
+    return ()=>{window.removeEventListener('blur',cancel);cancel();};
+  },[notchBridge,profileId]);
+
   const handleDragStart = (event) => {
     const { active } = event;
+    if (notchBridge && !groupPath.length && event.activatorEvent.type==='pointerdown' &&
+        active.data.current?.type!=='native-control-strip') {
+      const id = String(event.activatorEvent.timeStamp);
+      const data = active.data.current;
+      const source = data?.type === 'palette-item'
+        ? createElement(data.elementType, data.template)
+        : rootItems.find(item => item.id === active.id);
+      if (source) {
+        const {lanes} = notchBarGuide(barItems,source,{dockPreferredWidth:dockPreview.preferredWidth});
+        dragToken.current = id;
+        notchBridge.postMessage({action:'begin',id,lanes}).catch(()=>{});
+      }
+    }
     setActiveId(active.id);
     setActiveData(active.data.current || null);
     if (active.data.current?.type === 'palette-item' || active.data.current?.type === 'native-control-strip') {
@@ -138,6 +218,37 @@ export function AppContent({dockPreviewOverride = null} = {}) {
     } else {
       setActiveType('touchbar');
     }
+  };
+
+  const finishDrag = async event => {
+    const id = dragToken.current;
+    if (!id || !notchBridge) {
+      handleDragEnd(event);
+      return;
+    }
+    // DnD Kit clears its refs during the asynchronous bridge round trip.
+    const {active} = event;
+    const data = active.data.current;
+    const snapshot = {...event, active:{...active, data:{current:data}, rect:{current:{...active.rect.current}}}};
+    let target;
+    try { target = await notchBridge.postMessage({action:'finish',id}); }
+    catch { target = null; }
+    if (dragToken.current !== id) return;
+    dragToken.current = null;
+    if (['leftWing','rightWing','bar'].includes(target?.zone)) {
+      const source = data?.type === 'palette-item'
+        ? createElement(data.elementType, data.template)
+        : rootItems.find(item => item.id === active.id);
+      const next = source && placeNotchDrop(rootItems, source, target, {dockPreferredWidth:dockPreview.preferredWidth});
+      clearDrag();
+      if (!next) {
+        onFeedback('No room here. Move a widget or use Auto-place evenly.');
+        return;
+      }
+      setDropRevision(value=>value+1);
+      reorderRootItems(next);
+      selectItem(source.id);
+    } else handleDragEnd(snapshot);
   };
 
   const handleDragEnd = (event) => {
@@ -292,22 +403,25 @@ export function AppContent({dockPreviewOverride = null} = {}) {
       sensors={sensors}
       collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
-      onDragEnd={handleDragEnd}
-      onDragCancel={clearDrag}
+      onDragEnd={finishDrag}
+      onDragCancel={()=>{
+        if (dragToken.current && notchBridge) notchBridge.postMessage({action:'cancel',id:dragToken.current}).catch(()=>{});
+        dragToken.current = null;
+        clearDrag();
+      }}
     >
-      <div className="app">
-
-
+      <div className="app" data-notch={!!liveNotch}>
         <main className="app-main">
-          <div className="control-library"><Palette /></div>
+          <div className="control-library"><Palette layoutTools={layoutTools} onTutorial={onTutorial} liveNotch={liveNotch}/></div>
           {selectedItemId && (items.some(item => item.id === selectedItemId) || rootItems.some(item => item.id === selectedItemId && item.notchZone)) &&
-            <aside className="sidebar-right"><PropertiesPanel key={selectedItemId}/></aside>}
+            <WidgetSheet key={selectedItemId} warning={warning}/>}
         </main>
         <div className="touchbar-wrapper">
-          <TouchBar key={JSON.stringify([profileId,...groupPath])} dockPreview={dockPreview} />
+          {warning && !selectedItemId && <p className="layout-warning" role="alert">{warning}</p>}
+          <TouchBar liveNotch={liveNotch} previewing={previewing} onPreview={notchBridge && previewNotch} key={JSON.stringify([profileId,...groupPath])} dockPreview={dockPreview} />
         </div>
       </div>
-      <DragOverlay>
+      <DragOverlay dropAnimation={null}>
         {activeType === 'touchbar' && activeItem && (
           <div className="touchbar-item-overlay">
             <span className="touchbar-item-title">

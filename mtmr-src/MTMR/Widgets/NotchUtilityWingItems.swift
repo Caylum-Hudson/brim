@@ -8,7 +8,7 @@ import Cocoa
 
 // MARK: - Shared Styling Helpers
 
-private let notchWingMintColor = NSColor(red: 0.584, green: 0.918, blue: 0.831, alpha: 1.0)
+private var notchWingAccent: NSColor { NotchPalette.current.rim }
 
 private func notchWingAttributedTitle(_ text: String, color: NSColor = NSColor(white: 1.0, alpha: 0.94)) -> NSAttributedString {
     let attrs: [NSAttributedString.Key: Any] = [
@@ -46,7 +46,7 @@ final class NotchMirrorBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     private var captureSession: AVCaptureSession?
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var sessionGeneration: UInt64 = 0
-    private let sessionQueue = DispatchQueue(label: "nz.caylum.touchbarstudio.notchMirror", qos: .userInitiated)
+    private let sessionQueue = DispatchQueue(label: "nz.caylum.brim.notchMirror", qos: .userInitiated)
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
@@ -437,11 +437,13 @@ final class NotchPinBarItem: CustomButtonTouchBarItem {
         }
     }
 
+    func refreshTint() { if isPinned { updatePinnedState(true) } }
+
     private func updatePinnedState(_ pinned: Bool) {
         isPinned = pinned
         if pinned {
-            image = notchWingSymbol("pin.fill", description: "Pinned", size: 14, color: notchWingMintColor)
-            backgroundColor = notchWingMintColor.withAlphaComponent(0.22)
+            image = notchWingSymbol("pin.fill", description: "Pinned", size: 14, color: notchWingAccent)
+            backgroundColor = notchWingAccent.withAlphaComponent(0.22)
             view.toolTip = "Notch pinned open (click to unpin)"
         } else {
             image = notchWingSymbol("pin", description: "Pin open", size: 14)
@@ -544,7 +546,7 @@ private final class NotchScratchpadPopoverViewController: NSViewController, NSTe
         copyButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy note")
         copyButton.imagePosition = .imageLeading
-        copyButton.contentTintColor = notchWingMintColor
+        copyButton.contentTintColor = notchWingAccent
         copyButton.target = self
         copyButton.action = #selector(copyNote)
         copyButton.translatesAutoresizingMaskIntoConstraints = false
@@ -584,7 +586,7 @@ private final class NotchScratchpadPopoverViewController: NSViewController, NSTe
         textView.drawsBackground = false
         textView.font = NSFont.systemFont(ofSize: 13, weight: .regular)
         textView.textColor = NSColor(white: 1.0, alpha: 0.94)
-        textView.insertionPointColor = notchWingMintColor
+        textView.insertionPointColor = notchWingAccent
         textView.textContainerInset = NSSize(width: 8, height: 8)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false

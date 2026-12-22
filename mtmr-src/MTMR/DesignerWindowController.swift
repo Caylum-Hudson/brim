@@ -26,6 +26,10 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
 
     private var window: NSWindow?
     private var webView: WKWebView?
+    private weak var dragPanel: StudioSimulator?
+    private var releaseMonitor: Any?
+    private var releaseTarget: [String:Any]?
+    private var dragID: String?
 
     /// Returns the path to bundled web app files, or nil if the bundle is incomplete.
     private var bundledWebAppURL: URL? {
@@ -53,6 +57,9 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
 
         // Create WKWebView with preferences
         let config = WKWebViewConfiguration()
+        if !compact {
+            config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "brimNotch")
+        }
         if compact {
             config.userContentController.addUserScript(WKUserScript(source:"document.documentElement.classList.add('compact-launcher');",injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
@@ -152,12 +159,90 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
 
     // MARK: - NSWindowDelegate
 
+    func windowDidResignKey(_ notification: Notification) {
+        if !compact { cancelNotchEditing() }
+    }
+
     func windowWillClose(_ notification: Notification) {
+        if !compact {
+            cancelNotchEditing()
+            TouchBarController.shared.showPalette(.saved)
+            webView?.configuration.userContentController.removeScriptMessageHandler(forName: "brimNotch", contentWorld: .page)
+        }
         webView?.navigationDelegate = nil
         webView?.uiDelegate = nil
         window?.delegate = nil
         window?.contentView = nil
         window = nil
         webView = nil
+    }
+}
+
+extension DesignerWindowController: WKScriptMessageHandlerWithReply {
+    private func cancelNotchEditing() {
+        clearWidgetDrag()
+        TouchBarController.shared.endEditorPreview()
+    }
+
+    private func clearWidgetDrag() {
+        if let monitor = releaseMonitor { NSEvent.removeMonitor(monitor) }
+        releaseMonitor = nil
+        _ = dragPanel?.finishEditorDrag(cancelled: true)
+        dragPanel = nil
+        releaseTarget = nil
+        dragID = nil
+    }
+
+    func userContentController(_ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.webView === webView, message.frameInfo.isMainFrame,
+              let url = message.frameInfo.request.url, url.scheme == AppSchemeHandler.scheme,
+              url.host == "app", let body = message.body as? [String:Any],
+              let action = body["action"] as? String else { replyHandler(nil, "Invalid source"); return }
+        let controller = TouchBarController.shared
+        let id = body["id"] as? String
+        switch action {
+        case "palette":
+            guard let id, let palette = NotchPalette.all.first(where: { $0.id == id }) else {
+                replyHandler(false, nil); return
+            }
+            controller.showPalette(palette)
+            if body["reveal"] as? Bool == true, window?.isKeyWindow == true,
+               let panel = controller.editorNotch, panel.isVisible, !panel.isNotchOpen {
+                panel.revealEditorPreview(animated: true)
+            }
+            replyHandler(true, nil)
+        case "begin":
+            clearWidgetDrag()
+            guard let id, window?.isKeyWindow == true, NSEvent.pressedMouseButtons & 1 != 0,
+                  let panel = controller.editorNotch else { replyHandler(false,nil); return }
+            dragID = id
+            dragPanel = panel
+            panel.beginEditorDrag(lanes: body["lanes"] as? [[Double]] ?? [])
+            // Capture the actual release before WebKit dispatches pointerup.
+            releaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+                guard let self else { return event }
+                self.releaseTarget = self.dragPanel?.finishEditorDrag(release: event)
+                if let monitor = self.releaseMonitor { NSEvent.removeMonitor(monitor) }
+                self.releaseMonitor = nil
+                return event
+            }
+            replyHandler(true,nil)
+        case "finish":
+            let target = id != nil && id == dragID ? releaseTarget : nil
+            if id == dragID { clearWidgetDrag() }
+            replyHandler(target ?? [:], nil)
+        case "cancel":
+            if id == dragID { clearWidgetDrag() }
+            replyHandler(true,nil)
+        case "preview":
+            guard window?.isKeyWindow == true, let items = body["items"] as? [[String:Any]] else {
+                replyHandler(false,nil); return
+            }
+            let shown = controller.previewEditorLayout(items)
+            let overflow = controller.editorNotch?.overflowingWings ?? []
+            replyHandler(["shown":shown, "overflow":overflow] as [String:Any], nil)
+        default: replyHandler(false,nil)
+        }
     }
 }

@@ -72,7 +72,7 @@ enum StudioMain {
             precondition(AppSettings.shouldUseCompactControlStripPresentation(keepControlStrip: true, sliderExpanded: false) == true)
             precondition(AppSettings.shouldUseCompactControlStripPresentation(keepControlStrip: true, sliderExpanded: true) == false)
             print("PASS: Control Strip preference selects compact presentation, while an expanded slider temporarily uses the full bar.")
-            let workspaceTestDirectory=FileManager.default.temporaryDirectory.appendingPathComponent("TouchBarStudio-workspace-selftest-\(UUID().uuidString)")
+            let workspaceTestDirectory=FileManager.default.temporaryDirectory.appendingPathComponent("Brim-workspace-selftest-\(UUID().uuidString)")
             try! FileManager.default.createDirectory(at:workspaceTestDirectory,withIntermediateDirectories:true)
             defer { try? FileManager.default.removeItem(at:workspaceTestDirectory) }
             let workspaceTestFile=workspaceTestDirectory.appendingPathComponent("workspace.json")
@@ -117,7 +117,7 @@ enum StudioMain {
             precondition(validBackup == previousBackup)
             precondition(try! JSONSerialization.jsonObject(with:Data(contentsOf:previousBackup)) is [String:Any])
             print("PASS: unreadable workspace bytes and the prior valid backup are preserved separately before replacement.")
-            let imageFixtureDirectory=FileManager.default.temporaryDirectory.appendingPathComponent("TouchBarStudio-photo-selftest-\(UUID().uuidString)")
+            let imageFixtureDirectory=FileManager.default.temporaryDirectory.appendingPathComponent("Brim-photo-selftest-\(UUID().uuidString)")
             try! FileManager.default.createDirectory(at:imageFixtureDirectory,withIntermediateDirectories:true)
             defer { try? FileManager.default.removeItem(at:imageFixtureDirectory) }
             let largeImage=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:1800,pixelsHigh:1200,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bitmapFormat:[],bytesPerRow:0,bitsPerPixel:0)!

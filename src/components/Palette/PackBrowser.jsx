@@ -1,7 +1,7 @@
 import LibrarySearch from './LibrarySearch';
 import {useEffect, useState} from 'react';
 import {controlPacks, normalizeControlPackPreferences} from '../../data/controlPacks';
-import ControlIcon from '../ControlIcon/ControlIcon';
+import WidgetSymbol from '../WidgetSymbol';
 import './Palette.css';
 
 export default function PackBrowser() {
@@ -46,15 +46,19 @@ export default function PackBrowser() {
       {packs.map(pack=>{
         const installed=preferences.installed.includes(pack.id);
         const hidden=preferences.hidden.includes(pack.id);
-        return <article className="pack-card" key={pack.id} data-tone={pack.tone}>
+        return <article className="pack-card" key={pack.id} data-pack={pack.id}>
           <div className="pack-title">
-            <ControlIcon type={pack.icon}/>
+            <div className="pack-keys" aria-hidden="true">
+              {pack.controls.slice(0,3).map(c=><span key={c.key} className="keycap"><WidgetSymbol name={c.key} size={19}/></span>)}
+            </div>
             <div><strong>{pack.label}</strong><p>{pack.description}</p></div>
           </div>
-          <ul className="pack-samples">{pack.controls.map(c=>
-            <li key={c.key} title={c.benefit}><ControlIcon type={c.key}/>{c.label}</li>)}</ul>
+          <details className="pack-inventory" open={!!search}>
+            <summary>{pack.controls.length} widgets</summary>
+            <ul className="pack-samples">{pack.controls.map(c=>
+            <li key={c.key} title={c.benefit}><WidgetSymbol name={c.key} size={17}/>{c.label}</li>)}</ul>
+          </details>
           <footer>
-            <small>{pack.controls.length} widgets</small>
             {installed && <button className="plain pack-visibility"
               aria-label={(hidden?'Show ':'Hide ')+pack.label+' in Studio'}
               onClick={()=>toggleVisibility(pack.id)}>

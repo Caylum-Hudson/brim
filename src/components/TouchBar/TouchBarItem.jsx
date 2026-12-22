@@ -4,6 +4,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { getElementDefinition } from '../../data/elementDefinitions';
 import { getControlInfo } from '../../data/controlCatalog';
+import WidgetSymbol from '../WidgetSymbol';
 import ControlIcon from '../ControlIcon/ControlIcon';
 import {fitDockIcons} from '../../utils/positionLayout';
 import {formatTimePreview} from '../../utils/widgetSizing';
@@ -469,6 +470,9 @@ export default function TouchBarItem({ item, isSelected, onSelect, onContextMenu
 
     // Icon display
     if (display.type === 'icon') {
+      if (['previous','play','next'].includes(display.controlType)) {
+        return <span className="media-legend"><WidgetSymbol name={display.controlType} size={16}/></span>;
+      }
       return <ControlIcon type={display.controlType} className="touchbar-icon" />;
     }
 

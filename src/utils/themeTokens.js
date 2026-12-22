@@ -1,7 +1,12 @@
+import palettes from '../data/palettes.json' with {type:'json'};
+export {palettes};
+
 const clamp = value => Math.max(0, Math.min(255, Math.round(value)));
 const parseHex = value => {
-  const hex = /^#?([0-9a-f]{6})$/i.exec(value || '')?.[1];
+  let hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(value || '')?.[1];
   if (!hex) return [20, 21, 29];
+  // Older workspaces also allow shorthand RGB and RGBA. Match native hue and luma.
+  if (hex.length <= 4) hex = [...hex].map(digit => digit + digit).join('');
   return [0, 2, 4].map(index => parseInt(hex.slice(index, index + 2), 16));
 };
 const toHex = rgb => `#${rgb.map(channel => clamp(channel).toString(16).padStart(2, '0')).join('')}`;
@@ -60,5 +65,29 @@ export function themeTokens(background, accent) {
     '--studio-accent-text': accentText,
     '--studio-primary-text': accentText,
     '--studio-accent-icon-rotation': `${Math.round(hue(primary) - 265)}deg`,
+  };
+}
+
+// Both renderers use the same swatches. Keep the legacy hex fields in exported workspaces.
+export function paletteFor(settings = {}) {
+  const exact = palettes.find(p => p.id === settings.palette);
+  if (exact) return exact;
+  if (luminance(settings.background) > 0.45) return palettes.find(p => p.id === 'daybreak');
+  const angle = hue(settings.accent);
+  return palettes.find(p => p.id === (angle >= 245 && angle <= 320 ? 'iris' : 'tide'));
+}
+
+export function withPalette(settings, palette = paletteFor(settings)) {
+  return {...settings, palette:palette.id, background:palette.background, accent:palette.accent, image:null};
+}
+
+export function paletteTokens(palette) {
+  return {
+    ...themeTokens(palette.background, palette.accent),
+    '--studio-muted': palette.muted,
+    '--studio-border': palette.border,
+    '--notch-rim': palette.rim,
+    '--notch-wing': palette.wing,
+    '--notch-end': palette.end,
   };
 }
