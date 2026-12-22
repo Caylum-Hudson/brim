@@ -29,17 +29,17 @@ info['CFBundleShortVersionString'] = version
 # The shipped native build and source plist use the same build number.
 info['CFBundleVersion'] = str(previous_build + (version != previous_version))
 targets = (
-    ('README.md', re.compile(rf'(· )v{re.escape(previous_version)}(\*\*)'), rf'\g<1>v{version}\g<2>'),
-    ('docs/index.html', re.compile(rf'(Download Brim )v{re.escape(previous_version)}( ↓)'), rf'\g<1>v{version}\g<2>'),
-    ('docs/index.html', re.compile(rf'(Free download · )v{re.escape(previous_version)}( · )'), rf'\g<1>v{version}\g<2>'),
+    ('README.md', re.compile(rf'(· )v{re.escape(previous_version)}(\*\*)'), rf'\g<1>v{version}\g<2>', 1),
+    ('docs/index.html', re.compile(rf'(<span class="ver">){re.escape(previous_version)}(</span>)'), rf'\g<1>{version}\g<2>', 4),
+    ('docs/index.html', re.compile(rf'(Free download · )v{re.escape(previous_version)}( · )'), rf'\g<1>v{version}\g<2>', 1),
 )
 updates = {}
-for filename, pattern, replacement in targets:
+for filename, pattern, replacement, expected in targets:
     path = root / filename
     text = updates.get(path, path.read_text())
-    updated, count = pattern.subn(replacement, text, count=1)
-    if count != 1:
-        raise SystemExit(f'Version marker mismatch in {filename}')
+    updated, count = pattern.subn(replacement, text)
+    if count != expected:
+        raise SystemExit(f'Version marker mismatch in {filename} (expected {expected}, got {count})')
     updates[path] = updated
 for path, text in updates.items():
     path.write_text(text)
