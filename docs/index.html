@@ -1093,11 +1093,11 @@
       .install-card { grid-template-columns: minmax(0, 1fr); }
       .foot-cols { grid-template-columns: 1fr 1fr; }
     }
-    @media (max-width: 760px) {
+    @media (max-width: 560px) {
       section.show { height: auto; padding-bottom: 20px; }
       .show-pin { position: relative; height: auto; min-height: 0; overflow: visible; padding: 80px 0 16px; }
       .show-hero { margin-top: 0; transform: none !important; opacity: 1 !important; pointer-events: auto !important; }
-      .mbp-rig { position: relative; left: auto; top: auto !important; transform: none !important; width: min(98vw, 600px) !important; margin: 20px auto 0; --mbp-cut: 91.6%; --palm-shade: 0; }
+      .mbp-rig { position: relative; left: auto; top: auto !important; transform: none !important; width: min(98vw, 540px) !important; margin: 20px auto 0; --mbp-cut: 91.6%; --palm-shade: 0; }
       .mac-toast { display: none !important; }
       .show-acts { position: relative; bottom: auto; left: auto; transform: none !important; opacity: 1 !important; pointer-events: auto !important; width: 100%; padding: 8px 16px 0; }
       html[data-on-stage] .hdr-wrap { transform: none; opacity: 1; }
@@ -1871,10 +1871,21 @@
       const macScreen = document.getElementById('macScreen');
       const stageGlow = document.getElementById('stageGlow');
 
-      // Image sequence loader — prioritize Hero (20), Stage (44), Closed (0), then fill all 45 smoothly
+      // Image sequence loader — prioritize the 0->20 lid opening keyframes FIRST so the opening animation is butter-smooth even on cold cache!
       const seqImgs = new Array(TOTAL_FRAMES);
       const seqReady = new Array(TOTAL_FRAMES).fill(false);
       let drawnFrame = -1;
+      let introStarted = false;
+      let introStartWall = 0;
+
+      function maybeStartIntro() {
+        if (introStarted || reduceMotion) return;
+        // Start lid opening once closed (0), mid (10), and open (20) frames are decoded
+        if (seqReady[0] && seqReady[10] && seqReady[20]) {
+          introStarted = true;
+          introStartWall = Date.now();
+        }
+      }
 
       function loadFrame(idx) {
         if (seqImgs[idx]) return;
@@ -1882,6 +1893,7 @@
         img.decoding = 'async';
         img.onload = () => {
           seqReady[idx] = true;
+          maybeStartIntro();
           if (Math.round(activeFrame) === idx || drawnFrame === -1) {
             drawMacFrame(activeFrame, true);
           }
@@ -1890,14 +1902,19 @@
         seqImgs[idx] = img;
       }
 
-      // Priority order: instant Hero + Stage + Mobile + Closed, then even frames, then odd frames
-      const loadOrder = [HERO_FRAME, STAGE_FRAME, MOBILE_FRAME, 0, 10, 32];
-      for (let i = 0; i < TOTAL_FRAMES; i += 2) if (!loadOrder.includes(i)) loadOrder.push(i);
-      for (let i = 1; i < TOTAL_FRAMES; i += 2) if (!loadOrder.includes(i)) loadOrder.push(i);
-      loadOrder.slice(0, 6).forEach(loadFrame);
-      const loadRest = () => loadOrder.slice(6).forEach(loadFrame);
-      if ('requestIdleCallback' in window) requestIdleCallback(loadRest, { timeout: 400 });
-      else setTimeout(loadRest, 80);
+      // Priority: closed/mid/open intro frames first, then all 0..20 opening frames, then 21..44 zoom frames!
+      const loadOrder = [0, 10, 20, 44, 5, 15, 26, 32, 38];
+      for (let i = 0; i <= HERO_FRAME; i++) if (!loadOrder.includes(i)) loadOrder.push(i);
+      for (let i = HERO_FRAME + 1; i < TOTAL_FRAMES; i++) if (!loadOrder.includes(i)) loadOrder.push(i);
+      loadOrder.slice(0, 9).forEach(loadFrame);
+      setTimeout(() => loadOrder.slice(9).forEach(loadFrame), 60);
+      // Failsafe: never stall intro past 500ms even on slow connections
+      setTimeout(() => {
+        if (!introStarted) {
+          introStarted = true;
+          introStartWall = Date.now();
+        }
+      }, 500);
 
       function nearestReady(target) {
         if (seqReady[target]) return target;
@@ -2259,13 +2276,12 @@
       // 3. SMOOTH KEYNOTE SCROLL ENGINE + PAGE-LOAD LID OPENING
       // ═══════════════════════════════════════════════════════════
       function isDesktopStage() {
-        return window.innerWidth > 760 && !reduceMotion;
+        return window.innerWidth > 560 && !reduceMotion;
       }
 
       // Compute responsive MacBook rig bounding box for Hero (zoom=0) and Stage (zoom=1)
       let cachedHeroBottom = 355;
       function measureHeroBottom() {
-        // Measure natural resting bottom of .show-hero (ignoring its scroll translateY)
         const cs = getComputedStyle(showHero);
         const mt = parseFloat(cs.marginTop) || 80;
         cachedHeroBottom = mt + showHero.offsetHeight;
@@ -2276,19 +2292,20 @@
       function getRigLayout(zoom) {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        // Hero resting rig: bigger & bolder MacBook clearing .show-hero cleanly by 16px!
+        // Hero resting rig: full open 14" MacBook Pro + backlit keyboard cleanly clearing .show-hero
         const minLidTop = cachedHeroBottom + 16;
-        const availBelowHero = Math.max(360, vh - minLidTop + 56);
+        const availBelowHero = Math.max(320, vh - minLidTop + 52);
         const heroCanvasH = Math.min(availBelowHero / 0.85, 720);
-        const heroW = Math.min(vw * 0.90, heroCanvasH * (1400 / 910), 1080);
+        const heroW = Math.min(vw * 0.94, heroCanvasH * (1400 / 910), 1080);
         const actualHeroH = heroW * (910 / 1400);
         const heroTop = minLidTop - actualHeroH * 0.075;
 
-        // Stage-locked rig (zoom=1): fills upper stage crisply leaving ~205px below for Chapter HUD!
-        const hudReserve = Math.max(198, Math.min(234, vh * 0.26));
-        const stageTop = Math.max(12, Math.min(24, vh * 0.022));
-        const stageAvailH = Math.max(320, vh - stageTop - hudReserve);
-        const stageW = Math.min(vw * 0.92, stageAvailH * (1400 / 910), 1120);
+        // Stage-locked rig (zoom=1): vertically centered in the space above Chapter HUD on ALL widths (737px split-screen -> 1440px+)!
+        const hudReserve = Math.max(204, Math.min(242, vh * 0.27));
+        const stageAvailH = Math.max(300, vh - hudReserve - 24);
+        const stageW = Math.min(vw * 0.95, stageAvailH * (1400 / 910), 1120);
+        const actualStageH = stageW * (910 / 1400);
+        const stageTop = Math.max(14, Math.round((vh - hudReserve - actualStageH) * 0.5));
 
         return {
           top: heroTop + (stageTop - heroTop) * zoom,
@@ -2296,8 +2313,7 @@
         };
       }
 
-      const INTRO_MS = 1250;
-      const introStartWall = Date.now();
+      const INTRO_MS = 1450;
       let introProgress = reduceMotion ? 1 : 0;
       let smoothScrollP = getTargetScrollP();
       let targetScrollP = smoothScrollP;
@@ -2311,10 +2327,10 @@
       }
 
       function applyStageFrame(snapInstant) {
-        // Wall-clock lid opening so background tabs / instant scrolls never stall closed
-        if (introProgress < 1) {
+        // Wall-clock lid opening (waits briefly for frame-00/10/20 so users always see the smooth hinge open!)
+        if (introProgress < 1 && introStarted) {
           const raw = Math.min(1, Math.max(0, (Date.now() - introStartWall) / INTRO_MS));
-          introProgress = 1 - Math.pow(1 - raw, 4);
+          introProgress = 1 - Math.pow(1 - raw, 3);
         }
 
         const rect = showSec.getBoundingClientRect();
@@ -2337,7 +2353,7 @@
           showHero.classList.remove('gone');
           showActs.classList.add('live');
           document.documentElement.removeAttribute('data-on-stage');
-          activeFrame = MOBILE_FRAME;
+          activeFrame = MOBILE_FRAME * Math.max(0.01, introProgress);
           drawMacFrame(activeFrame, false);
           if (currentCh === -1) activateChapter(0, true);
           return;
