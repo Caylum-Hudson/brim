@@ -498,7 +498,7 @@ private final class AudioOutputPickerViewController: NSViewController {
                 let isActive = device.id == activeID
                 let prefix = isActive ? "✓ " : "   "
                 let suffix = device.batterySummary.map { " · \($0)" } ?? ""
-                let btn = NSButton(title: "\(prefix)\(device.name)\(suffix)", target: self, action: #selector(handlePick(_:)))
+                let btn = FirstMouseButton(title: "\(prefix)\(device.name)\(suffix)", target: self, action: #selector(handlePick(_:)))
                 btn.tag = idx
                 btn.bezelStyle = .rounded
                 btn.alignment = .left

@@ -8,10 +8,12 @@ assert.deepEqual(['cpu','ramUsage','gpuUsage'].map(key=>symbols[key]),['cpu','me
   'legacy CPU, RAM and GPU icons remain available for existing layouts');
 assert.equal(symbols.cpuTemperature,'thermometer.medium','CPU temperature uses a thermometer icon');
 const catalog=controlCatalog.flatMap(group=>group.controls);
-assert.equal(new Set(catalog.map(control=>control.key)).size,58);
+assert.equal(new Set(catalog.map(control=>control.key)).size,57);
 assert.equal(catalog.some(control=>control.key==='boardTemperature'),false,
   'unavailable motherboard temperature is hidden from the addable palette');
-for (const key of ['cpu','ramUsage','gpuUsage','cpuTemperature','appButton','appBlock','windowSnap','micMute','audioOutput','quickShortcut','music','upnext','weather','network','darkMode','nightShift','dnd','sleep','notchProfile','notchPin','notchFileShelf','notchAirDrop','notchScratchpad','notchMirror','notchClipboard','notchMiniMedia','notchRecentTray','notchAppVolume','notchKeepAwake','notchRunawayAlert','notchMeetingMode']) {
+assert.equal(catalog.some(control=>control.key==='notchRecentTray'),false,
+  'standalone Recent tray is built into File Shelf and hidden from the palette');
+for (const key of ['cpu','ramUsage','gpuUsage','cpuTemperature','appButton','appBlock','windowSnap','micMute','audioOutput','quickShortcut','music','upnext','weather','network','darkMode','nightShift','dnd','sleep','notchProfile','notchPin','notchFileShelf','notchAirDrop','notchScratchpad','notchMirror','notchClipboard','notchMiniMedia','notchAppVolume','notchKeepAwake','notchRunawayAlert','notchMeetingMode']) {
   assert.ok(catalog.some(control=>control.key===key),`${key} is offered directly in the palette`);
 }
 assert.ok(catalog.some(control=>control.key==='systemMonitor'),'System Monitor remains offered alongside individual metric controls');

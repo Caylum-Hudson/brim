@@ -26,6 +26,7 @@ enum StudioHardware {
 
 struct AppSettings {
     private static var simulatorSessionOverride: Bool?
+    private static var simulatorModeSessionOverride: String?
     private static var touchBarSessionOverride: Bool?
 
     private static let simulatorDefaultsKey = "nz.caylum.touchbarstudio.simulator"
@@ -36,7 +37,7 @@ struct AppSettings {
                 return explicit
             }
             // Auto-detect hardware on first launch: physical Touch Bar Macs use hardware,
-            // Notch / non-Touch-Bar Macs default to the Notch Drop-Down simulator.
+            // Notch / non-Touch-Bar Macs default to the Notch Drop-Down.
             return !StudioHardware.hasPhysicalTouchBar
         }
         set {
@@ -46,7 +47,15 @@ struct AppSettings {
     }
 
     @UserDefault(key: "nz.caylum.touchbarstudio.simulatorMode", defaultValue: "notch")
-    static var simulatorMode: String
+    private static var storedSimulatorMode: String
+
+    static var simulatorMode: String {
+        get { simulatorModeSessionOverride ?? storedSimulatorMode }
+        set {
+            simulatorModeSessionOverride = nil
+            storedSimulatorMode = newValue
+        }
+    }
 
     @UserDefault(key: "nz.caylum.touchbarstudio.simulatorNotchStyle", defaultValue: "auto")
     static var simulatorNotchStyle: String
@@ -84,8 +93,17 @@ struct AppSettings {
         touchBarSessionOverride = true
     }
 
+    static func setSimulatorEnabledForSessionOnly(_ enabled: Bool) {
+        simulatorSessionOverride = enabled
+    }
+
+    static func setSimulatorModeForSessionOnly(_ mode: String) {
+        simulatorModeSessionOverride = mode
+    }
+
     static func clearSessionOverrides() {
         simulatorSessionOverride = nil
+        simulatorModeSessionOverride = nil
         touchBarSessionOverride = nil
     }
 

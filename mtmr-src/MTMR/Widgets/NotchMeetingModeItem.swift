@@ -153,9 +153,12 @@ final class MeetingHardwareMonitor {
         Self.audioQueue.async { [weak self] in
             guard let self else { return }
             if let deviceID = Self.defaultInputDeviceID() {
-                if let muted = Self.readMuteProperty(deviceID: deviceID) {
-                    _ = Self.setMuteProperty(deviceID: deviceID, muted: !muted)
-                } else if let vol = Self.readVolumeScalar(deviceID: deviceID) {
+                var handled = false
+                if let muted = Self.readMuteProperty(deviceID: deviceID),
+                   Self.setMuteProperty(deviceID: deviceID, muted: !muted) {
+                    handled = true
+                }
+                if !handled, let vol = Self.readVolumeScalar(deviceID: deviceID) {
                     if vol > 0.001 {
                         self.savedVolumeBeforeMute = vol
                         self.savedVolumeDeviceID = deviceID
@@ -337,32 +340,43 @@ final class MeetingHardwareMonitor {
     }
 
     private static func readMuteProperty(deviceID: AudioObjectID) -> Bool? {
-        var addr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyMute,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        guard AudioObjectHasProperty(deviceID, &addr) else { return nil }
-        var muted: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        guard AudioObjectGetPropertyData(deviceID, &addr, 0, nil, &size, &muted) == noErr else { return nil }
-        return muted != 0
+        for element in [kAudioObjectPropertyElementMain, 1, 2] {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(deviceID, &addr) else { continue }
+            var muted: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(deviceID, &addr, 0, nil, &size, &muted) == noErr {
+                return muted != 0
+            }
+        }
+        return nil
     }
 
     @discardableResult
     private static func setMuteProperty(deviceID: AudioObjectID, muted: Bool) -> Bool {
-        var addr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyMute,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var settable: DarwinBoolean = false
-        guard AudioObjectHasProperty(deviceID, &addr),
-              AudioObjectIsPropertySettable(deviceID, &addr, &settable) == noErr,
-              settable.boolValue else { return false }
-        var value: UInt32 = muted ? 1 : 0
-        let size = UInt32(MemoryLayout<UInt32>.size)
-        return AudioObjectSetPropertyData(deviceID, &addr, 0, nil, size, &value) == noErr
+        var success = false
+        for element in [kAudioObjectPropertyElementMain, 1, 2] {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            var settable: DarwinBoolean = false
+            guard AudioObjectHasProperty(deviceID, &addr),
+                  AudioObjectIsPropertySettable(deviceID, &addr, &settable) == noErr,
+                  settable.boolValue else { continue }
+            var value: UInt32 = muted ? 1 : 0
+            let size = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectSetPropertyData(deviceID, &addr, 0, nil, size, &value) == noErr {
+                success = true
+                if element == kAudioObjectPropertyElementMain { break }
+            }
+        }
+        return success
     }
 
     private static func readVolumeScalar(deviceID: AudioObjectID) -> Float32? {
@@ -921,8 +935,8 @@ private final class MeetingModePopoverViewController: NSViewController {
     private let onJoinMeeting: (URL) -> Void
 
     private let hardwareStatusLabel = NSTextField(labelWithString: "")
-    private let micMuteButton = NSButton(title: "Mute Mic", target: nil, action: nil)
-    private let safeModeButton = NSButton(title: "Enable Safe Mode", target: nil, action: nil)
+    private let micMuteButton = FirstMouseButton(title: "Mute Mic", target: nil, action: nil)
+    private let safeModeButton = FirstMouseButton(title: "Enable Safe Mode", target: nil, action: nil)
     private let safeModeDetailLabel = NSTextField(labelWithString: "")
     private let meetingsStack = NSStackView()
     private let calendarHintLabel = NSTextField(labelWithString: "")
@@ -1132,7 +1146,7 @@ private final class MeetingModePopoverViewController: NSViewController {
             note.textColor = NSColor(white: 1.0, alpha: 0.65)
             note.translatesAutoresizingMaskIntoConstraints = false
 
-            let connectBtn = NSButton(title: "Connect", target: self, action: #selector(requestCal))
+            let connectBtn = FirstMouseButton(title: "Connect", target: self, action: #selector(requestCal))
             connectBtn.bezelStyle = .rounded
             connectBtn.font = NSFont.systemFont(ofSize: 11, weight: .medium)
             connectBtn.translatesAutoresizingMaskIntoConstraints = false
@@ -1195,7 +1209,7 @@ private final class MeetingModePopoverViewController: NSViewController {
             var trailingAnchor = row.trailingAnchor
             var trailingConst: CGFloat = -10
             if let link = meeting.link {
-                let joinBtn = NSButton(title: "Join \(link.provider)", target: self, action: #selector(joinTapped(_:)))
+                let joinBtn = FirstMouseButton(title: "Join \(link.provider)", target: self, action: #selector(joinTapped(_:)))
                 joinBtn.tag = idx
                 joinBtn.bezelStyle = .rounded
                 joinBtn.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)

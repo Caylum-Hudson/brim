@@ -119,7 +119,7 @@ enum StudioControlChecks {
             didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
             guard let body = message.body as? [String:Any] else { replyHandler(false,nil); return }
             switch body["action"] as? String {
-            case "studioActive":
+            case "studioActive", "selectHighlight":
                 replyHandler(true, nil)
             case "palette":
                 guard let id = body["id"] as? String, body["reveal"] as? Bool == true,
@@ -156,14 +156,9 @@ enum StudioControlChecks {
         let isolatedStore = StudioStore(directory: isolatedDir)
         let dropCheck = EditorDropCheck(store: isolatedStore)
         configuration.userContentController.addScriptMessageHandler(dropCheck,contentWorld:.page,name:"brimNotch")
-        let modeKey = "nz.caylum.touchbarstudio.simulatorMode"
-        let priorMode = UserDefaults.standard.object(forKey: modeKey)
         AppSettings.enableSimulatorForSessionOnly()
-        AppSettings.simulatorMode = "notch"
-        defer {
-            AppSettings.clearSessionOverrides()
-            UserDefaults.standard.set(priorMode,forKey:modeKey)
-        }
+        AppSettings.setSimulatorModeForSessionOnly("notch")
+        defer { AppSettings.clearSessionOverrides() }
         configuration.setURLSchemeHandler(AppSchemeHandler(webRoot:root, store: isolatedStore), forURLScheme:AppSchemeHandler.scheme)
         let web = WKWebView(frame:NSRect(x:0,y:0,width:1100,height:760),configuration:configuration)
         web.load(URLRequest(url:URL(string:"mtmr-app://app/index.html")!))
@@ -1005,12 +1000,13 @@ enum StudioControlChecks {
             else { UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth") }
         }
         UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth")
-        let savedMode = UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.simulatorMode")
+        let savedModeDefault = UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.simulatorMode") as? String
         defer {
-            if let savedMode { UserDefaults.standard.set(savedMode, forKey: "nz.caylum.touchbarstudio.simulatorMode") }
-            else { UserDefaults.standard.removeObject(forKey: "nz.caylum.touchbarstudio.simulatorMode") }
+            AppSettings.clearSessionOverrides()
+            precondition((UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.simulatorMode") as? String) == savedModeDefault,
+                         "Self-test must never overwrite the user's persisted simulatorMode in UserDefaults")
         }
-        AppSettings.simulatorMode = "bottom"
+        AppSettings.setSimulatorModeForSessionOnly("bottom")
         let screen = NSRect(x:100,y:40,width:900,height:700)
         let frame = StudioSimulator.panelFrame(in:screen)
         precondition(screen.contains(frame) && frame.midX == screen.midX && frame.minY == 48)
@@ -1149,7 +1145,7 @@ enum StudioControlChecks {
         precondition(StudioSimulator.wingInsertion(at: 24, frames: []) == (0, 24))
         print("PASS: editor drag targets exclude camera, hidden wings and reserved Control Strip.")
         print("PASS: upward notch entry, lateral crossings, lingering, window-drag suppression and diagonal approaches.")
-        AppSettings.simulatorMode = "notch"
+        AppSettings.setSimulatorModeForSessionOnly("notch")
         panel.expandNotch(animated: false, byHotkey: true)
         precondition(panel.isNotchOpen, "expandNotch must mark notch open")
         panel.collapseNotch(animated: false)
@@ -1168,10 +1164,10 @@ enum StudioControlChecks {
 
         // applyConfiguration must never resurrect a disabled simulator
         let priorSimEnabled = AppSettings.simulatorEnabled
-        AppSettings.simulatorEnabled = false
+        AppSettings.setSimulatorEnabledForSessionOnly(false)
         panel.applyConfiguration(animateReveal: true)
         precondition(!panel.isVisible && !panel.isNotchOpen, "applyConfiguration must not reopen a disabled simulator")
-        AppSettings.simulatorEnabled = priorSimEnabled
+        AppSettings.setSimulatorEnabledForSessionOnly(priorSimEnabled)
 
         // StudioHotKeyManager unique IDs & clean deallocation
         do {
@@ -1321,7 +1317,7 @@ enum StudioControlChecks {
         precondition((nestedNotch.first?["items"] as? [[String: Any]])?.first?["notchZone"] == nil,
                      "StudioStore must strip notchZone from nested group children")
 
-        AppSettings.simulatorMode = "bottom"
+        AppSettings.setSimulatorModeForSessionOnly("bottom")
 
         panel.show(row,keepStrip:false,touchBar:nativeBar)
         precondition(row.bounds.width == panel.frame.width-20,"Full bar: \(row.frame) in \(String(describing:row.superview?.frame)), panel \(panel.frame)")
@@ -1355,6 +1351,21 @@ enum StudioControlChecks {
         multiRow.addSubview(multiItem.view)
         multiItem.view.frame = NSRect(x: 0, y: 0, width: 100, height: 30)
         panel.show(multiRow, keepStrip: false, touchBar: nil)
+        // Preview-only Studio mode must swallow clicks without firing live widget actions
+        AppSettings.enableSimulatorForSessionOnly()
+        AppSettings.setSimulatorModeForSessionOnly("notch")
+        panel.setStudioKeepOpen(true)
+        precondition(panel.isPreviewOnlyMode, "Studio keep-open preview must enter preview-only mode")
+        click(.leftMouseDown, 9.0, clickCount: 1, targetView: multiItem.view)
+        click(.leftMouseUp, 9.05, clickCount: 1, targetView: multiItem.view)
+        RunLoop.current.run(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.05))
+        precondition(multiSingle == 0 && multiDouble == 0, "Clicks during Studio preview mode must never fire widget actions")
+        panel.setStudioKeepOpen(false)
+        precondition(!panel.isPreviewOnlyMode, "Leaving Studio preview must restore normal interactive mode")
+        AppSettings.clearSessionOverrides()
+        AppSettings.setSimulatorModeForSessionOnly("bottom")
+        panel.show(multiRow, keepStrip: false, touchBar: nil)
+
         click(.leftMouseDown, 10, clickCount: 2, targetView: multiItem.view)
         click(.leftMouseUp, 10.05, clickCount: 2, targetView: multiItem.view)
         click(.leftMouseDown, 10.1, clickCount: 3, targetView: multiItem.view)
@@ -1392,7 +1403,7 @@ enum StudioControlChecks {
                      "Leaving a simulator submenu should restore the parent layout")
         let draft = [["type":"staticButton", "title":"Draft"]]
         precondition(!controller.previewEditorLayout(draft), "Only a notch accepts editor previews")
-        AppSettings.simulatorMode = "notch"
+        AppSettings.setSimulatorModeForSessionOnly("notch")
         precondition(controller.previewEditorLayout(draft))
         controller.enterSubmenu([groupDef], studioId: "preview-group")
         controller.leaveSubmenu()
@@ -1405,7 +1416,7 @@ enum StudioControlChecks {
         controller.endEditorPreview()
         precondition(controller.jsonItems.count == 2, "An applied layout supersedes the preview timer")
         print("PASS: notch previews restore after submenu navigation and respect an applied layout.")
-        AppSettings.simulatorMode = "bottom"
+        AppSettings.setSimulatorModeForSessionOnly("bottom")
         controller.createAndUpdatePreset(newJsonItems: priorItems)
         controller.clearSimulatorIfPresent()
 

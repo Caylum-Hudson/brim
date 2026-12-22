@@ -114,7 +114,7 @@ export default function AppLauncherProperties({item, updateItem}) {
         </div>
         {bundleId
           ? <AppRow id={bundleId} native={native} onRemove={() => updateItem(item.id, {bundleId: ''})} />
-          : <p className="placement-help">Choose any installed Mac app to pin it on your Touch Bar.</p>}
+          : <p className="placement-help">Choose any installed Mac app to pin it on your bar.</p>}
         {!native && (
           <input
             className="property-input"
@@ -241,7 +241,7 @@ export default function AppLauncherProperties({item, updateItem}) {
           }}
         />
       ))}
-      {!apps.length && <p className="placement-help">Add Mac apps to display them together in one compact Touch Bar block.</p>}
+      {!apps.length && <p className="placement-help">Add Mac apps to display them together in one compact block.</p>}
       <label className="session-check">
         <input
           type="checkbox"

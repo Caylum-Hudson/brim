@@ -6,13 +6,15 @@ const TIP_SECTIONS = [
     items: [
       {
         badge: 'Notch',
-        heading: 'Try a widget on your Mac before saving',
-        body: 'With the notch enabled, drag a widget from Studio up to the top centre of your screen. Drop it beside the camera or in the row below. Brim shows the layout for three seconds. Use Preview on Mac to see it again, then Apply & Save to keep it.',
+        only: 'notch',
+        heading: 'Edit directly on your live Mac notch',
+        body: 'In Notch mode, opening Studio automatically opens your real Mac notch above the window in safe preview mode (clicks never fire live actions). Drag widgets straight up into the notch, click a widget and press Delete (or drag it off the notch) to remove it, drag sideways to reorder, double-click to edit settings, and click Apply & Save to keep your changes.',
         actionLabel: 'Open Studio',
         action: 'studio',
       },
       {
         badge: '⌘B',
+        only: 'touchbar',
         heading: 'Keep an app’s native Touch Bar',
         body: 'Want Safari, Logic Pro, Xcode, or Final Cut Pro to keep Apple’s built-in Touch Bar? Focus that app, click the Brim hat icon in the macOS menu bar, and choose Use native bar in current app (⌘B) — or add apps ahead of time in Settings → Apps that use Apple’s native Touch Bar.',
         actionLabel: 'Manage native bar apps',
@@ -34,6 +36,7 @@ const TIP_SECTIONS = [
       },
       {
         badge: 'Control Strip',
+        only: 'touchbar',
         heading: 'Keep Apple’s expandable Control Strip',
         body: 'Toggle + macOS Control Strip above the preview (or in Settings) to keep Apple’s arrow on the right of every layout. To change which buttons appear when expanded, use Settings → Open Apple Keyboard settings…',
         actionLabel: 'Control Strip settings',
@@ -64,10 +67,11 @@ const TIP_SECTIONS = [
       {
         badge: '⌘S · ⌘Z',
         heading: 'Keyboard editing shortcuts',
-        body: 'Press ⌘S to Apply & Save your changes straight to the Touch Bar, ⌘Z to undo, and ⇧⌘Z to redo. In the preview, Tab to any widget and press Enter to open its Properties panel.',
+        body: 'Press ⌘S to Apply & Save your changes straight to Brim, ⌘Z to undo, and ⇧⌘Z to redo. In Studio, Tab to any widget and press Enter to open its Properties panel.',
       },
       {
         badge: 'Sliders',
+        only: 'touchbar',
         heading: 'Expand brightness & volume controls',
         body: 'Tap a Brightness or Volume slider icon on your physical Touch Bar to temporarily expand a full-width precision slider, then tap Back to return to your custom layout.',
       },
@@ -86,7 +90,7 @@ const TIP_SECTIONS = [
       {
         badge: 'Submenus',
         heading: 'Nest extra buttons inside a Group',
-        body: 'Running out of Touch Bar width? Add a Group widget from Navigation, then click it in the preview to step inside and add secondary widgets. Use ‹ Back in the toolbar to return to the top-level bar.',
+        body: 'Running out of bar width? Add a Group widget from Navigation, then click it in Studio to step inside and add secondary widgets. Use ‹ Back in the toolbar to return to the top-level layout.',
       },
       {
         badge: 'Favorites',
@@ -137,7 +141,7 @@ const TIP_SECTIONS = [
   },
 ];
 
-export default function TipsPage({ onNavigate, onOpenTutorial }) {
+export default function TipsPage({ deviceMode = 'notch', onNavigate, onOpenTutorial }) {
   const handleAction = action => {
     if (action === 'tutorial') onOpenTutorial();
     else if (action === 'settings') onNavigate('Settings');
@@ -150,7 +154,9 @@ export default function TipsPage({ onNavigate, onOpenTutorial }) {
       <div className="tips-heading">
         <div>
           <h1>Tips &amp; hidden settings</h1>
-          <p>Harder-to-find controls, keyboard shortcuts, and Touch Bar gestures built into Studio.</p>
+          <p>{deviceMode === 'notch'
+            ? 'Harder-to-find controls, keyboard shortcuts, and notch gestures built into Brim.'
+            : 'Harder-to-find controls, keyboard shortcuts, and Touch Bar gestures built into Brim.'}</p>
         </div>
         <div className="tips-heading-actions">
           <button type="button" onClick={onOpenTutorial}>Open tutorial</button>
@@ -158,11 +164,14 @@ export default function TipsPage({ onNavigate, onOpenTutorial }) {
         </div>
       </div>
 
-      {TIP_SECTIONS.map(section => (
+      {TIP_SECTIONS.map(section => {
+        const visibleItems = section.items.filter(item => !item.only || item.only === deviceMode);
+        if (!visibleItems.length) return null;
+        return (
         <section className="tips-section" key={section.title}>
           <h2>{section.title}</h2>
           <div className="tips-grid">
-            {section.items.map(item => (
+            {visibleItems.map(item => (
               <details className="tip-entry" key={item.heading} open={item.badge==='Notch'}>
                 <summary>
                   <span className="tip-badge">{item.badge}</span>
@@ -178,7 +187,8 @@ export default function TipsPage({ onNavigate, onOpenTutorial }) {
             ))}
           </div>
         </section>
-      ))}
+        );
+      })}
     </main>
   );
 }

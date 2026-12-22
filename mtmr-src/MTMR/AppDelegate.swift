@@ -25,7 +25,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var isBlockedApp: Bool = false
     private var mainTouchBarToggle: NSMenuItem?
-    private var mainSimulatorToggle: NSMenuItem?
 
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -52,10 +51,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         touchBarToggle.target = self
         appMenu.addItem(touchBarToggle)
         mainTouchBarToggle = touchBarToggle
-        let simulatorToggle = NSMenuItem(title:"",action:#selector(toggleSimulator),keyEquivalent:"")
-        simulatorToggle.target = self
-        appMenu.addItem(simulatorToggle)
-        mainSimulatorToggle = simulatorToggle
         let services = NSMenuItem(title:"Services",action:nil,keyEquivalent:"")
         services.submenu = NSMenu(title:"Services")
         appMenu.addItem(withTitle:"Keyboard Control Permission…",action:#selector(openKeyboardPermissionSettings(_:)),keyEquivalent:"").target = self
@@ -229,52 +224,56 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         TouchBarController.shared.setEnabled(!AppSettings.touchBarEnabled)
     }
 
-    @objc private func toggleSimulator() {
-        TouchBarController.shared.setSimulator(!AppSettings.simulatorEnabled)
-    }
-
     func createMenu() {
         let menu = NSMenu()
-        let toggleTitle = AppSettings.touchBarEnabled ? "Turn Custom Touch Bar Off" : "Turn Custom Touch Bar On"
+        let isOnScreenMode = AppSettings.simulatorEnabled
+        let isNotch = isOnScreenMode && AppSettings.simulatorMode != "bottom"
+        let toggleTitle: String
+        if isNotch {
+            toggleTitle = AppSettings.touchBarEnabled ? "Turn Brim Notch Off" : "Turn Brim Notch On"
+        } else if isOnScreenMode {
+            toggleTitle = AppSettings.touchBarEnabled ? "Turn Brim Bar Off" : "Turn Brim Bar On"
+        } else {
+            toggleTitle = AppSettings.touchBarEnabled ? "Turn Custom Touch Bar Off" : "Turn Custom Touch Bar On"
+        }
         mainTouchBarToggle?.title = toggleTitle
-        let touchBarToggle = NSMenuItem(title:toggleTitle,action:#selector(toggleCustomTouchBar(_:)),keyEquivalent:"")
+        let touchBarToggle = NSMenuItem(title: toggleTitle, action: #selector(toggleCustomTouchBar(_:)), keyEquivalent: "")
         touchBarToggle.target = self
         menu.addItem(touchBarToggle)
-        let simulatorTitle = AppSettings.simulatorEnabled ? "Hide Touch Bar Simulator" : "Show Touch Bar Simulator"
-        mainSimulatorToggle?.title = simulatorTitle
-        menu.addItem(withTitle: simulatorTitle,
-                     action:#selector(toggleSimulator),keyEquivalent:"").target = self
+        menu.addItem(withTitle: "Open Studio", action: #selector(openDesigner(_:)), keyEquivalent: "D")
         menu.addItem(.separator())
 
         let startAtLogin = NSMenuItem(title: "Start at login", action: #selector(toggleStartAtLogin(_:)), keyEquivalent: "L")
         startAtLogin.state = SMAppService.mainApp.status == .enabled ? .on : .off
 
-        let toggleBlackList = NSMenuItem(title: "Use native bar in current app", action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
-        toggleBlackList.state = isBlockedApp ? .on : .off
+        if isOnScreenMode {
+            menu.addItem(startAtLogin)
+        } else {
+            let toggleBlackList = NSMenuItem(title: "Use native bar in current app", action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
+            toggleBlackList.state = isBlockedApp ? .on : .off
 
-        let keepControlStrip = NSMenuItem(title: "Keep macOS Control Strip", action: #selector(toggleControlStrip(_:)), keyEquivalent: "T")
-        keepControlStrip.state = AppSettings.showControlStripState ? .on : .off
+            let keepControlStrip = NSMenuItem(title: "Keep macOS Control Strip", action: #selector(toggleControlStrip(_:)), keyEquivalent: "T")
+            keepControlStrip.state = AppSettings.showControlStripState ? .on : .off
 
-        let hapticFeedback = NSMenuItem(title: "Haptic Feedback", action: #selector(toggleHapticFeedback(_:)), keyEquivalent: "H")
-        hapticFeedback.state = AppSettings.hapticFeedbackState ? .on : .off
+            let hapticFeedback = NSMenuItem(title: "Haptic Feedback", action: #selector(toggleHapticFeedback(_:)), keyEquivalent: "H")
+            hapticFeedback.state = AppSettings.hapticFeedbackState ? .on : .off
 
-        let multitouchGestures = NSMenuItem(title: "Volume/Brightness gestures", action: #selector(toggleMultitouch(_:)), keyEquivalent: "")
-        multitouchGestures.state = AppSettings.multitouchGestures ? .on : .off
+            let multitouchGestures = NSMenuItem(title: "Volume/Brightness gestures", action: #selector(toggleMultitouch(_:)), keyEquivalent: "")
+            multitouchGestures.state = AppSettings.multitouchGestures ? .on : .off
 
-        let settingSeparator = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
-        settingSeparator.isEnabled = false
+            let settingSeparator = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
+            settingSeparator.isEnabled = false
 
-        menu.addItem(withTitle: "Open Studio", action: #selector(openDesigner(_:)), keyEquivalent: "D")
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(settingSeparator)
-        menu.addItem(hapticFeedback)
-        menu.addItem(keepControlStrip)
-        menu.addItem(toggleBlackList)
-        menu.addItem(startAtLogin)
-        menu.addItem(multitouchGestures)
+            menu.addItem(settingSeparator)
+            menu.addItem(hapticFeedback)
+            menu.addItem(keepControlStrip)
+            menu.addItem(toggleBlackList)
+            menu.addItem(startAtLogin)
+            menu.addItem(multitouchGestures)
+        }
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "About Brim", action: #selector(showAbout(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Brim", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }
 

@@ -77,7 +77,7 @@ export default function PackBrowser({showNotchFeatures = true, onShowNotchFeatur
       {!showNotchFeatures && <div className="pack-notch-hidden-banner">
         <div>
           <strong>Notch &amp; Shelf widgets are hidden in Touch Bar mode</strong>
-          <p>Turn on Notch features anytime to unlock File Shelf, Recent Tray, AirDrop, Camera Mirror, and Meeting Mode.</p>
+          <p>Turn on Notch features anytime to unlock File Shelf, AirDrop, Camera Mirror, and Meeting Mode.</p>
         </div>
         <div className="pack-notch-hidden-actions">
           {onShowNotchFeatures && <button type="button" className="primary" onClick={onShowNotchFeatures}>Show Notch features</button>}

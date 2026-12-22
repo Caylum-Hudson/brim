@@ -522,11 +522,28 @@ final class StudioSimulator: NSPanel {
     private var expanded = false
     var openSlider: ((Bool) -> Void)?
     var onHide: (() -> Void)?
+    var onStudioNotchEvent: (([String: Any]) -> Void)?
 
     // Notch Drop-Down state, monitors & timers
     private(set) var isNotchOpen = false
     private(set) var isPinned = false
     private(set) var heldOpenForStudio = false
+    private var previewOnlyUntil: Date?
+    private var selectedStudioId: String?
+    private var selectionRing: NSView?
+    private struct DirectNotchDrag {
+        let studioId: String
+        let zone: String
+        let startScreenPoint: NSPoint
+        let clickCount: Int
+        var hasDragged: Bool
+    }
+    private var directDrag: DirectNotchDrag?
+    var isPreviewOnlyMode: Bool {
+        if heldOpenForStudio || TouchBarController.shared.isPreviewingEditorLayout { return true }
+        if let until = previewOnlyUntil, Date() < until { return true }
+        return false
+    }
     private var summonedByHotkey = false
     private var hoverOpenTimer: Timer?
     private var hoverCloseTimer: Timer?
@@ -575,8 +592,83 @@ final class StudioSimulator: NSPanel {
 
     // Touch Bar gesture recognizers accept direct touches only. Route mouse
     // events to the same button actions, leaving slider tracking to AppKit.
+    // While Brim Studio is holding the notch open or previewing edits/palettes,
+    // never fire live widget actions: instead support click-to-select,
+    // double-click-to-edit, drag-to-reorder, and drag-out-to-remove.
     private weak var trackingButton: CustomHeightButton?
     override func sendEvent(_ event: NSEvent) {
+        if isPreviewOnlyMode {
+            switch event.type {
+            case .leftMouseDown:
+                trackingButton = nil
+                if heldOpenForStudio, let hit = studioHit(atWindowPoint: event.locationInWindow) {
+                    directDrag = DirectNotchDrag(
+                        studioId: hit.studioId,
+                        zone: hit.zone,
+                        startScreenPoint: convertPoint(toScreen: event.locationInWindow),
+                        clickCount: event.clickCount,
+                        hasDragged: false
+                    )
+                    highlightStudioSelection(hit.studioId)
+                } else {
+                    directDrag = nil
+                    if heldOpenForStudio {
+                        highlightStudioSelection(nil)
+                        onStudioNotchEvent?(["type": "select", "studioId": NSNull()])
+                    }
+                }
+                return
+            case .leftMouseDragged:
+                trackingButton = nil
+                guard heldOpenForStudio, var drag = directDrag else { return }
+                let mouse = convertPoint(toScreen: event.locationInWindow)
+                if !drag.hasDragged && hypot(mouse.x - drag.startScreenPoint.x, mouse.y - drag.startScreenPoint.y) >= 6 {
+                    drag.hasDragged = true
+                    editorLanes = [0.0...(1.0 / 3.0), (1.0 / 3.0)...(2.0 / 3.0), (2.0 / 3.0)...1.0]
+                    editorDrag = true
+                }
+                directDrag = drag
+                if drag.hasDragged {
+                    let target = updateEditorDrag(at: mouse)
+                    if target == nil {
+                        NSCursor.disappearingItem.set()
+                    } else {
+                        NSCursor.closedHand.set()
+                    }
+                }
+                return
+            case .leftMouseUp:
+                trackingButton = nil
+                guard heldOpenForStudio, let drag = directDrag else {
+                    directDrag = nil
+                    return
+                }
+                directDrag = nil
+                if drag.hasDragged {
+                    let mouse = convertPoint(toScreen: event.locationInWindow)
+                    let target = finishEditorDrag(cancelled: false, at: mouse)
+                    NSCursor.arrow.set()
+                    if let target {
+                        onStudioNotchEvent?(["type": "move", "studioId": drag.studioId, "target": target])
+                    } else {
+                        highlightStudioSelection(nil)
+                        onStudioNotchEvent?(["type": "remove", "studioId": drag.studioId])
+                    }
+                } else {
+                    onStudioNotchEvent?([
+                        "type": drag.clickCount >= 2 ? "edit" : "select",
+                        "studioId": drag.studioId,
+                    ])
+                }
+                return
+            case .rightMouseDown, .rightMouseDragged, .rightMouseUp,
+                 .otherMouseDown, .otherMouseDragged, .otherMouseUp:
+                trackingButton = nil
+                return
+            default:
+                break
+            }
+        }
         switch event.type {
         case .rightMouseDown:
             var hit = surface.hitTest(event.locationInWindow)
@@ -642,7 +734,7 @@ final class StudioSimulator: NSPanel {
             backing: .buffered,
             defer: false
         )
-        title = "Touch Bar Simulator"
+        title = "Brim Notch"
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
@@ -797,12 +889,8 @@ final class StudioSimulator: NSPanel {
 
     private func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
-        let notchModeItem = menu.addItem(withTitle: "Notch Drop-Down (Auto-Hide)", action: #selector(selectNotchMode), keyEquivalent: "")
-        notchModeItem.tag = 1001
-        notchModeItem.target = self
-        let bottomModeItem = menu.addItem(withTitle: "Floating Bottom Bar", action: #selector(selectBottomMode), keyEquivalent: "")
-        bottomModeItem.tag = 1002
-        bottomModeItem.target = self
+        let openStudioItem = menu.addItem(withTitle: "Open Brim Studio", action: #selector(openStudioFromNotch), keyEquivalent: "")
+        openStudioItem.target = self
         menu.addItem(.separator())
 
         let hideTapItem = menu.addItem(withTitle: "Hide After Clicking a Button", action: #selector(toggleHideAfterTap), keyEquivalent: "")
@@ -810,37 +898,40 @@ final class StudioSimulator: NSPanel {
         hideTapItem.target = self
         menu.addItem(.separator())
 
-        for width in [1085, 1004, 861] {
-            let title = width == 861 ? "Narrow layout test · 861 pt" : "Touch Bar · \(width) pt"
-            let item = menu.addItem(withTitle: title, action: #selector(resizeBar(_:)), keyEquivalent: "")
+        let widths: [(Int, String)] = [
+            (1085, "Width · Wide (1085 pt)"),
+            (1004, "Width · Medium (1004 pt)"),
+            (861, "Width · Compact (861 pt)"),
+        ]
+        for (width, label) in widths {
+            let item = menu.addItem(withTitle: label, action: #selector(resizeBar(_:)), keyEquivalent: "")
             item.tag = width
             item.target = self
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Hide Touch Bar Simulator", action: #selector(hideSimulator), keyEquivalent: "").target = self
+        let hideItem = menu.addItem(withTitle: "Turn Brim Notch Off", action: #selector(hideSimulator), keyEquivalent: "")
+        hideItem.tag = 1004
+        hideItem.target = self
         return menu
     }
 
     private func updateContextMenuState(_ menu: NSMenu) {
         for item in menu.items {
             switch item.tag {
-            case 1001: item.state = isNotchMode ? .on : .off
-            case 1002: item.state = isNotchMode ? .off : .on
-            case 1003: item.state = AppSettings.simulatorHideAfterTap ? .on : .off
-            case 861, 1004, 1085: item.state = CGFloat(item.tag) == preferredWidth ? .on : .off
+            case 1003:
+                item.state = AppSettings.simulatorHideAfterTap ? .on : .off
+                item.isHidden = !isNotchMode
+            case 1004:
+                item.title = isNotchMode ? "Turn Brim Notch Off" : "Turn Brim Bar Off"
+            case 861, 1004, 1085:
+                item.state = CGFloat(item.tag) == preferredWidth ? .on : .off
             default: break
             }
         }
     }
 
-    @objc private func selectNotchMode() {
-        AppSettings.simulatorMode = "notch"
-        applyConfiguration(animateReveal: true)
-    }
-
-    @objc private func selectBottomMode() {
-        AppSettings.simulatorMode = "bottom"
-        applyConfiguration(animateReveal: false)
+    @objc private func openStudioFromNotch() {
+        DesignerWindowController.shared.showWindow()
     }
 
     @objc private func toggleHideAfterTap() {
@@ -1041,7 +1132,7 @@ final class StudioSimulator: NSPanel {
         if localKeyMonitor == nil {
             localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isNotchMode, self.isNotchOpen else { return event }
-                if event.keyCode == UInt16(kVK_Escape) {
+                if event.keyCode == UInt16(kVK_Escape) && !self.heldOpenForStudio {
                     self.collapseNotch(animated: true)
                     return nil
                 }
@@ -1089,7 +1180,7 @@ final class StudioSimulator: NSPanel {
         lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
         guard isNotchMode else { return }
         if isNotchOpen {
-            guard !isPinned else { return }
+            guard !isPinned, !heldOpenForStudio else { return }
             if (childWindows ?? []).contains(where: { $0.isVisible && $0.frame.contains(mouse) }) {
                 return
             }
@@ -1150,11 +1241,11 @@ final class StudioSimulator: NSPanel {
 
     @discardableResult
     private func updateEditorDrag(at mouse: NSPoint) -> [String:Any]? {
-        guard editorDrag, isNotchMode, isVisible, let screen = NotchGeometry.activeScreen() else { return nil }
+        guard editorDrag, isNotchMode, isVisible, let screen = validActiveScreen() ?? NotchGeometry.activeScreen() else { return nil }
         let geo = NotchGeometry.current(for: screen)
         let style = resolvedNotchVisualStyle(for: geo)
         let bounds = Self.notchExpandedFrame(for: geo, preferred: preferredWidth, style: style)
-        guard mouse.y >= bounds.minY - 28, mouse.x >= bounds.minX, mouse.x <= bounds.maxX else {
+        guard mouse.y >= bounds.minY - 36, mouse.x >= bounds.minX - 18, mouse.x <= bounds.maxX + 18 else {
             dropGlow?.isHidden = true
             return nil
         }
@@ -1241,6 +1332,7 @@ final class StudioSimulator: NSPanel {
         if active {
             guard isNotchMode, AppSettings.simulatorEnabled, AppSettings.touchBarEnabled else { return }
             heldOpenForStudio = true
+            trackingButton = nil
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = nil
             hideAfterTapTimer?.invalidate()
@@ -1253,10 +1345,62 @@ final class StudioSimulator: NSPanel {
         } else {
             let wasHeld = heldOpenForStudio
             heldOpenForStudio = false
+            previewOnlyUntil = nil
+            directDrag = nil
+            highlightStudioSelection(nil)
+            NSCursor.arrow.set()
             if wasHeld && isNotchMode && isNotchOpen && !isPinned && !hasOpenPopover && !editorDrag {
                 collapseNotch(animated: true)
             }
         }
+    }
+
+    func refreshStudioOpenLayout() {
+        guard isNotchMode else { return }
+        if !isNotchOpen {
+            activeNotchScreen = activeNotchScreen ?? NotchGeometry.activeScreen()
+            expandNotch(animated: false, byHotkey: false)
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.highlightStudioSelection(self.selectedStudioId)
+        }
+    }
+
+    func highlightStudioSelection(_ studioId: String?) {
+        selectedStudioId = studioId
+        selectionRing?.removeFromSuperview()
+        selectionRing = nil
+        guard heldOpenForStudio, let studioId,
+              let targetView = TouchBarController.shared.itemView(forStudioId: studioId),
+              targetView.window === self else { return }
+        let rectInContent = contentContainer.convert(targetView.bounds, from: targetView)
+        guard rectInContent.width > 2, rectInContent.height > 2 else { return }
+        let ring = NSView(frame: rectInContent.insetBy(dx: -2, dy: -2))
+        ring.wantsLayer = true
+        ring.layer?.cornerRadius = 7
+        ring.layer?.borderWidth = 2
+        ring.layer?.borderColor = NotchPalette.current.rim.cgColor
+        ring.layer?.backgroundColor = NotchPalette.current.rim.withAlphaComponent(0.14).cgColor
+        contentContainer.addSubview(ring, positioned: .above, relativeTo: nil)
+        selectionRing = ring
+    }
+
+    private func studioHit(atWindowPoint point: NSPoint) -> (studioId: String, zone: String, rootView: NSView)? {
+        if let hitView = surface.hitTest(point),
+           let info = TouchBarController.shared.studioIdentity(for: hitView) {
+            return info
+        }
+        // Fallback: geometric check across item views (covers borderless/container views)
+        for item in leftWingItems + rightWingItems + Array(TouchBarController.shared.items.values) {
+            guard let view = item.view, view.window === self else { continue }
+            let local = view.convert(point, from: nil)
+            if view.bounds.insetBy(dx: -2, dy: -2).contains(local),
+               let info = TouchBarController.shared.studioIdentity(for: view) {
+                return info
+            }
+        }
+        return nil
     }
 
     func expandedNotchBottomY(for screen: NSScreen) -> CGFloat {
@@ -1267,6 +1411,8 @@ final class StudioSimulator: NSPanel {
 
     func revealEditorPreview(animated: Bool = false) {
         guard isNotchMode else { return }
+        previewOnlyUntil = Date().addingTimeInterval(3.1)
+        trackingButton = nil
         activeNotchScreen = NotchGeometry.activeScreen()
         expandNotch(animated: animated)
         if !heldOpenForStudio {
@@ -1521,6 +1667,7 @@ final class StudioSimulator: NSPanel {
         previousPointer = NSEvent.mouseLocation
         isMouseInHotzone = false
         isNotchOpen = false
+        previewOnlyUntil = nil
         summonedByHotkey = false
         expanded = false
         ignoresMouseEvents = true
@@ -1883,6 +2030,9 @@ final class StudioSimulator: NSPanel {
         hotKeyManager?.unregister()
         isNotchOpen = false
         heldOpenForStudio = false
+        previewOnlyUntil = nil
+        directDrag = nil
+        highlightStudioSelection(nil)
         isMouseInHotzone = false
         summonedByHotkey = false
         if isPinned {

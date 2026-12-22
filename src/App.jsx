@@ -66,7 +66,7 @@ function WidgetSheet({warning}) {
 export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial, liveNotch, showNotchFeatures = true, onFeedback} = {}) {
   const { native, updateKeepControlStrip, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const {
-    addItem, selectItem, items, rootItems, reorderItems, reorderRootItems, moveItem, updateItem, selectedItemId,
+    addItem, selectItem, deselectItem, removeItem, items, rootItems, reorderItems, reorderRootItems, moveItem, updateItem, selectedItemId,
     profiles, profileId, resolvePageId, groupPath
   } = useApp();
   const barItems = items.filter(item => !item.notchZone);
@@ -153,45 +153,134 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
   const notchBridge = useMemo(() => liveNotch ? window.webkit?.messageHandlers?.brimNotch : null, [liveNotch]);
   const dragToken = useRef(null);
   const [dropRevision,setDropRevision] = useState(0);
+  const [notchSelectedId, setNotchSelectedId] = useState(null);
+  const effectiveNotchSelectedId = notchSelectedId && rootItems.some(item => item.id === notchSelectedId)
+    ? notchSelectedId
+    : null;
   const wings = wingSignature(rootItems);
+  const draftSignature = JSON.stringify(rootItems);
   const [wingWarning,setWingWarning] = useState(null);
   const warning = liveNotch && wingWarning?.profileId === profileId && wings !== '[]'
     ? wingWarning.message + ' Move a widget or undo before saving.' : null;
   const [previewing,setPreviewing] = useState(false);
   const previewTimer = useRef(null);
   useEffect(() => () => clearTimeout(previewTimer.current), []);
-  const previewNotch = async () => {
+
+  const buildNotchPreviewItems = (sourceRootItems) => {
+    const cleaned = notchPreviewItems(sourceRootItems);
+    const serialized = JSON.parse(generateJSON(cleaned));
+    return serialized.map((entry, idx) => (
+      cleaned[idx]?.id ? { ...entry, studioId: String(cleaned[idx].id) } : entry
+    ));
+  };
+
+  const previewNotch = async (persistent = false) => {
+    if (!notchBridge || groupPath.length > 0) return;
     try {
-      const items = JSON.parse(generateJSON(notchPreviewItems(rootItems)));
-      const result = await notchBridge.postMessage({action:'preview',items});
+      const previewItems = buildNotchPreviewItems(rootItems);
+      const result = await notchBridge.postMessage({
+        action: 'preview',
+        items: previewItems,
+        persistent,
+        selectedId: effectiveNotchSelectedId || selectedItemId || null,
+      });
       if (result?.shown) {
         const message = wingOverflowMessage(result.overflow);
         setWingWarning(message ? {profileId, message} : null);
-        clearTimeout(previewTimer.current);
-        setPreviewing(true);
-        previewTimer.current = setTimeout(() => setPreviewing(false), 3000);
-      } else {
+        if (!persistent) {
+          clearTimeout(previewTimer.current);
+          setPreviewing(true);
+          previewTimer.current = setTimeout(() => setPreviewing(false), 3000);
+        }
+      } else if (!persistent) {
         onFeedback('Check the layout and exit any open submenu before previewing.');
       }
     } catch {
-      onFeedback('Could not show the notch. Your edits are still in Studio.');
+      if (!persistent) onFeedback('Could not show the notch. Your edits are still in Studio.');
     }
   };
-  const previousWings = useRef({profileId,wings,dropRevision,notchBridge});
-  const refreshPreview = useEffectEvent(previewNotch);
-  useEffect(()=>{
-    const previous = previousWings.current;
-    previousWings.current = {profileId,wings,dropRevision,notchBridge};
-    // Loading an existing Mac layout or turning the notch on isn't an edit.
-    if (!notchBridge || !previous.notchBridge) return;
-    if (previous.dropRevision !== dropRevision) {
-      refreshPreview();
-    } else if (previous.profileId === profileId && previous.wings !== wings && wings !== '[]') {
-      // Size can change while typing a label. Measure once editing pauses.
-      const timer = setTimeout(refreshPreview, 450);
-      return () => clearTimeout(timer);
+  const syncLiveNotch = useEffectEvent(() => previewNotch(true));
+  useEffect(() => {
+    if (!notchBridge || groupPath.length > 0) return undefined;
+    const timer = setTimeout(() => { syncLiveNotch(); }, 90);
+    return () => clearTimeout(timer);
+  }, [notchBridge, profileId, draftSignature, dropRevision, groupPath.length]);
+
+  useEffect(() => {
+    if (!notchBridge) return;
+    notchBridge.postMessage({
+      action: 'selectHighlight',
+      studioId: effectiveNotchSelectedId || selectedItemId || null,
+    }).catch(() => {});
+  }, [notchBridge, effectiveNotchSelectedId, selectedItemId]);
+
+  const handleNotchDirectEvent = useEffectEvent((event) => {
+    if (!event || typeof event !== 'object') return;
+    const { type, studioId, target } = event;
+    if (type === 'select') {
+      if (!studioId) {
+        setNotchSelectedId(null);
+        return;
+      }
+      if (rootItems.some(item => item.id === studioId)) {
+        deselectItem();
+        setNotchSelectedId(studioId);
+      }
+      return;
     }
-  },[notchBridge,profileId,wings,dropRevision]);
+    if (type === 'edit' && studioId && rootItems.some(item => item.id === studioId)) {
+      setNotchSelectedId(studioId);
+      selectItem(studioId);
+      return;
+    }
+    if (type === 'remove' && studioId && rootItems.some(item => item.id === studioId)) {
+      removeItem(studioId);
+      setNotchSelectedId(null);
+      setDropRevision(v => v + 1);
+      onFeedback('Removed widget from notch (⌘Z to undo).');
+      return;
+    }
+    if (type === 'move' && studioId && target) {
+      const source = rootItems.find(item => item.id === studioId);
+      if (!source) return;
+      const next = placeNotchDrop(rootItems, source, target, { dockPreferredWidth: dockPreview.preferredWidth });
+      if (!next) {
+        onFeedback('No room here. Move a widget or use Auto-place evenly.');
+        return;
+      }
+      reorderRootItems(next);
+      setNotchSelectedId(studioId);
+      setDropRevision(v => v + 1);
+    }
+  });
+
+  useEffect(() => {
+    if (!notchBridge) return undefined;
+    window.__brimNotchEvent = handleNotchDirectEvent;
+    return () => {
+      if (window.__brimNotchEvent === handleNotchDirectEvent) {
+        delete window.__brimNotchEvent;
+      }
+    };
+  }, [notchBridge]);
+
+  useEffect(() => {
+    if (!effectiveNotchSelectedId) return undefined;
+    const onKeyDown = (e) => {
+      if (e.defaultPrevented || e.target.isContentEditable || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        removeItem(effectiveNotchSelectedId);
+        setNotchSelectedId(null);
+        setDropRevision(v => v + 1);
+      } else if (e.key === 'Escape') {
+        setNotchSelectedId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [effectiveNotchSelectedId, removeItem]);
+
   useEffect(()=>{
     const cancel = () => {
       if (dragToken.current) notchBridge?.postMessage({action:'cancel',id:dragToken.current}).catch(()=>{});
@@ -423,7 +512,16 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
         </main>
         <div className="touchbar-wrapper">
           {warning && !selectedItemId && <p className="layout-warning" role="alert">{warning}</p>}
-          <TouchBar liveNotch={liveNotch} showNotchFeatures={showNotchFeatures} previewing={previewing} onPreview={notchBridge && previewNotch} key={JSON.stringify([profileId,...groupPath])} dockPreview={dockPreview} />
+          <TouchBar
+            liveNotch={liveNotch}
+            showNotchFeatures={showNotchFeatures}
+            notchSelectedId={effectiveNotchSelectedId}
+            onClearNotchSelection={() => setNotchSelectedId(null)}
+            previewing={previewing}
+            onPreview={notchBridge && (() => previewNotch(false))}
+            key={JSON.stringify([profileId,...groupPath])}
+            dockPreview={dockPreview}
+          />
         </div>
       </div>
       <DragOverlay dropAnimation={null}>

@@ -206,7 +206,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         panel.openSlider = { [weak self] volume in
             self?.presentExpandedNativeSlider(kind: volume ? .volume : .brightness(refreshInterval: 1))
         }
-        panel.onHide = { [weak self] in self?.setSimulator(false) }
+        panel.onHide = { [weak self] in self?.setEnabled(false) }
         simulatorInstance = panel
         return panel
     }
@@ -226,21 +226,61 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     // Never write a preview to the workspace. A new preset (including Apply
     // & Save or a profile switch) supersedes the pending restoration.
     private var editorPreviewID: UUID?
+    var isPreviewingEditorLayout: Bool { editorPreviewID != nil }
 
-    func previewEditorLayout(_ items: [[String:Any]]) -> Bool {
+    func previewEditorLayout(_ items: [[String:Any]], persistent: Bool = false) -> Bool {
         guard let panel = editorNotch, navigationStack.isEmpty,
               StudioStore.shared.validates(items),
               let data = try? JSONSerialization.data(withJSONObject: items),
-              data.count <= 10_000_000, let definitions = data.barItemDefinitions(), !definitions.isEmpty else { return false }
+              data.count <= 10_000_000, let definitions = data.barItemDefinitions(),
+              (!definitions.isEmpty || persistent) else { return false }
         createAndUpdatePreset(newJsonItems: definitions)
         let id = UUID()
         editorPreviewID = id
-        panel.revealEditorPreview()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            guard let self, self.editorPreviewID == id else { return }
-            self.endEditorPreview()
+        if persistent && panel.heldOpenForStudio {
+            panel.refreshStudioOpenLayout()
+        } else {
+            panel.revealEditorPreview()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, self.editorPreviewID == id else { return }
+                self.endEditorPreview()
+            }
         }
         return true
+    }
+
+    /// Maps a live view inside the simulator back to its Studio editor ID and zone.
+    func studioIdentity(for targetView: NSView) -> (studioId: String, zone: String, rootView: NSView)? {
+        func check(_ list: [NSTouchBarItem], zone: String) -> (String, String, NSView)? {
+            for item in list {
+                guard let v = item.view, targetView === v || targetView.isDescendant(of: v) else { continue }
+                if let sid = itemDefinitions[item.identifier]?.studioId, !sid.isEmpty {
+                    return (sid, zone, v)
+                }
+            }
+            return nil
+        }
+        if let hit = check(leftWingItems, zone: "leftWing") { return hit }
+        if let hit = check(rightWingItems, zone: "rightWing") { return hit }
+        for (identifier, item) in items {
+            guard !leftWingIdentifiers.contains(identifier),
+                  !rightWingIdentifiers.contains(identifier),
+                  let v = item.view,
+                  targetView === v || targetView.isDescendant(of: v),
+                  let sid = itemDefinitions[identifier]?.studioId, !sid.isEmpty else { continue }
+            return (sid, "bar", v)
+        }
+        return nil
+    }
+
+    func itemView(forStudioId studioId: String) -> NSView? {
+        for item in leftWingItems + rightWingItems {
+            if itemDefinitions[item.identifier]?.studioId == studioId { return item.view }
+        }
+        for (identifier, item) in items {
+            if itemDefinitions[identifier]?.studioId == studioId { return item.view }
+        }
+        return nil
     }
 
     func endEditorPreview() {
@@ -269,6 +309,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func applySimulatorPreferences(animateReveal: Bool = false) {
+        defer { (NSApp.delegate as? AppDelegate)?.createMenu() }
         guard AppSettings.simulatorEnabled, AppSettings.touchBarEnabled else {
             simulatorInstance?.clear()
             return
@@ -500,7 +541,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             updateControlStripPresence()
             return
         }
-        if let appIdentifier = frontmostApplicationIdentifier, blacklistAppIdentifiers.contains(appIdentifier) {
+        if !AppSettings.simulatorEnabled, let appIdentifier = frontmostApplicationIdentifier, blacklistAppIdentifiers.contains(appIdentifier) {
             cancelExpandedNativeSlider(restorePreviousBar: false)
             dismissTouchBar()
         } else {
@@ -522,7 +563,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     var studioLayoutCapacity: [String: Any]? {
         guard AppSettings.touchBarEnabled, expandedNativeSliderItem == nil else { return nil }
-        if let appIdentifier = frontmostApplicationIdentifier, blacklistAppIdentifiers.contains(appIdentifier) {
+        if !AppSettings.simulatorEnabled, let appIdentifier = frontmostApplicationIdentifier, blacklistAppIdentifiers.contains(appIdentifier) {
             return nil
         }
         if AppSettings.simulatorEnabled && simulatorInstance?.isVisible != true {
@@ -677,7 +718,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             if let expandedView = expandedNativeSliderItem?.view {
                 simulator.show(expandedView, keepStrip: false, touchBar: nil)
             } else if let view = basicView?.view {
-                simulator.show(view, keepStrip: AppSettings.showControlStripState, touchBar: touchBar)
+                let keepStrip = AppSettings.simulatorMode == "bottom" ? AppSettings.showControlStripState : false
+                simulator.show(view, keepStrip: keepStrip, touchBar: touchBar)
             }
             return
         }

@@ -233,7 +233,7 @@ private final class NotchMirrorPopoverViewController: NSViewController {
     private let containerView = NSView()
     private let previewHostView = NSView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
-    private let settingsButton = NSButton(title: "Open Settings", target: nil, action: nil)
+    private let settingsButton = FirstMouseButton(title: "Open Settings", target: nil, action: nil)
 
     override func loadView() {
         containerView.frame = NSRect(x: 0, y: 0, width: 264, height: 198)
@@ -341,7 +341,7 @@ final class NotchProfileBarItem: CustomButtonTouchBarItem {
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "Default bar")
         image = BrimIcon.template(size: 19)
-        view.setAccessibilityLabel("Active Touch Bar profile")
+        view.setAccessibilityLabel("Active Brim profile")
         actions.append(ItemAction(trigger: .singleTap) {
             if let delegate = NSApp.delegate as? AppDelegate {
                 delegate.openDesigner(nil)
@@ -514,8 +514,8 @@ final class NotchScratchpadBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
 final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDelegate {
     private let defaultsKey: String
     private let textView = NSTextView()
-    private let copyButton = NSButton(title: "Copy", target: nil, action: nil)
-    private let clearButton = NSButton(title: "Clear", target: nil, action: nil)
+    private let copyButton = FirstMouseButton(title: "Copy", target: nil, action: nil)
+    private let clearButton = FirstMouseButton(title: "Clear", target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
     private var statusResetWorkItem: DispatchWorkItem?
     private static let exportQueue = DispatchQueue(label: "nz.caylum.brim.scratchpadExport", qos: .userInitiated)
@@ -664,7 +664,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
     }
 
     private func makeExportButton(title: String, symbol: String, action: Selector) -> NSButton {
-        let btn = NSButton(title: title, target: self, action: action)
+        let btn = FirstMouseButton(title: title, target: self, action: action)
         btn.bezelStyle = .inline
         btn.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
         btn.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
@@ -675,6 +675,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
     }
 
     func focusEditor() {
+        NSApp.activate(ignoringOtherApps: true)
         view.window?.makeKey()
         view.window?.makeFirstResponder(textView)
     }
@@ -1078,9 +1079,9 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
     private let onTogglePlainText: (Bool) -> Void
     private let onClearUnpinned: () -> Void
 
-    private let searchField = NSSearchField()
+    private let searchField = FirstMouseSearchField()
     private let listStack = NSStackView()
-    private let plainBtn = NSButton(checkboxWithTitle: "Plain text", target: nil, action: nil)
+    private let plainBtn = FirstMouseButton(checkboxWithTitle: "Plain text", target: nil, action: nil)
 
     init(
         entries: [NotchClipEntry],
@@ -1129,7 +1130,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
         plainBtn.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(plainBtn)
 
-        let clearButton = NSButton(title: "Clear", target: self, action: #selector(handleClear))
+        let clearButton = FirstMouseButton(title: "Clear", target: self, action: #selector(handleClear))
         clearButton.bezelStyle = .inline
         clearButton.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
         clearButton.contentTintColor = NSColor(white: 1.0, alpha: 0.65)
@@ -1223,7 +1224,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
             row.translatesAutoresizingMaskIntoConstraints = false
             row.heightAnchor.constraint(equalToConstant: 30).isActive = true
 
-            let btn = NSButton(title: entry.kind.previewLabel, target: self, action: #selector(handleSelect(_:)))
+            let btn = FirstMouseButton(title: entry.kind.previewLabel, target: self, action: #selector(handleSelect(_:)))
             btn.identifier = NSUserInterfaceItemIdentifier(entry.id.uuidString)
             btn.bezelStyle = .rounded
             btn.alignment = .left
@@ -1252,7 +1253,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
                 btn.image = notchWingSymbol("doc.text", description: "Text", size: 12)
             }
 
-            let pinBtn = NSButton(title: "", target: self, action: #selector(handlePin(_:)))
+            let pinBtn = FirstMouseButton(title: "", target: self, action: #selector(handlePin(_:)))
             pinBtn.identifier = NSUserInterfaceItemIdentifier(entry.id.uuidString)
             pinBtn.bezelStyle = .inline
             pinBtn.isBordered = false

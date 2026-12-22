@@ -206,11 +206,25 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
     private func syncStudioNotchHold() {
         guard studioTabActive, window?.isKeyWindow == true,
               let panel = TouchBarController.shared.editorNotch else {
+            TouchBarController.shared.editorNotch?.onStudioNotchEvent = nil
             TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
             return
         }
+        panel.onStudioNotchEvent = { [weak self] payload in
+            self?.dispatchStudioNotchEvent(payload)
+        }
         panel.setStudioKeepOpen(true, screen: window?.screen)
         ensureWindowClearsNotch(panel)
+    }
+
+    private func dispatchStudioNotchEvent(_ payload: [String: Any]) {
+        guard let webView,
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        if let window, !window.isKeyWindow {
+            window.makeKeyAndOrderFront(nil)
+        }
+        webView.evaluateJavaScript("window.__brimNotchEvent && window.__brimNotchEvent(\(json));", completionHandler: nil)
     }
 
     private func ensureWindowClearsNotch(_ panel: StudioSimulator) {
@@ -238,7 +252,13 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
         switch action {
         case "studioActive":
             studioTabActive = body["active"] as? Bool == true
+            if !studioTabActive {
+                TouchBarController.shared.endEditorPreview()
+            }
             syncStudioNotchHold()
+            replyHandler(true, nil)
+        case "selectHighlight":
+            controller.editorNotch?.highlightStudioSelection(body["studioId"] as? String)
             replyHandler(true, nil)
         case "palette":
             guard let id, let palette = NotchPalette.all.first(where: { $0.id == id }) else {
@@ -277,7 +297,13 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
             guard window?.isKeyWindow == true, let items = body["items"] as? [[String:Any]] else {
                 replyHandler(false,nil); return
             }
-            let shown = controller.previewEditorLayout(items)
+            let persistent = body["persistent"] as? Bool == true
+            let shown = controller.previewEditorLayout(items, persistent: persistent)
+            if shown, let selectedId = body["selectedId"] as? String {
+                controller.editorNotch?.highlightStudioSelection(selectedId)
+            } else if shown, body.keys.contains("selectedId") {
+                controller.editorNotch?.highlightStudioSelection(nil)
+            }
             let overflow = controller.editorNotch?.overflowingWings ?? []
             replyHandler(["shown":shown, "overflow":overflow] as [String:Any], nil)
         default: replyHandler(false,nil)

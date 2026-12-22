@@ -85,21 +85,74 @@ enum NotchFileUtilities {
     /// Zips one or more files/folders into a single archive ready to drag into Mail/Slack/Discord.
     static func zipFiles(urls: [URL]) -> URL? {
         guard !urls.isEmpty else { return nil }
+        let fm = FileManager.default
         let formatter = DateFormatter()
         formatter.dateFormat = "HHmmss"
         let archiveName = urls.count == 1
             ? "\(urls[0].deletingPathExtension().lastPathComponent).zip"
             : "Brim-Archive-\(formatter.string(from: Date())).zip"
         let outURL = outputDirectory().appendingPathComponent(archiveName)
-        try? FileManager.default.removeItem(at: outURL)
+        try? fm.removeItem(at: outURL)
 
+        func isDirectory(_ url: URL) -> Bool {
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+        }
+
+        let hasFolder = urls.contains(where: isDirectory)
         let proc = Process()
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+
+        if urls.count == 1 && hasFolder {
+            // Preserve folder hierarchy and macOS metadata cleanly without flattening.
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            proc.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", urls[0].path, outURL.path]
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                return proc.terminationStatus == 0 && fm.fileExists(atPath: outURL.path) ? outURL : nil
+            } catch {
+                return nil
+            }
+        }
+
+        if hasFolder {
+            // Stage symlinks in a temp directory so subfolders stay intact and top-level collisions are avoided.
+            let staging = fm.temporaryDirectory.appendingPathComponent("BrimZip-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+                defer { try? fm.removeItem(at: staging) }
+                var usedNames = Set<String>()
+                for url in urls {
+                    let base = url.deletingPathExtension().lastPathComponent
+                    let ext = url.pathExtension
+                    var candidate = url.lastPathComponent
+                    var suffix = 2
+                    while usedNames.contains(candidate.lowercased()) {
+                        candidate = ext.isEmpty ? "\(base)-\(suffix)" : "\(base)-\(suffix).\(ext)"
+                        suffix += 1
+                    }
+                    usedNames.insert(candidate.lowercased())
+                    try fm.createSymbolicLink(at: staging.appendingPathComponent(candidate), withDestinationURL: url)
+                }
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+                proc.currentDirectoryURL = staging
+                proc.arguments = ["-q", "-r", outURL.path, "."]
+                try proc.run()
+                proc.waitUntilExit()
+                return proc.terminationStatus == 0 && fm.fileExists(atPath: outURL.path) ? outURL : nil
+            } catch {
+                return nil
+            }
+        }
+
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        proc.arguments = ["-q", "-r", "-j", outURL.path] + urls.map(\.path)
+        proc.arguments = ["-q", "-j", outURL.path] + urls.map(\.path)
         do {
             try proc.run()
             proc.waitUntilExit()
-            return proc.terminationStatus == 0 && FileManager.default.fileExists(atPath: outURL.path) ? outURL : nil
+            return proc.terminationStatus == 0 && fm.fileExists(atPath: outURL.path) ? outURL : nil
         } catch {
             return nil
         }
@@ -294,10 +347,11 @@ private final class ShelfActionButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let pillRect = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: pillRect, xRadius: 6, yRadius: 6)
+        let accent = NotchPalette.current.rim
         if isHighlighted {
-            NSColor(red: 0.584, green: 0.918, blue: 0.831, alpha: 0.30).setFill()
+            accent.withAlphaComponent(0.30).setFill()
             path.fill()
-            NSColor(red: 0.584, green: 0.918, blue: 0.831, alpha: 0.60).setStroke()
+            accent.withAlphaComponent(0.65).setStroke()
             path.lineWidth = 0.8
             path.stroke()
         } else if isHovered {
@@ -323,7 +377,7 @@ private final class ShelfActionButton: NSButton {
                 height: iconSize
             )
             let color: NSColor = isHighlighted
-                ? NSColor(red: 0.584, green: 0.918, blue: 0.831, alpha: 1.0)
+                ? accent
                 : NSColor(white: 1.0, alpha: isHovered ? 0.98 : 0.78)
             let tinted = tintedShelfSymbol(img, color: color, pointSize: iconSize)
             tinted.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
@@ -351,7 +405,7 @@ final class NotchFileShelfBarItem: NSCustomTouchBarItem {
 
 // MARK: - File Drop Shelf View
 
-final class NotchFileShelfView: NSView, NSDraggingSource {
+final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     static let maxItems = 6
     private static let maxImageBytes = 8 * 1024 * 1024
 
@@ -407,7 +461,10 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
     private var pendingDragStart: NSPoint?
 
     private let pinButton = ShelfActionButton()
+    private let recentButton = ShelfActionButton()
     private let toolsButton = ShelfActionButton()
+    private var recentPopover: NSPopover?
+    private let recentScanQueue = DispatchQueue(label: "nz.caylum.brim.shelfRecent", qos: .userInitiated)
     private var statusBadgeText: String?
     private var statusResetWorkItem: DispatchWorkItem?
 
@@ -424,6 +481,15 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
         pinButton.action = #selector(pinClipboardAction)
         pinButton.setAccessibilityLabel("Pin clipboard to shelf")
         addSubview(pinButton)
+
+        recentButton.title = ""
+        recentButton.isBordered = false
+        recentButton.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "Recent Screenshots and Downloads")
+        recentButton.toolTip = "Recent Screenshots & Downloads — drag out, stage to shelf, copy, OCR, or trash"
+        recentButton.target = self
+        recentButton.action = #selector(toggleRecentPopoverAction)
+        recentButton.setAccessibilityLabel("Recent Screenshots and Downloads")
+        addSubview(recentButton)
 
         toolsButton.title = ""
         toolsButton.isBordered = false
@@ -445,6 +511,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
     }
 
     deinit {
+        recentPopover?.delegate = nil
+        recentPopover?.close()
         flashWorkItem?.cancel()
         flashWorkItem = nil
         statusResetWorkItem?.cancel()
@@ -454,11 +522,11 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override var intrinsicContentSize: NSSize {
-        let hasTools = !items.isEmpty
-        let buttonsWidth = hasTools ? (Self.pinButtonSize * 2 + 4) : Self.pinButtonSize
+        let buttonCount: CGFloat = items.isEmpty ? 2 : 3
+        let buttonsWidth = buttonCount * Self.pinButtonSize + (buttonCount - 1) * 4
         let pinReserve = Self.pinLeadingGap + buttonsWidth + Self.outerPaddingX
         if items.isEmpty {
-            return NSSize(width: 112 + pinReserve, height: Self.barHeight)
+            return NSSize(width: 96 + pinReserve, height: Self.barHeight)
         }
         let chipWidth = currentChipWidth(forCount: items.count)
         let chipsTotal = CGFloat(items.count) * chipWidth + CGFloat(max(0, items.count - 1)) * Self.chipGap
@@ -485,9 +553,15 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
             width: Self.pinButtonSize,
             height: Self.pinButtonSize
         )
+        recentButton.frame = NSRect(
+            x: pinButton.frame.minX - 4 - Self.pinButtonSize,
+            y: y,
+            width: Self.pinButtonSize,
+            height: Self.pinButtonSize
+        )
         toolsButton.isHidden = items.isEmpty
         toolsButton.frame = NSRect(
-            x: pinButton.frame.minX - 4 - Self.pinButtonSize,
+            x: recentButton.frame.minX - 4 - Self.pinButtonSize,
             y: y,
             width: Self.pinButtonSize,
             height: Self.pinButtonSize
@@ -500,7 +574,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
             chipRects = []
             return
         }
-        let trailingAnchor = toolsButton.isHidden ? pinButton.frame.minX : toolsButton.frame.minX
+        let trailingAnchor = toolsButton.isHidden ? recentButton.frame.minX : toolsButton.frame.minX
         let available = max(0, trailingAnchor - Self.pinLeadingGap - Self.outerPaddingX)
         let gapTotal = CGFloat(max(0, items.count - 1)) * Self.chipGap
         let idealWidth = currentChipWidth(forCount: items.count)
@@ -608,7 +682,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
     }
 
     private func drawEmptyState() {
-        let dropAreaMaxX = max(Self.outerPaddingX, pinButton.frame.minX - Self.pinLeadingGap)
+        let dropAreaMaxX = max(Self.outerPaddingX, recentButton.frame.minX - Self.pinLeadingGap)
         let contentRect = NSRect(x: Self.outerPaddingX + 4, y: 0, width: dropAreaMaxX - Self.outerPaddingX - 4, height: bounds.height)
 
         let iconSize: CGFloat = 14
@@ -838,6 +912,45 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
         let clickedIndex = chipIndex(at: point)
         let menu = buildSmartActionsMenu(focusedIndex: clickedIndex)
         NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    @objc private func toggleRecentPopoverAction() {
+        if let recentPopover, recentPopover.isShown {
+            recentPopover.performClose(nil)
+            return
+        }
+        guard window != nil else { return }
+        recentScanQueue.async { [weak self] in
+            let files = NotchRecentScanner.scanRecentFiles(limit: 6)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil else { return }
+                let vc = NotchRecentTrayPopoverViewController(
+                    files: files,
+                    onStageToShelf: { [weak self] url in
+                        guard let self else { return }
+                        let icon = NSWorkspace.shared.icon(forFile: url.path)
+                        icon.size = NSSize(width: 16, height: 16)
+                        self.addItems([.file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)])
+                        self.flashMintConfirmation()
+                    },
+                    onDismiss: { [weak self] in
+                        self?.recentPopover?.performClose(nil)
+                    }
+                )
+                let pop = NSPopover()
+                pop.behavior = .transient
+                pop.animates = true
+                pop.delegate = self
+                pop.appearance = NSAppearance(named: .darkAqua)
+                pop.contentViewController = vc
+                self.recentPopover = pop
+                pop.show(relativeTo: self.recentButton.bounds, of: self.recentButton, preferredEdge: .minY)
+            }
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        recentPopover = nil
     }
 
     @objc private func openSmartActionsMenu(_ sender: NSButton) {

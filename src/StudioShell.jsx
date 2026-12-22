@@ -54,9 +54,6 @@ function download(name, data) {
   const a = document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 const defaults = {motion:'subtle',keepControlStrip:false,previewScalePercent:100};
-const formatSimulatorInfo = r => r?.simulatorRenderer
-  ? r.simulatorRenderer + (r.layoutCapacity ? ' · ' + Math.round(r.layoutCapacity.physicalWidth) + ' × 30 pt for widgets' : '')
-  : '';
 // Echo the native camera sweeps without stroking the tab silhouette.
 function CutoutSweep({side}) {
   return <svg aria-hidden="true" className={`cutout-sweep ${side}`} viewBox="0 0 144 52" preserveAspectRatio="none">
@@ -75,7 +72,6 @@ export default function StudioShell() {
   const [workspaceLoadError,setWorkspaceLoadError] = useState('');
   const [workspaceReplacementPrepared,setWorkspaceReplacementPrepared] = useState(false);
   const [active,setActive] = useState('default');
-  const [simulatorInfo,setSimulatorInfo] = useState('');
   const [simulator,setSimulator] = useState(false);
   const [simulatorPrefs,setSimulatorPrefs] = useState({mode:'notch',notchStyle:'auto',trigger:'hover',hotkey:'optionShiftT',hideAfterTap:false});
   const [simulatorBusy,setSimulatorBusy] = useState(false);
@@ -138,7 +134,6 @@ export default function StudioShell() {
         setEnabled(r.enabled);
         if (!simulatorBusyRef.current && simulatorPrefInFlightRef.current === 0) {
           setSimulator(!!r.simulator);
-          setSimulatorInfo(formatSimulatorInfo(r));
           if (r.simulatorMode) {
             setSimulatorPrefs(keepEqual({
               mode: r.simulatorMode || 'notch',
@@ -228,7 +223,14 @@ export default function StudioShell() {
   const recheckAccessibility=()=>{refreshStudioRef.current?.().catch(e=>setControlStripError(e.message));};
   const toggleTouchBar=()=>run(async()=>{
     setToggling(true);
-    try {const result=await api('touchbar',{enabled:!enabled});setEnabled(result.enabled);setStatus(result.enabled?'Custom Touch Bar on':'Custom Touch Bar off · macOS controls restored');}
+    try {
+      const result=await api('touchbar',{enabled:!enabled});
+      setEnabled(result.enabled);
+      const isNotch = simulator && simulatorPrefs.mode === 'notch';
+      setStatus(isNotch
+        ? (result.enabled ? 'Brim Notch on' : 'Brim Notch off')
+        : (result.enabled ? 'Custom Touch Bar on' : 'Custom Touch Bar off · macOS controls restored'));
+    }
     finally {setToggling(false);}
   });
   const updateSimulatorPrefs=useCallback(async patch=>{
@@ -262,9 +264,8 @@ export default function StudioShell() {
       const result=await api('simulator',{enabled:value});
       setSimulator(!!result.simulator);
       setEnabled(result.enabled);
-      if('simulatorRenderer' in result || 'layoutCapacity' in result){
-        if(result.layoutCapacity!==undefined) setLayoutCapacity(keepEqual(result.layoutCapacity || null));
-        setSimulatorInfo(formatSimulatorInfo(result));
+      if('layoutCapacity' in result && result.layoutCapacity!==undefined){
+        setLayoutCapacity(keepEqual(result.layoutCapacity || null));
       }
       const pending=studioRequestRef.current;
       if(pending) await pending.catch(()=>{});
@@ -382,9 +383,12 @@ export default function StudioShell() {
     setDevicePrefs(next);
     if (syncSimulator && native && enabled !== null) {
       if (nextMode === 'touchbar' && simulator) toggleSimulator(false);
-      if (nextMode === 'notch' && !simulator) toggleSimulator(true);
+      if (nextMode === 'notch') {
+        if (simulatorPrefs.mode !== 'notch') updateSimulatorPrefs({ mode: 'notch' });
+        if (!simulator) toggleSimulator(true);
+      }
     }
-  }, [enabled, simulator, toggleSimulator]);
+  }, [enabled, simulator, simulatorPrefs.mode, toggleSimulator, updateSimulatorPrefs]);
   const setShowNotchFeatures = useCallback((visible) => {
     writePreference(NOTCH_FEATURES_KEY, visible ? 'on' : 'off');
     setDevicePrefs(current => ({...current, showNotchFeatures: visible}));
@@ -489,7 +493,7 @@ export default function StudioShell() {
       </nav>
       <div className="header-actions">
         {native ? <button className="runtime-toggle" aria-pressed={enabled===true} disabled={enabled===null||toggling} onClick={toggleTouchBar}>
-          <span/>{enabled===null?'Connecting…':enabled?(liveNotch?'Notch on':'Touch Bar on'):'Bar off'}</button> : <span className="preview-note">Browser preview</span>}
+          <span/>{enabled===null?'Connecting…':enabled?(liveNotch?'Notch on':'Touch Bar on'):(deviceMode==='notch'?'Notch off':'Bar off')}</button> : <span className="preview-note">Browser preview</span>}
         <button className="primary" disabled={saving || (native&&enabled===null)} onClick={save}><StudioIcon name="save" size={16}/>{saving?'Saving…':'Apply & Save'}</button>
       </div>
     </header>
@@ -521,7 +525,7 @@ export default function StudioShell() {
                 <svg width="34" height="22" viewBox="0 0 34 22"><rect x="1.5" y="1.5" width="31" height="19" rx="3.5"/><path d="M12.5 1.5h9v3.5a1.5 1.5 0 0 1-1.5 1.5h-6a1.5 1.5 0 0 1-1.5-1.5v-3.5Z" fill="currentColor" stroke="none"/></svg>
               </span>
               <strong>Mac with a Notch</strong>
-              <span>Notch drop-down beside the camera with File Shelf, Recent Tray, Clipboard &amp; Meeting Mode.</span>
+              <span>Notch drop-down beside the camera with File Shelf, Clipboard, App Mixer &amp; Meeting Mode.</span>
             </button>
             <button type="button" className="device-card" aria-pressed={deviceMode==='touchbar'}
               onClick={()=>chooseDeviceMode('touchbar')}>
@@ -543,10 +547,16 @@ export default function StudioShell() {
         </div>}
         <ol className="tutorial-steps">
           {deviceMode==='notch'
-            ? <li><strong>Drag up to your notch</strong><p>Drop a widget beside the camera or in the row below. Try it for three seconds, then choose <b>Apply &amp; Save</b>.</p></li>
-            : <li><strong>Build your Touch Bar</strong><p>Click or drag any widget onto the bottom preview, arrange spacing, and choose <b>Apply &amp; Save</b>. Notch-only tools stay hidden until you turn them on in <b>Settings</b>.</p></li>}
-          <li><strong>Make it yours</strong><p>Try <b>Study mode</b> to open apps, websites and a Focus shortcut together. Use <b>Default bar</b> for per-app layouts. If you ever upgrade from a Touch Bar Mac to a Notch Mac, your exact layout carries straight over.</p></li>
-          <li className="tutorial-highlight"><strong>Keep an app’s native Touch Bar</strong><p>Open that app, click the Brim hat in the menu bar and choose <b>Use native bar in current app</b> (⌘B). To keep Apple’s expandable controls, enable <b>+ macOS Control Strip</b> in Studio.</p></li>
+            ? <>
+                <li><strong>Edit directly on your live notch</strong><p>In Studio, your real Mac notch opens above the window in safe preview mode (clicks never fire live actions). Drag any widget up into the notch, <b>click + press Delete</b> (or <b>drag it off the notch</b>) to remove it, and <b>double-click</b> to edit settings.</p></li>
+                <li><strong>57 native tools &amp; one-tap Sessions</strong><p>Drop files onto <b>File Shelf</b> to browse recent files, shrink/strip EXIF, merge PDFs, zip, or run OCR — or add <b>Meeting mode</b>, <b>App mixer</b>, and <b>Study / Work mode</b>. Choose <b>Apply &amp; Save</b> to keep your layout.</p></li>
+                <li className="tutorial-highlight"><strong>Stays out of your way</strong><p>Move up into the notch from below to open Brim (crossing sideways or dragging windows to tile leaves it closed), or press <b>⌥⇧T</b>. Switch to Touch Bar mode anytime in <b>Settings → Your Mac &amp; Notch features</b>.</p></li>
+              </>
+            : <>
+                <li><strong>Build your physical Touch Bar</strong><p>Notch-only tools stay hidden out of your way. Click or drag widgets onto the bottom preview, arrange with <b>Auto-place evenly</b>, and choose <b>Apply &amp; Save</b>.</p></li>
+                <li className="tutorial-highlight"><strong>Keep an app’s native Touch Bar &amp; Control Strip</strong><p>Open any app like Logic Pro or Safari, click the Brim hat in the menu bar and choose <b>Use native bar in current app</b> (⌘B). Enable <b>+ macOS Control Strip</b> to keep Apple’s expandable controls on the right.</p></li>
+                <li><strong>Upgrading to a Notch Mac later?</strong><p>Export your workspace anytime under <b>Settings → Workspace backup</b>. Every widget, palette and per-app bar carries straight over — and you can turn on Notch features anytime in <b>Settings</b>.</p></li>
+              </>}
         </ol>
         <div className="tutorial-prefs">
           <fieldset className="glass-choice">
@@ -585,7 +595,7 @@ export default function StudioShell() {
       </div>
     </>}
     {tab==='Browse' && <PackBrowser showNotchFeatures={showNotchFeatures} onShowNotchFeatures={()=>setShowNotchFeatures(true)} onOpenSettings={()=>changeTab('Settings')}/>}
-    {tab==='Tips' && <TipsPage onNavigate={changeTab} onOpenTutorial={()=>setTutorialOpen(true)}/>}
+    {tab==='Tips' && <TipsPage deviceMode={deviceMode} onNavigate={changeTab} onOpenTutorial={()=>setTutorialOpen(true)}/>}
     {tab==='Settings' && <main className="settings-page">
       <div className="settings-heading"><h1>Settings</h1><small>Brim · v{appMetadata.version}</small></div>
       <section><h2>Appearance</h2>
@@ -618,10 +628,10 @@ export default function StudioShell() {
         <label>Show Notch features &amp; widgets
           <input type="checkbox" role="switch" checked={showNotchFeatures} onChange={e=>setShowNotchFeatures(e.target.checked)}/>
         </label>
-        <p>Reveal Notch &amp; Shelf widgets (File Shelf, Recent Tray, AirDrop, Camera Mirror, Meeting Mode) and Notch wings even in Touch Bar mode. Upgrade from a Touch Bar Mac to a Notch Mac anytime — your saved layouts carry right over.</p>
+        <p>Reveal Notch &amp; Shelf widgets (File Shelf, AirDrop, Camera Mirror, Meeting Mode) and Notch wings even in Touch Bar mode. Upgrade from a Touch Bar Mac to a Notch Mac anytime — your saved layouts carry right over.</p>
       </section>
-      {native && (showNotchFeatures || simulator) && <section><h2>On-screen bar</h2>
-        <label>Show Brim on screen
+      {native && (showNotchFeatures || simulator) && <section><h2>Notch &amp; display</h2>
+        <label>Enable Notch drop-down
           <input type="checkbox" checked={simulator} disabled={simulatorBusy || enabled===null} onChange={e=>toggleSimulator(e.target.checked)}/>
         </label>
         {simulator && <>
@@ -659,12 +669,12 @@ export default function StudioShell() {
               <input type="checkbox" checked={simulatorPrefs.hideAfterTap} disabled={simulatorBusy} onChange={e=>updateSimulatorPrefs({hideAfterTap:e.target.checked})}/>
             </label>
           </>}
-          <p>{simulatorInfo || 'Waiting for a visible layout'} · Right-click the bar to switch modes or change width.</p>
+          <p>{simulatorPrefs.mode === 'notch'
+            ? 'Drag widgets up from Studio to place them in the notch. Right-click the notch to change width or turn it off.'
+            : 'Apply & Save updates the floating bar above the Dock. Right-click the bar to change width or turn it off.'}</p>
         </>}
-        <p>{simulatorPrefs.mode === 'notch'
-          ? 'Drag widgets up from Studio to try them in the notch. Press Esc or move away to close it.'
-          : 'Apply & Save updates the floating bar above the Dock. Click to run real actions, hold for a long press, and drag sliders.'}</p>
       </section>}
+      {deviceMode === 'touchbar' && <>
       <section><h2>macOS Control Strip</h2>
         <label>Keep Apple’s expandable controls on the right
           <input type="checkbox" checked={settings.keepControlStrip} disabled={controlStripBusy} onChange={e=>updateControlStrip(e.target.checked)}/>
@@ -684,6 +694,7 @@ export default function StudioShell() {
           <button type="button" onClick={addNativeBarApp}>+ Choose app…</button>
         </> : <p><small>Open Brim.app on your Mac to manage per-app native Touch Bar rules.</small></p>}
       </section>
+      </>}
       <section><h2>Keyboard access</h2>
         <p>Accessibility lets buttons send keyboard and media shortcuts. Full Disk Access is unnecessary.</p>
         <p>Accessibility <strong>{getPermissionLabel(keyboardAccess)}</strong></p>

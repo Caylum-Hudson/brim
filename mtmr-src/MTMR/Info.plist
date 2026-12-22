@@ -28,8 +28,10 @@
 	<string>13.0</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>User-configured controls can send commands to other apps.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Adjust or mute individual app volumes in Brim’s Audio Mixer.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Display upcoming events on the Touch Bar.</string>
+	<string>Display upcoming events in Brim.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Optional calendar widget.</string>
 	<key>NSCameraUsageDescription</key>

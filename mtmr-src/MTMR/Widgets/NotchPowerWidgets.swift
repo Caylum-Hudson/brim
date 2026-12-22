@@ -10,12 +10,29 @@
 //
 
 import AudioToolbox
+import Carbon
 import Cocoa
 import CoreAudio
 import Darwin
 import IOKit.pwr_mgt
 
-// MARK: - Shared Styling Helpers
+// MARK: - Shared Styling & First-Mouse Helpers
+
+/// Buttons inside popovers attached to StudioSimulator (.nonactivatingPanel) must accept first mouse
+/// so clicking them works immediately on the first click even when another app is frontmost.
+final class FirstMouseButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Search field inside a non-activating popover that activates Brim on click so typing works immediately.
+final class FirstMouseSearchField: NSSearchField {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKey()
+        super.mouseDown(with: event)
+    }
+}
 
 private var powerWidgetAccent: NSColor { NotchPalette.current.rim }
 
@@ -192,12 +209,19 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
     let file: NotchRecentFile
     private let onActionFeedback: (String) -> Void
     private let onRemoved: (URL) -> Void
+    private let onStageToShelf: ((URL) -> Void)?
     private var dragStart: NSPoint?
 
-    init(file: NotchRecentFile, onActionFeedback: @escaping (String) -> Void, onRemoved: @escaping (URL) -> Void) {
+    init(
+        file: NotchRecentFile,
+        onActionFeedback: @escaping (String) -> Void,
+        onRemoved: @escaping (URL) -> Void,
+        onStageToShelf: ((URL) -> Void)? = nil
+    ) {
         self.file = file
         self.onActionFeedback = onActionFeedback
         self.onRemoved = onRemoved
+        self.onStageToShelf = onStageToShelf
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 8
@@ -244,7 +268,12 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
         let dropBtn = makeRowButton(symbol: "antenna.radiowaves.left.and.right", tip: "Send via AirDrop", action: #selector(airDropFile))
         let trashBtn = makeRowButton(symbol: "trash", tip: "Move to Trash", action: #selector(trashFile))
 
-        var actionsViews: [NSView] = [copyBtn]
+        var actionsViews: [NSView] = []
+        if onStageToShelf != nil {
+            let stageBtn = makeRowButton(symbol: "tray.and.arrow.down", tip: "Stage onto Drop files shelf", action: #selector(stageFile))
+            actionsViews.append(stageBtn)
+        }
+        actionsViews.append(copyBtn)
         if file.isImage {
             let ocrBtn = makeRowButton(symbol: "text.viewfinder", tip: "Grab Text (OCR → Clipboard)", action: #selector(ocrFile))
             actionsViews.append(ocrBtn)
@@ -283,7 +312,7 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
     }
 
     private func makeRowButton(symbol: String, tip: String, action: Selector) -> NSButton {
-        let btn = NSButton(title: "", target: self, action: action)
+        let btn = FirstMouseButton(title: "", target: self, action: action)
         btn.bezelStyle = .inline
         btn.isBordered = false
         btn.image = powerWidgetSymbol(symbol, description: tip, size: 12, color: NSColor(white: 1.0, alpha: 0.78))
@@ -293,6 +322,8 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
         btn.heightAnchor.constraint(equalToConstant: 22).isActive = true
         return btn
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         dragStart = convert(event.locationInWindow, from: nil)
@@ -314,6 +345,11 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         .copy
+    }
+
+    @objc private func stageFile() {
+        onStageToShelf?(file.url)
+        onActionFeedback("Staged ✓")
     }
 
     @objc private func copyFile() {
@@ -357,14 +393,16 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
     }
 }
 
-private final class NotchRecentTrayPopoverViewController: NSViewController {
+final class NotchRecentTrayPopoverViewController: NSViewController {
     private var files: [NotchRecentFile]
+    private let onStageToShelf: ((URL) -> Void)?
     private let onDismiss: () -> Void
     private let stack = NSStackView()
     private let statusLabel = NSTextField(labelWithString: "Drag any item out")
 
-    init(files: [NotchRecentFile], onDismiss: @escaping () -> Void) {
+    init(files: [NotchRecentFile], onStageToShelf: ((URL) -> Void)? = nil, onDismiss: @escaping () -> Void) {
         self.files = files
+        self.onStageToShelf = onStageToShelf
         self.onDismiss = onDismiss
         super.init(nibName: nil, bundle: nil)
     }
@@ -433,7 +471,8 @@ private final class NotchRecentTrayPopoverViewController: NSViewController {
                 onRemoved: { [weak self] removedURL in
                     self?.files.removeAll { $0.url == removedURL }
                     self?.rebuildRows()
-                }
+                },
+                onStageToShelf: onStageToShelf
             )
             row.translatesAutoresizingMaskIntoConstraints = false
             stack.addArrangedSubview(row)
@@ -442,7 +481,7 @@ private final class NotchRecentTrayPopoverViewController: NSViewController {
     }
 }
 
-// MARK: - 2. Per-App Volume Mixer (Master + Native App Sliders + macOS 14.2+ CoreAudio Process Mute Taps)
+// MARK: - 2. Per-App Volume Mixer (Master + Scriptable Apps + macOS 14.2+ CoreAudio Process Gain Taps)
 
 struct AudioAppEntry {
     let pid: pid_t
@@ -455,11 +494,327 @@ struct AudioAppEntry {
     let audioProcessObjectID: AudioObjectID?
 }
 
+@available(macOS 14.2, *)
+private final class ProcessGainTap {
+    let pid: pid_t
+    let processObjectID: AudioObjectID
+    let appName: String
+    private var tapID: AudioObjectID = kAudioObjectUnknown
+    private var aggregateDeviceID: AudioObjectID = kAudioObjectUnknown
+    private var ioProcID: AudioDeviceIOProcID?
+    private var isIOProcRunning = false
+    private let targetGainPtr: UnsafeMutablePointer<Float>
+    private let currentGainPtr: UnsafeMutablePointer<Float>
+    private(set) var volume: Float
+    private(set) var isMuted: Bool
+
+    init?(pid: pid_t, processObjectID: AudioObjectID, appName: String, initialVolume: Float, muted: Bool, outputDeviceUID: String) {
+        self.pid = pid
+        self.processObjectID = processObjectID
+        self.appName = appName
+        self.volume = initialVolume
+        self.isMuted = muted
+        self.targetGainPtr = UnsafeMutablePointer<Float>.allocate(capacity: 1)
+        self.currentGainPtr = UnsafeMutablePointer<Float>.allocate(capacity: 1)
+        let linear = muted ? 0.0 : Self.perceptualGain(initialVolume)
+        self.targetGainPtr.initialize(to: linear)
+        self.currentGainPtr.initialize(to: linear)
+
+        let tapDesc = CATapDescription(stereoMixdownOfProcesses: [processObjectID])
+        tapDesc.name = "Brim Volume \(appName)"
+        tapDesc.muteBehavior = .mutedWhenTapped
+        tapDesc.isPrivate = true
+
+        var createdTap: AudioObjectID = kAudioObjectUnknown
+        let tapStatus = AudioHardwareCreateProcessTap(tapDesc, &createdTap)
+        guard tapStatus == noErr, createdTap != kAudioObjectUnknown else {
+            cleanupPointers()
+            return nil
+        }
+        self.tapID = createdTap
+
+        // CoreAudio's .mutedWhenTapped only silences the tapped process while an aggregate device
+        // hosting the tap is actively started, so always start it even when muted (IOProc writes zeros).
+        if !attachAggregateAndStart(outputDeviceUID: outputDeviceUID) {
+            destroy()
+            return nil
+        }
+    }
+
+    deinit {
+        destroy()
+    }
+
+    private static func perceptualGain(_ volume: Float) -> Float {
+        let clamped = min(1, max(0, volume))
+        return clamped <= 0.005 ? 0 : powf(clamped, 1.6)
+    }
+
+    func update(volume newVolume: Float, muted newMuted: Bool, outputDeviceUID: String) -> Bool {
+        self.volume = newVolume
+        self.isMuted = newMuted
+        let linear = newMuted ? 0.0 : Self.perceptualGain(newVolume)
+        targetGainPtr.pointee = linear
+        if newMuted || newVolume <= 0.005 {
+            currentGainPtr.pointee = 0
+        }
+
+        if !isIOProcRunning {
+            currentGainPtr.pointee = linear
+            return attachAggregateAndStart(outputDeviceUID: outputDeviceUID)
+        }
+        return true
+    }
+
+    func rebuildForOutputDevice(_ outputDeviceUID: String) {
+        stopAggregate()
+        _ = attachAggregateAndStart(outputDeviceUID: outputDeviceUID)
+    }
+
+    private func attachAggregateAndStart(outputDeviceUID: String) -> Bool {
+        guard tapID != kAudioObjectUnknown else { return false }
+        guard let tapUID = Self.readTapUID(tapID) else { return false }
+
+        var tapFormat = AudioStreamBasicDescription()
+        var fmtSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        var fmtAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioTapPropertyFormat,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        _ = AudioObjectGetPropertyData(tapID, &fmtAddr, 0, nil, &fmtSize, &tapFormat)
+        let tapIsNonInterleaved = (tapFormat.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+        let tapBufferCount = tapIsNonInterleaved ? max(1, Int(tapFormat.mChannelsPerFrame)) : 1
+
+        let aggUID = "nz.caylum.brim.mixer.\(UUID().uuidString)"
+        let aggDesc: [String: Any] = [
+            kAudioAggregateDeviceNameKey as String: "Brim Mixer \(appName)",
+            kAudioAggregateDeviceUIDKey as String: aggUID,
+            kAudioAggregateDeviceMainSubDeviceKey as String: outputDeviceUID,
+            kAudioAggregateDeviceClockDeviceKey as String: outputDeviceUID,
+            kAudioAggregateDeviceIsPrivateKey as String: true,
+            kAudioAggregateDeviceIsStackedKey as String: false,
+            kAudioAggregateDeviceTapAutoStartKey as String: true,
+            kAudioAggregateDeviceSubDeviceListKey as String: [
+                [kAudioSubDeviceUIDKey as String: outputDeviceUID],
+            ],
+            kAudioAggregateDeviceTapListKey as String: [
+                [
+                    kAudioSubTapUIDKey as String: tapUID,
+                    kAudioSubTapDriftCompensationKey as String: true,
+                ],
+            ],
+        ]
+
+        var aggID: AudioObjectID = kAudioObjectUnknown
+        let aggStatus = AudioHardwareCreateAggregateDevice(aggDesc as CFDictionary, &aggID)
+        guard aggStatus == noErr, aggID != kAudioObjectUnknown else { return false }
+        self.aggregateDeviceID = aggID
+
+        let gainPtr = self.targetGainPtr
+        let smoothPtr = self.currentGainPtr
+        let tapBufCount = tapBufferCount
+
+        var procID: AudioDeviceIOProcID?
+        let ioStatus = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, nil) { _, inInputData, _, outOutputData, _ in
+            let outList = UnsafeMutableAudioBufferListPointer(outOutputData)
+            guard !outList.isEmpty else { return }
+
+            let targetGain = gainPtr.pointee
+            var g = smoothPtr.pointee
+
+            let inList = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inInputData))
+            if inList.isEmpty || (targetGain <= 0.0001 && g <= 0.0001) {
+                for buf in outList {
+                    if let dst = buf.mData { memset(dst, 0, Int(buf.mDataByteSize)) }
+                }
+                smoothPtr.pointee = targetGain
+                return
+            }
+
+            // Read the tail buffers corresponding to the tap stream (avoids picking up USB mic inputs on combo devices).
+            let tapStart = max(0, inList.count - tapBufCount)
+            let inCount = inList.count - tapStart
+            let outCount = outList.count
+            let smoothCoeff: Float = 0.006
+
+            if inCount == 1 && outCount == 1 {
+                let inBuf = inList[tapStart]
+                let outBuf = outList[0]
+                guard let srcRaw = inBuf.mData, let dstRaw = outBuf.mData else { return }
+                let inCh = max(1, Int(inBuf.mNumberChannels))
+                let outCh = max(1, Int(outBuf.mNumberChannels))
+                let inFrames = Int(inBuf.mDataByteSize) / (MemoryLayout<Float>.size * inCh)
+                let outFrames = Int(outBuf.mDataByteSize) / (MemoryLayout<Float>.size * outCh)
+                let frames = min(inFrames, outFrames)
+                let src = srcRaw.assumingMemoryBound(to: Float.self)
+                let dst = dstRaw.assumingMemoryBound(to: Float.self)
+                if inCh == outCh {
+                    for f in 0..<frames {
+                        g += (targetGain - g) * smoothCoeff
+                        let base = f * outCh
+                        for c in 0..<outCh { dst[base + c] = src[base + c] * g }
+                    }
+                } else {
+                    let copyCh = min(inCh, outCh)
+                    for f in 0..<frames {
+                        g += (targetGain - g) * smoothCoeff
+                        let sBase = f * inCh
+                        let dBase = f * outCh
+                        for c in 0..<copyCh { dst[dBase + c] = src[sBase + c] * g }
+                        if outCh > copyCh {
+                            for c in copyCh..<outCh { dst[dBase + c] = 0 }
+                        }
+                    }
+                }
+                if outFrames > frames {
+                    memset(dst.advanced(by: frames * outCh), 0, (outFrames - frames) * outCh * MemoryLayout<Float>.size)
+                }
+            } else if inCount == 1 && outCount >= 2 {
+                // Interleaved tap -> non-interleaved output buffers
+                let inBuf = inList[tapStart]
+                guard let srcRaw = inBuf.mData else { return }
+                let inCh = max(1, Int(inBuf.mNumberChannels))
+                let inFrames = Int(inBuf.mDataByteSize) / (MemoryLayout<Float>.size * inCh)
+                let src = srcRaw.assumingMemoryBound(to: Float.self)
+                let firstOutFrames = Int(outList[0].mDataByteSize) / MemoryLayout<Float>.size
+                let frames = min(inFrames, firstOutFrames)
+                for f in 0..<frames {
+                    g += (targetGain - g) * smoothCoeff
+                    for ch in 0..<outCount {
+                        guard let dstRaw = outList[ch].mData else { continue }
+                        let dst = dstRaw.assumingMemoryBound(to: Float.self)
+                        dst[f] = ch < inCh ? src[f * inCh + ch] * g : 0
+                    }
+                }
+            } else if inCount >= 2 && outCount == 1 {
+                // Non-interleaved tap -> interleaved output buffer
+                let outBuf = outList[0]
+                guard let dstRaw = outBuf.mData else { return }
+                let outCh = max(1, Int(outBuf.mNumberChannels))
+                let outFrames = Int(outBuf.mDataByteSize) / (MemoryLayout<Float>.size * outCh)
+                let inFrames = Int(inList[tapStart].mDataByteSize) / MemoryLayout<Float>.size
+                let frames = min(inFrames, outFrames)
+                let dst = dstRaw.assumingMemoryBound(to: Float.self)
+                for f in 0..<frames {
+                    g += (targetGain - g) * smoothCoeff
+                    let dBase = f * outCh
+                    for ch in 0..<outCh {
+                        if ch < inCount, let srcRaw = inList[tapStart + ch].mData {
+                            let src = srcRaw.assumingMemoryBound(to: Float.self)
+                            dst[dBase + ch] = src[f] * g
+                        } else {
+                            dst[dBase + ch] = 0
+                        }
+                    }
+                }
+            } else {
+                // Non-interleaved tap -> non-interleaved output buffers
+                let frames = min(
+                    Int(inList[tapStart].mDataByteSize) / MemoryLayout<Float>.size,
+                    Int(outList[0].mDataByteSize) / MemoryLayout<Float>.size
+                )
+                for f in 0..<frames {
+                    g += (targetGain - g) * smoothCoeff
+                    for ch in 0..<outCount {
+                        guard let dstRaw = outList[ch].mData else { continue }
+                        let dst = dstRaw.assumingMemoryBound(to: Float.self)
+                        if ch < inCount, let srcRaw = inList[tapStart + ch].mData {
+                            let src = srcRaw.assumingMemoryBound(to: Float.self)
+                            dst[f] = src[f] * g
+                        } else {
+                            dst[f] = 0
+                        }
+                    }
+                }
+            }
+
+            smoothPtr.pointee = g
+        }
+
+        guard ioStatus == noErr, let procID else {
+            AudioHardwareDestroyAggregateDevice(aggID)
+            self.aggregateDeviceID = kAudioObjectUnknown
+            return false
+        }
+        self.ioProcID = procID
+
+        let startStatus = AudioDeviceStart(aggID, procID)
+        guard startStatus == noErr else {
+            AudioDeviceDestroyIOProcID(aggID, procID)
+            AudioHardwareDestroyAggregateDevice(aggID)
+            self.ioProcID = nil
+            self.aggregateDeviceID = kAudioObjectUnknown
+            return false
+        }
+        self.isIOProcRunning = true
+        return true
+    }
+
+    private func stopAggregate() {
+        if let procID = ioProcID, aggregateDeviceID != kAudioObjectUnknown {
+            if isIOProcRunning {
+                AudioDeviceStop(aggregateDeviceID, procID)
+                isIOProcRunning = false
+            }
+            AudioDeviceDestroyIOProcID(aggregateDeviceID, procID)
+            ioProcID = nil
+        }
+        if aggregateDeviceID != kAudioObjectUnknown {
+            AudioHardwareDestroyAggregateDevice(aggregateDeviceID)
+            aggregateDeviceID = kAudioObjectUnknown
+        }
+    }
+
+    private var pointersCleaned = false
+    private func cleanupPointers() {
+        guard !pointersCleaned else { return }
+        pointersCleaned = true
+        targetGainPtr.deinitialize(count: 1)
+        targetGainPtr.deallocate()
+        currentGainPtr.deinitialize(count: 1)
+        currentGainPtr.deallocate()
+    }
+
+    func destroy() {
+        stopAggregate()
+        if tapID != kAudioObjectUnknown {
+            AudioHardwareDestroyProcessTap(tapID)
+            tapID = kAudioObjectUnknown
+        }
+        cleanupPointers()
+    }
+
+    private static func readTapUID(_ tapID: AudioObjectID) -> String? {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioTapPropertyUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var ref: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(tapID, &addr, 0, nil, &size, &ref) == noErr,
+              let cf = ref?.takeRetainedValue() else { return nil }
+        return cf as String
+    }
+}
+
 final class AppAudioMixerEngine {
     static let shared = AppAudioMixerEngine()
-    private let queue = DispatchQueue(label: "nz.caylum.brim.audioMixer", qos: .userInitiated)
-    private var activeMuteTaps: [pid_t: AudioObjectID] = [:]
+    private let queue = DispatchQueue(label: "nz.caylum.brim.audioMixer", qos: .userInteractive)
+    private let volumeLock = NSLock()
+    private var pendingVolumes: [String: Int] = [:]
+    private var lastSentVolumes: [String: Int] = [:]
+    private var drainingBundles: Set<String> = []
+    private var cachedSetterScripts: [String: NSAppleScript] = [:]
+    private var cachedGetterScripts: [String: NSAppleScript] = [:]
+    private var activeProcessTaps: [pid_t: AnyObject] = [:]
+    private var savedPreMuteVolumes: [pid_t: Float] = [:]
+    private var savedMasterPreMuteVolume: Float = 0.5
+    private var defaultOutputListenerInstalled = false
+    private var defaultOutputListenerBlock: AudioObjectPropertyListenerBlock?
     private var terminateObserver: NSObjectProtocol?
+    private var appQuitObserver: NSObjectProtocol?
 
     private static let scriptableApps: [String: (appName: String, prop: String, maxVal: Float)] = [
         "com.spotify.client": ("Spotify", "sound volume", 100),
@@ -468,6 +823,7 @@ final class AppAudioMixerEngine {
     ]
 
     private init() {
+        queue.setSpecific(key: Self.queueKey, value: ())
         terminateObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
@@ -475,20 +831,80 @@ final class AppAudioMixerEngine {
         ) { [weak self] _ in
             self?.releaseAllTaps()
         }
+        appQuitObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            self?.queue.async { [weak self] in
+                self?.removeProcessTap(forPID: pid)
+            }
+        }
     }
 
     deinit {
         if let terminateObserver { NotificationCenter.default.removeObserver(terminateObserver) }
+        if let appQuitObserver { NSWorkspace.shared.notificationCenter.removeObserver(appQuitObserver) }
         releaseAllTaps()
     }
 
     func releaseAllTaps() {
-        if #available(macOS 14.2, *) {
-            for (_, tapID) in activeMuteTaps {
-                AudioHardwareDestroyProcessTap(tapID)
+        let work = { [weak self] in
+            guard let self else { return }
+            if #available(macOS 14.2, *) {
+                for (_, obj) in self.activeProcessTaps {
+                    (obj as? ProcessGainTap)?.destroy()
+                }
+            }
+            self.activeProcessTaps.removeAll()
+            self.savedPreMuteVolumes.removeAll()
+            self.updateDefaultOutputListenerLocked()
+        }
+        if DispatchQueue.getSpecific(key: Self.queueKey) != nil {
+            work()
+        } else {
+            queue.sync(execute: work)
+        }
+    }
+
+    private static let queueKey = DispatchSpecificKey<Void>()
+
+    private func removeProcessTap(forPID pid: pid_t) {
+        if #available(macOS 14.2, *), let existing = activeProcessTaps.removeValue(forKey: pid) as? ProcessGainTap {
+            existing.destroy()
+        }
+        savedPreMuteVolumes.removeValue(forKey: pid)
+        updateDefaultOutputListenerLocked()
+    }
+
+    private func updateDefaultOutputListenerLocked() {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        if activeProcessTaps.isEmpty {
+            if defaultOutputListenerInstalled, let block = defaultOutputListenerBlock {
+                AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, queue, block)
+                defaultOutputListenerInstalled = false
+                defaultOutputListenerBlock = nil
+            }
+        } else if !defaultOutputListenerInstalled {
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                guard let self else { return }
+                if #available(macOS 14.2, *), let outUID = self.defaultOutputDeviceUID() {
+                    for (_, obj) in self.activeProcessTaps {
+                        (obj as? ProcessGainTap)?.rebuildForOutputDevice(outUID)
+                    }
+                }
+            }
+            if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, queue, block) == noErr {
+                defaultOutputListenerBlock = block
+                defaultOutputListenerInstalled = true
             }
         }
-        activeMuteTaps.removeAll()
     }
 
     // Master System Volume (CoreAudio)
@@ -530,12 +946,32 @@ final class AppAudioMixerEngine {
         guard let dev = defaultOutputDeviceID() else { return }
         var muteVal: UInt32 = muted ? 1 : 0
         let size = UInt32(MemoryLayout<UInt32>.size)
-        var addr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyMute,
-            mScope: kAudioDevicePropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        _ = AudioObjectSetPropertyData(dev, &addr, 0, nil, size, &muteVal)
+        var didSetMute = false
+        for elem: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: elem
+            )
+            var settable: DarwinBoolean = false
+            if AudioObjectHasProperty(dev, &addr),
+               AudioObjectIsPropertySettable(dev, &addr, &settable) == noErr,
+               settable.boolValue {
+                if AudioObjectSetPropertyData(dev, &addr, 0, nil, size, &muteVal) == noErr {
+                    didSetMute = true
+                    if elem == kAudioObjectPropertyElementMain { break }
+                }
+            }
+        }
+        if !didSetMute {
+            if muted {
+                let current = masterVolume().volume
+                if current > 0.02 { savedMasterPreMuteVolume = current }
+                setMasterVolume(0)
+            } else {
+                setMasterVolume(max(0.15, savedMasterPreMuteVolume))
+            }
+        }
     }
 
     func discoverAudioApps(completion: @escaping ([AudioAppEntry]) -> Void) {
@@ -548,20 +984,32 @@ final class AppAudioMixerEngine {
             // 1. Discover real active CoreAudio output processes on macOS 14.2+
             if #available(macOS 14.2, *) {
                 for (pid, procObjID, isRunningOutput) in self.coreAudioProcessObjects() {
-                    guard pid != myPID, isRunningOutput || self.activeMuteTaps[pid] != nil else { continue }
+                    let activeTap = self.activeProcessTaps[pid] as? ProcessGainTap
+                    guard pid != myPID, isRunningOutput || activeTap != nil else { continue }
                     guard let app = running.first(where: { $0.processIdentifier == pid }),
                           let name = app.localizedName, !name.isEmpty else { continue }
                     let bundleID = app.bundleIdentifier ?? ""
                     let isScriptable = Self.scriptableApps[bundleID] != nil
-                    let vol = isScriptable ? (self.readScriptableVolume(bundleID: bundleID) ?? 0.8) : (self.activeMuteTaps[pid] != nil ? 0 : 1.0)
+                    let vol: Float
+                    let muted: Bool
+                    if let tap = activeTap {
+                        vol = tap.isMuted ? 0.0 : tap.volume
+                        muted = tap.isMuted || tap.volume <= 0.005
+                    } else if isScriptable, let scriptVol = self.readScriptableVolume(bundleID: bundleID) {
+                        vol = scriptVol
+                        muted = scriptVol <= 0.01
+                    } else {
+                        vol = 1.0
+                        muted = false
+                    }
                     byPID[pid] = AudioAppEntry(
                         pid: pid,
                         name: name,
                         bundleID: bundleID,
                         icon: app.icon,
-                        supportsVolumeSlider: isScriptable,
+                        supportsVolumeSlider: true,
                         volume: vol,
-                        isMuted: self.activeMuteTaps[pid] != nil || (isScriptable && vol <= 0.01),
+                        isMuted: muted,
                         audioProcessObjectID: procObjID
                     )
                 }
@@ -594,46 +1042,219 @@ final class AppAudioMixerEngine {
         }
     }
 
-    func setAppVolume(_ entry: AudioAppEntry, volume: Float) {
+    func setAppVolume(_ entry: AudioAppEntry, volume: Float, onError: ((String?) -> Void)? = nil) {
         let clamped = min(1, max(0, volume))
-        queue.async {
-            guard let spec = Self.scriptableApps[entry.bundleID] else { return }
+        if let spec = Self.scriptableApps[entry.bundleID] {
             let scaled = Int((clamped * spec.maxVal).rounded())
-            _ = Self.runScript("tell application \"\(spec.appName)\" to set \(spec.prop) to \(scaled)")
+            let bundleID = entry.bundleID
+
+            // Coalesce rapid slider ticks to latest-value-only so there is NEVER a queue backlog.
+            var shouldStartDrain = false
+            volumeLock.lock()
+            if pendingVolumes[bundleID] == nil && lastSentVolumes[bundleID] == scaled {
+                volumeLock.unlock()
+                return
+            }
+            pendingVolumes[bundleID] = scaled
+            if !drainingBundles.contains(bundleID) {
+                drainingBundles.insert(bundleID)
+                shouldStartDrain = true
+            }
+            volumeLock.unlock()
+
+            guard shouldStartDrain else { return }
+            queue.async { [weak self] in
+                guard let self else { return }
+                let ok = self.drainVolumeUpdates(for: bundleID)
+                if !ok, #available(macOS 14.2, *), entry.audioProcessObjectID != nil {
+                    self.applyProcessTapVolumeLocked(entry: entry, clamped: clamped, onError: onError)
+                }
+            }
+            return
+        }
+
+        if #available(macOS 14.2, *), entry.audioProcessObjectID != nil {
+            queue.async { [weak self] in
+                self?.applyProcessTapVolumeLocked(entry: entry, clamped: clamped, onError: onError)
+            }
         }
     }
 
-    func toggleAppMute(_ entry: AudioAppEntry, completion: @escaping (Bool, String?) -> Void) {
+    @available(macOS 14.2, *)
+    private func applyProcessTapVolumeLocked(entry: AudioAppEntry, clamped: Float, onError: ((String?) -> Void)?) {
+        guard let procObjID = entry.audioProcessObjectID else { return }
+        if clamped >= 0.99 {
+            self.removeProcessTap(forPID: entry.pid)
+            DispatchQueue.main.async { onError?(nil) }
+            return
+        }
+        if clamped > 0.02 {
+            self.savedPreMuteVolumes[entry.pid] = clamped
+        }
+        guard let outUID = self.defaultOutputDeviceUID() else {
+            DispatchQueue.main.async { onError?("No audio output device") }
+            return
+        }
+        if let existing = self.activeProcessTaps[entry.pid] as? ProcessGainTap {
+            let ok = existing.update(volume: clamped, muted: clamped <= 0.005, outputDeviceUID: outUID)
+            DispatchQueue.main.async { onError?(ok ? nil : "Could not adjust \(entry.name)") }
+            return
+        }
+        if let tap = ProcessGainTap(
+            pid: entry.pid,
+            processObjectID: procObjID,
+            appName: entry.name,
+            initialVolume: clamped,
+            muted: clamped <= 0.005,
+            outputDeviceUID: outUID
+        ) {
+            self.activeProcessTaps[entry.pid] = tap
+            self.updateDefaultOutputListenerLocked()
+            DispatchQueue.main.async { onError?(nil) }
+        } else {
+            DispatchQueue.main.async { onError?("Allow System Audio Recording in Settings") }
+        }
+    }
+
+    @discardableResult
+    private func drainVolumeUpdates(for bundleID: String) -> Bool {
+        var anyOK = true
+        while true {
+            volumeLock.lock()
+            guard let target = pendingVolumes.removeValue(forKey: bundleID) else {
+                drainingBundles.remove(bundleID)
+                volumeLock.unlock()
+                return anyOK
+            }
+            let alreadySent = lastSentVolumes[bundleID] == target
+            volumeLock.unlock()
+
+            if alreadySent { continue }
+            if applyScriptableVolume(bundleID: bundleID, scaled: target) {
+                volumeLock.lock()
+                lastSentVolumes[bundleID] = target
+                volumeLock.unlock()
+            } else {
+                anyOK = false
+            }
+        }
+    }
+
+    @discardableResult
+    private func applyScriptableVolume(bundleID: String, scaled: Int) -> Bool {
+        guard let spec = Self.scriptableApps[bundleID] else { return false }
+        let script: NSAppleScript?
+        if let existing = cachedSetterScripts[bundleID] {
+            script = existing
+        } else {
+            let source = """
+            on set_vol(v)
+                tell application id "\(bundleID)" to set \(spec.prop) to v
+            end set_vol
+            """
+            let compiled = NSAppleScript(source: source)
+            var compileErr: NSDictionary?
+            if compiled?.compileAndReturnError(&compileErr) == true {
+                cachedSetterScripts[bundleID] = compiled
+                script = compiled
+            } else {
+                script = nil
+            }
+        }
+
+        if let script {
+            let targetSelf = NSAppleEventDescriptor(processIdentifier: ProcessInfo.processInfo.processIdentifier)
+            let event = NSAppleEventDescriptor(
+                eventClass: AEEventClass(kASAppleScriptSuite),
+                eventID: AEEventID(kASSubroutineEvent),
+                targetDescriptor: targetSelf,
+                returnID: AEReturnID(kAutoGenerateReturnID),
+                transactionID: AETransactionID(kAnyTransactionID)
+            )
+            event.setParam(NSAppleEventDescriptor(string: "set_vol"), forKeyword: AEKeyword(keyASSubroutineName))
+            let params = NSAppleEventDescriptor.list()
+            params.insert(NSAppleEventDescriptor(int32: Int32(scaled)), at: 1)
+            event.setParam(params, forKeyword: AEKeyword(keyDirectObject))
+            var execErr: NSDictionary?
+            _ = script.executeAppleEvent(event, error: &execErr)
+            if execErr == nil { return true }
+        }
+
+        return Self.runScript("tell application \"\(spec.appName)\" to set \(spec.prop) to \(scaled)")
+    }
+
+    func toggleAppMute(_ entry: AudioAppEntry, completion: @escaping (Bool, Float, String?) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            if entry.supportsVolumeSlider, let spec = Self.scriptableApps[entry.bundleID] {
-                let target = entry.isMuted ? Int((0.75 * spec.maxVal).rounded()) : 0
-                let ok = Self.runScript("tell application \"\(spec.appName)\" to set \(spec.prop) to \(target)")
-                DispatchQueue.main.async { completion(!entry.isMuted && ok, ok ? nil : "Grant Automation access") }
-                return
+            let hasActiveTap = self.activeProcessTaps[entry.pid] != nil
+            if !hasActiveTap, let spec = Self.scriptableApps[entry.bundleID] {
+                let restoreVol = self.savedPreMuteVolumes[entry.pid] ?? 0.75
+                if !entry.isMuted && entry.volume > 0.02 {
+                    self.savedPreMuteVolumes[entry.pid] = entry.volume
+                }
+                let nextVol: Float = entry.isMuted ? restoreVol : 0
+                let target = Int((nextVol * spec.maxVal).rounded())
+                self.volumeLock.lock()
+                self.pendingVolumes.removeValue(forKey: entry.bundleID)
+                self.volumeLock.unlock()
+                let ok = self.applyScriptableVolume(bundleID: entry.bundleID, scaled: target)
+                if ok {
+                    self.volumeLock.lock()
+                    self.lastSentVolumes[entry.bundleID] = target
+                    self.volumeLock.unlock()
+                    DispatchQueue.main.async { completion(!entry.isMuted, nextVol, nil) }
+                    return
+                }
+                // Fall through to CoreAudio ProcessGainTap if Automation permission isn't granted!
+                if entry.audioProcessObjectID == nil {
+                    DispatchQueue.main.async { completion(entry.isMuted, entry.volume, "Grant Automation access") }
+                    return
+                }
             }
 
             if #available(macOS 14.2, *), let procObjID = entry.audioProcessObjectID {
-                if let existingTap = self.activeMuteTaps.removeValue(forKey: entry.pid) {
-                    AudioHardwareDestroyProcessTap(existingTap)
-                    DispatchQueue.main.async { completion(false, nil) }
+                guard let outUID = self.defaultOutputDeviceUID() else {
+                    DispatchQueue.main.async { completion(entry.isMuted, entry.volume, "No audio output device") }
                     return
                 }
-                let tapDesc = CATapDescription(stereoMixdownOfProcesses: [procObjID])
-                tapDesc.muteBehavior = .mutedWhenTapped
-                tapDesc.name = "Brim Mute \(entry.name)"
-                var tapID: AudioObjectID = kAudioObjectUnknown
-                let status = AudioHardwareCreateProcessTap(tapDesc, &tapID)
-                if status == noErr && tapID != kAudioObjectUnknown {
-                    self.activeMuteTaps[entry.pid] = tapID
-                    DispatchQueue.main.async { completion(true, nil) }
+                if entry.isMuted {
+                    let restored = self.savedPreMuteVolumes[entry.pid] ?? 1.0
+                    if restored >= 0.99 {
+                        self.removeProcessTap(forPID: entry.pid)
+                        DispatchQueue.main.async { completion(false, 1.0, nil) }
+                    } else if let existing = self.activeProcessTaps[entry.pid] as? ProcessGainTap {
+                        let ok = existing.update(volume: restored, muted: false, outputDeviceUID: outUID)
+                        DispatchQueue.main.async { completion(!ok, ok ? restored : 0, ok ? nil : "Could not unmute") }
+                    } else {
+                        DispatchQueue.main.async { completion(false, 1.0, nil) }
+                    }
+                    return
                 } else {
-                    DispatchQueue.main.async { completion(false, "Allow System Audio Recording in Settings") }
+                    if entry.volume > 0.02 { self.savedPreMuteVolumes[entry.pid] = entry.volume }
+                    if let existing = self.activeProcessTaps[entry.pid] as? ProcessGainTap {
+                        let ok = existing.update(volume: 0, muted: true, outputDeviceUID: outUID)
+                        DispatchQueue.main.async { completion(ok, ok ? 0 : entry.volume, ok ? nil : "Could not mute") }
+                        return
+                    }
+                    if let tap = ProcessGainTap(
+                        pid: entry.pid,
+                        processObjectID: procObjID,
+                        appName: entry.name,
+                        initialVolume: 0,
+                        muted: true,
+                        outputDeviceUID: outUID
+                    ) {
+                        self.activeProcessTaps[entry.pid] = tap
+                        self.updateDefaultOutputListenerLocked()
+                        DispatchQueue.main.async { completion(true, 0, nil) }
+                    } else {
+                        DispatchQueue.main.async { completion(false, entry.volume, "Allow System Audio Recording in Settings") }
+                    }
+                    return
                 }
-                return
             }
 
-            DispatchQueue.main.async { completion(false, "Requires macOS 14.2+") }
+            DispatchQueue.main.async { completion(false, entry.volume, "Requires macOS 14.2+") }
         }
     }
 
@@ -689,8 +1310,47 @@ final class AppAudioMixerEngine {
         return status == noErr && id != 0 ? id : nil
     }
 
+    private func defaultOutputDeviceUID() -> String? {
+        guard let dev = defaultOutputDeviceID() else { return nil }
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var ref: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &ref) == noErr,
+              let cf = ref?.takeRetainedValue() else { return nil }
+        return cf as String
+    }
+
     private func readScriptableVolume(bundleID: String) -> Float? {
         guard let spec = Self.scriptableApps[bundleID] else { return nil }
+        let script: NSAppleScript?
+        if let existing = cachedGetterScripts[bundleID] {
+            script = existing
+        } else {
+            let compiled = NSAppleScript(source: "tell application id \"\(bundleID)\" to return \(spec.prop)")
+            var err: NSDictionary?
+            if compiled?.compileAndReturnError(&err) == true {
+                cachedGetterScripts[bundleID] = compiled
+                script = compiled
+            } else {
+                script = nil
+            }
+        }
+        if let script {
+            var execErr: NSDictionary?
+            let desc = script.executeAndReturnError(&execErr)
+            if execErr == nil {
+                let val = Float(desc.int32Value)
+                volumeLock.lock()
+                lastSentVolumes[bundleID] = Int(val.rounded())
+                volumeLock.unlock()
+                return min(1, max(0, val / spec.maxVal))
+            }
+        }
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         proc.arguments = ["-e", "tell application \"\(spec.appName)\" to return \(spec.prop)"]
@@ -783,8 +1443,10 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
     private var apps: [AudioAppEntry]
     private var masterMuted: Bool
     private let masterSlider = NSSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: nil)
-    private let masterMuteBtn = NSButton(title: "", target: nil, action: nil)
+    private let masterMuteBtn = FirstMouseButton(title: "", target: nil, action: nil)
     private let noteLabel = NSTextField(labelWithString: "")
+    private var appSliders: [Int: NSSlider] = [:]
+    private var appMuteButtons: [Int: NSButton] = [:]
 
     init(master: (volume: Float, muted: Bool), apps: [AudioAppEntry]) {
         self.master = master
@@ -829,6 +1491,7 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
         masterLabel.translatesAutoresizingMaskIntoConstraints = false
 
         masterSlider.doubleValue = Double(master.volume)
+        masterSlider.isContinuous = true
         masterSlider.target = self
         masterSlider.action = #selector(masterSliderChanged)
         masterSlider.translatesAutoresizingMaskIntoConstraints = false
@@ -915,12 +1578,13 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
 
-        let muteBtn = NSButton(title: app.isMuted ? "Muted" : "Mute", target: self, action: #selector(handleAppMute(_:)))
+        let muteBtn = FirstMouseButton(title: app.isMuted ? "Muted" : "Mute", target: self, action: #selector(handleAppMute(_:)))
         muteBtn.tag = index
         muteBtn.bezelStyle = .inline
         muteBtn.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
         muteBtn.contentTintColor = app.isMuted ? NSColor.systemRed : NSColor(white: 1.0, alpha: 0.8)
         muteBtn.translatesAutoresizingMaskIntoConstraints = false
+        appMuteButtons[index] = muteBtn
 
         row.addSubview(iconView)
         row.addSubview(label)
@@ -943,8 +1607,10 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
 
         if app.supportsVolumeSlider {
             let slider = NSSlider(value: Double(app.volume), minValue: 0, maxValue: 1, target: self, action: #selector(handleAppSlider(_:)))
+            slider.isContinuous = true
             slider.tag = index
             slider.translatesAutoresizingMaskIntoConstraints = false
+            appSliders[index] = slider
             row.addSubview(slider)
             NSLayoutConstraint.activate([
                 slider.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
@@ -993,21 +1659,32 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
 
     @objc private func handleAppSlider(_ sender: NSSlider) {
         guard apps.indices.contains(sender.tag) else { return }
+        let idx = sender.tag
         let val = Float(sender.doubleValue)
-        apps[sender.tag].volume = val
-        apps[sender.tag].isMuted = val <= 0.01
-        AppAudioMixerEngine.shared.setAppVolume(apps[sender.tag], volume: val)
+        apps[idx].volume = val
+        let nowMuted = val <= 0.005
+        apps[idx].isMuted = nowMuted
+        if let btn = appMuteButtons[idx] {
+            btn.title = nowMuted ? "Muted" : "Mute"
+            btn.contentTintColor = nowMuted ? NSColor.systemRed : NSColor(white: 1.0, alpha: 0.8)
+        }
+        AppAudioMixerEngine.shared.setAppVolume(apps[idx], volume: val) { [weak self] errMsg in
+            guard let self else { return }
+            self.noteLabel.stringValue = errMsg ?? ""
+        }
     }
 
     @objc private func handleAppMute(_ sender: NSButton) {
         guard apps.indices.contains(sender.tag) else { return }
         let idx = sender.tag
-        AppAudioMixerEngine.shared.toggleAppMute(apps[idx]) { [weak self] nowMuted, errMsg in
+        AppAudioMixerEngine.shared.toggleAppMute(apps[idx]) { [weak self] nowMuted, newVol, errMsg in
             guard let self, self.apps.indices.contains(idx) else { return }
             self.apps[idx].isMuted = nowMuted
+            self.apps[idx].volume = newVol
             sender.title = nowMuted ? "Muted" : "Mute"
             sender.contentTintColor = nowMuted ? NSColor.systemRed : NSColor(white: 1.0, alpha: 0.8)
-            if let errMsg { self.noteLabel.stringValue = errMsg }
+            self.appSliders[idx]?.doubleValue = Double(newVol)
+            self.noteLabel.stringValue = errMsg ?? ""
         }
     }
 }
@@ -1209,7 +1886,7 @@ private final class KeepAwakePopoverViewController: NSViewController {
             ("Until turned off", 0),
         ]
         for (title, mins) in presets {
-            let btn = NSButton(title: title, target: self, action: #selector(pickPreset(_:)))
+            let btn = FirstMouseButton(title: title, target: self, action: #selector(pickPreset(_:)))
             btn.tag = mins
             btn.bezelStyle = .rounded
             btn.alignment = .left
@@ -1221,7 +1898,7 @@ private final class KeepAwakePopoverViewController: NSViewController {
         }
 
         if isActive {
-            let offBtn = NSButton(title: "Allow Sleep Again", target: self, action: #selector(turnOff))
+            let offBtn = FirstMouseButton(title: "Allow Sleep Again", target: self, action: #selector(turnOff))
             offBtn.bezelStyle = .rounded
             offBtn.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
             offBtn.contentTintColor = NSColor.systemOrange
@@ -1506,7 +2183,7 @@ private final class RunawayAppsPopoverViewController: NSViewController {
             pct.alignment = .right
             pct.translatesAutoresizingMaskIntoConstraints = false
 
-            let quitBtn = NSButton(title: "Quit", target: self, action: #selector(quitApp(_:)))
+            let quitBtn = FirstMouseButton(title: "Quit", target: self, action: #selector(quitApp(_:)))
             quitBtn.tag = idx
             quitBtn.bezelStyle = .inline
             quitBtn.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)

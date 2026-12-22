@@ -61,7 +61,7 @@ function NotchWingZone({
   );
 }
 
-export default function TouchBar({liveNotch, showNotchFeatures = true, previewing, onPreview, dockPreview = {apps: [], preferredWidth: null}}) {
+export default function TouchBar({liveNotch, showNotchFeatures = true, notchSelectedId = null, onClearNotchSelection, previewing, onPreview, dockPreview = {apps: [], preferredWidth: null}}) {
   const { undo, redo, canUndo, canRedo, items, rootItems, selectItem, selectedItemId, removeItem, addItem, reorderItems, clearNotchWings, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { keepControlStrip, updateKeepControlStrip, native, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled, previewScalePercent = 100, updatePreviewScalePercent } = useRuntimePermissions();
   const { active: draggedThing } = useDndContext();
@@ -122,7 +122,7 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, previewin
   const placementUnavailable = native && (!contentScale || layoutCapacity.keepControlStrip !== keepControlStrip);
   const autoPlaceItems = () => {
     try {
-      if (placementUnavailable) throw new Error('Turn on the Touch Bar and wait for its size to be available, then try again.');
+      if (placementUnavailable) throw new Error('Turn Brim on and wait for its size to be available, then try again.');
       if (native && barItems.some(item => item.type === 'dock' && item.autoResize !== false) && !Number.isFinite(dockPreview.preferredWidth)) throw new Error('Wait for the Dock preview to load, then try again.');
       const arranged = distributeItemsEvenly(renderItems, {dockPreferredWidth: dockPreview.preferredWidth, contentScale: contentScale || 1});
       const savedArranged = saveLayoutPositions(barItems,arranged,{clearGaps:true});
@@ -241,10 +241,18 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, previewin
   const compactToolbar = containerWidth < 970;
   const autoPlaceButton = <button type="button" className="auto-place-button" disabled={!barItems.length} onClick={autoPlaceItems} title="Align the edge items with the usable bar edges and divide remaining space into equal interior gaps. Keeps item sizes and can be undone.">Auto-place evenly</button>;
   const itemChipLabel = item => item.title?.trim() || item.type.replace(/^notch/, '');
+  const notchSelectedItem = liveNotch && notchSelectedId ? rootItems.find(item => item.id === notchSelectedId) : null;
   return (
     <div className={`touchbar-container ${liveNotch ? 'is-live-notch-toolbar' : ''}`} ref={containerRef}>
       <div className="layout-heading"><strong>{liveNotch?'Notch layout':'Touch Bar preview'}</strong>
-        {liveNotch && <span className="notch-live-badge"><span className="notch-live-dot" aria-hidden="true"/>Open at top of screen</span>}
+        {liveNotch && !notchSelectedItem && <span className="notch-live-badge"><span className="notch-live-dot" aria-hidden="true"/>Click notch to select · drag off to remove</span>}
+        {notchSelectedItem && (
+          <div className="notch-selection-actions" role="region" aria-label="Selected notch widget">
+            <span className="notch-selection-label">Selected: <strong>{itemChipLabel(notchSelectedItem)}</strong></span>
+            <button type="button" onClick={() => selectItem(notchSelectedItem.id)}>Edit</button>
+            <button type="button" className="danger" onClick={() => { removeItem(notchSelectedItem.id); onClearNotchSelection?.(); }}>Remove ⌫</button>
+          </div>
+        )}
         {onPreview && <button type="button" className="live-button" onClick={onPreview} disabled={!rootItems.length} title="Show the current layout on your Mac for three seconds"><span aria-live="polite">{previewing?'Previewing…':'Preview on Mac'}</span></button>}
         <span className="item-count">{barItems.length} {barItems.length===1?'widget':'widgets'}</span>
         {showNotchFeatures && <button
@@ -263,14 +271,14 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, previewin
           <span>Notch wings</span>
           {hasCustomWings && <span className="notch-wings-count">{wingItemCount}</span>}
         </button>}
-        {!compactToolbar && <StripButton/>}
+        {!compactToolbar && !liveNotch && <StripButton/>}
         <div className="history-tools" role="group" aria-label="Edit history">
           <button type="button" disabled={!canUndo} onClick={undo} title="Undo" aria-label="Undo"><StudioIcon name="undo"/></button>
           <button type="button" disabled={!canRedo} onClick={redo} title="Redo" aria-label="Redo"><StudioIcon name="redo"/></button>
         </div>
         {!compactToolbar && autoPlaceButton}
         <details className="layout-settings"><summary>Layout settings <span>{precise?'Precise':'Automatic'}</span></summary><div className="layout-settings-content">
-      {compactToolbar && <div className="compact-layout-tools"><StripButton/>{autoPlaceButton}</div>}
+      {compactToolbar && <div className="compact-layout-tools">{!liveNotch && <StripButton/>}{autoPlaceButton}</div>}
       <div className="layout-toolbar"><div><strong>Placement</strong><span>{precise?'Drag freely or set X in Properties':'Automatic left, centre and right alignment'}</span></div><button aria-pressed={precise} onClick={()=>saveBarItems(barItems.map(item=>{if(precise){const rest={...item};delete rest.studioPosition;delete rest.studioGap;return rest;}return {...item,studioPosition:frames.get(item.id).x};}))}>{precise?'Use automatic alignment':'Precise placement'}</button></div>
       <div className="spacing-toolbar">
         <label><input type="checkbox" checked={gap !== null} disabled={!barItems.length} onChange={event => event.target.checked ? applySpacing(12) : disableSpacing()}/>Consistent spacing</label>

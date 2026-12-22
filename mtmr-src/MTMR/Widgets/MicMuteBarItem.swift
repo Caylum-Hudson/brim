@@ -7,10 +7,13 @@ import Cocoa
 import CoreAudio
 
 final class MicMuteBarItem: CustomButtonTouchBarItem {
-    private static let pollInterval: TimeInterval = 2.0
     private static let mutedBackgroundColor = NSColor.systemRed.withAlphaComponent(0.75)
+    private static let listenerQueue = DispatchQueue(label: "nz.caylum.brim.micMute", qos: .utility)
 
-    private var pollTimer: Timer?
+    private var defaultInputListener: AudioObjectPropertyListenerBlock?
+    private var observedDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
+    private var muteListener: AudioObjectPropertyListenerBlock?
+    private var volumeListener: AudioObjectPropertyListenerBlock?
     private var lastKnownMuted: Bool?
     private var savedVolumeBeforeMute: Float32 = 1.0
     private var savedVolumeDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
@@ -21,7 +24,7 @@ final class MicMuteBarItem: CustomButtonTouchBarItem {
             self?.toggleMute()
         })
         refreshState(force: true)
-        startPolling()
+        installAudioListeners()
     }
 
     required init?(coder _: NSCoder) {
@@ -29,16 +32,94 @@ final class MicMuteBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
-        pollTimer?.invalidate()
-        pollTimer = nil
+        removeAudioListeners()
     }
 
-    private func startPolling() {
-        let timer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
-            self?.refreshState(force: false)
+    private func installAudioListeners() {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.rebindInputDeviceListeners()
+            DispatchQueue.main.async { self?.refreshState(force: false) }
         }
-        timer.tolerance = 0.25
-        pollTimer = timer
+        if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, Self.listenerQueue, block) == noErr {
+            defaultInputListener = block
+        }
+        rebindInputDeviceListeners()
+    }
+
+    private func rebindInputDeviceListeners() {
+        removeDeviceListeners()
+        guard let deviceID = defaultInputDeviceID() else { return }
+        observedDeviceID = deviceID
+
+        var muteAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeInput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        if AudioObjectHasProperty(deviceID, &muteAddr) {
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                DispatchQueue.main.async { self?.refreshState(force: false) }
+            }
+            if AudioObjectAddPropertyListenerBlock(deviceID, &muteAddr, Self.listenerQueue, block) == noErr {
+                muteListener = block
+            }
+        }
+
+        var volAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyVolumeScalar,
+            mScope: kAudioDevicePropertyScopeInput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        if AudioObjectHasProperty(deviceID, &volAddr) {
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                DispatchQueue.main.async { self?.refreshState(force: false) }
+            }
+            if AudioObjectAddPropertyListenerBlock(deviceID, &volAddr, Self.listenerQueue, block) == noErr {
+                volumeListener = block
+            }
+        }
+    }
+
+    private func removeDeviceListeners() {
+        let dev = observedDeviceID
+        guard dev != AudioObjectID(kAudioObjectUnknown) else { return }
+        if let block = muteListener {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(dev, &addr, Self.listenerQueue, block)
+            muteListener = nil
+        }
+        if let block = volumeListener {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyVolumeScalar,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(dev, &addr, Self.listenerQueue, block)
+            volumeListener = nil
+        }
+        observedDeviceID = AudioObjectID(kAudioObjectUnknown)
+    }
+
+    private func removeAudioListeners() {
+        removeDeviceListeners()
+        if let block = defaultInputListener {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, Self.listenerQueue, block)
+            defaultInputListener = nil
+        }
     }
 
     private func toggleMute() {
@@ -140,39 +221,43 @@ final class MicMuteBarItem: CustomButtonTouchBarItem {
     }
 
     private func readMuteProperty(deviceID: AudioObjectID) -> Bool? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyMute,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        guard AudioObjectHasProperty(deviceID, &address) else {
-            return nil
+        for element: AudioObjectPropertyElement in [kAudioObjectPropertyElementMain, 1, 2] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(deviceID, &address) else { continue }
+            var muted: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &muted) == noErr {
+                return muted != 0
+            }
         }
-        var muted: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &muted)
-        guard status == noErr else {
-            return nil
-        }
-        return muted != 0
+        return nil
     }
 
     private func setMuteProperty(deviceID: AudioObjectID, muted: Bool) -> Bool {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyMute,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        guard AudioObjectHasProperty(deviceID, &address) else {
-            return false
+        var wroteAny = false
+        for element: AudioObjectPropertyElement in [kAudioObjectPropertyElementMain, 1, 2] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(deviceID, &address) else { continue }
+            var settable: DarwinBoolean = false
+            guard AudioObjectIsPropertySettable(deviceID, &address, &settable) == noErr, settable.boolValue else {
+                continue
+            }
+            var value: UInt32 = muted ? 1 : 0
+            let size = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &value) == noErr {
+                wroteAny = true
+                if element == kAudioObjectPropertyElementMain { break }
+            }
         }
-        var settable: DarwinBoolean = false
-        guard AudioObjectIsPropertySettable(deviceID, &address, &settable) == noErr, settable.boolValue else {
-            return false
-        }
-        var value: UInt32 = muted ? 1 : 0
-        let size = UInt32(MemoryLayout<UInt32>.size)
-        return AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &value) == noErr
+        return wroteAny
     }
 
     private func volumePropertyElement(deviceID: AudioObjectID) -> AudioObjectPropertyElement? {
