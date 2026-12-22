@@ -1,139 +1,154 @@
 [← Brim](README.md)　/　Getting started
 
-# Build your first bar
+# Build your first bar with Brim
 
-This walkthrough adds a focus timer, a shortcut for finding apps, and Apple’s expandable controls. If you already have a layout you like, choose **Settings → Export workspace** first.
+Brim is a native **Touch Bar & Notch** studio for macOS 13 or later (Apple Silicon and Intel). Whether you're customizing a **physical MacBook Pro Touch Bar** or turning a **MacBook Notch (or external display)** into a 57-widget command shelf, this guide walks you through setup in a few minutes.
 
-## Install and open Brim
+- [Install and first launch](#install-and-first-launch)
+- [Part 1: Using Brim on a Touch Bar Mac](#part-1-using-brim-on-a-touch-bar-mac)
+- [Part 2: Using Brim on a Notch Mac (or external display)](#part-2-using-brim-on-a-notch-mac-or-external-display)
+- [Switch modes or upgrade from Touch Bar to Notch](#switch-modes-or-upgrade-from-touch-bar-to-notch)
+- [Start a Study or Work session](#start-a-study-or-work-session)
+- [Customize palettes, widget packs & per-app layouts](#customize-palettes-widget-packs--per-app-layouts)
+- [Create a custom shortcut widget](#create-a-custom-shortcut-widget)
+- [Troubleshooting](#troubleshooting)
 
-1. [Download the Mac installer](https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg) on any Mac running macOS 13 or newer. The same file works on Apple silicon and Intel Macs (with or without a Touch Bar).
-2. Double-click **Brim.dmg**. Drag **Brim** to the **Applications** folder in the window. Quit an older copy before replacing it.
-3. Eject the disk image in Finder. Launch **Brim** from **Applications**.
-4. The **Quick start tutorial** pops up automatically on first launch. Pick **Liquid Glass** or **Solid**, optionally select **Open Accessibility settings** for keyboard and media buttons, then choose **Start editing**. You can reopen the tutorial anytime by clicking **Tutorial** in the top-right toolbar.
+---
 
-![Quick start tutorial popup on first launch highlighting native per-app Touch Bar fallback](docs/screenshots/glass-Setup.jpg)
+## Install and first launch
 
-This download hasn’t been notarized by Apple. If macOS can’t verify the developer, [read Apple’s first-open instructions](https://support.apple.com/en-us/102445). After attempting to open it, you can choose **System Settings → Privacy & Security → Open Anyway** if you trust this copy. If you see a damage or malware warning, stop.
+1. [Download Brim.dmg](https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg) (universal `arm64` + `x86_64`, macOS 13+), or install with Homebrew:
+   ```sh
+   brew tap caylum-hudson/tap && brew install --cask brim
+   ```
+2. Open **Brim.dmg**, drag **Brim** onto **Applications**, and eject the disk image. Quit any older copy before replacing it — your saved layouts carry over automatically.
+3. Launch **Brim** from **Applications**.
+4. The **Welcome to Brim** setup modal appears automatically on first launch. Pick **Mac with a Notch** or **Mac with a Touch Bar**, choose **Liquid Glass** or **Solid**, and click **Start editing**. You can reopen this guide anytime via **Tutorial** in the Studio toolbar.
 
-The pictures show the editor with sample data. In the Mac app, the top right has a Touch Bar switch in place of **Browser preview**.
+![Welcome to Brim first-launch modal with Mac with a Notch vs Mac with a Touch Bar chooser](docs/screenshots/brim-tutorial.jpg)
 
-## 1. Start with the Default bar
+> [!IMPORTANT]
+> Brim is a free, ad-hoc signed open-source build and isn’t notarized through a paid Apple Developer account yet. If macOS says it can’t verify the developer, review [Apple’s first-open instructions](https://support.apple.com/en-us/102445). After the first launch attempt, open **System Settings → Privacy & Security** and choose **Open Anyway** beside Brim if you trust this download. Stop immediately if macOS warns of damage or malware.
 
-Open **Studio**. The button at the top left tells you which layout you're editing. Choose **Default bar**. The thin black strip along the bottom is your preview. It stays in view as you scroll.
+---
 
-Find **Focus timer** under **Time & status**. Click **+** or drag the icon down into the preview. Set **Work Time** to **25** and **Rest Time** to **5**. Both fields use minutes. Click **Done**.
+## Part 1: Using Brim on a Touch Bar Mac
 
-![Focus timer settings with a 25 minute work period and 5 minute rest period](docs/screenshots/everyday-timer.png)
+Brim started as a native MacBook Pro Touch Bar app, and physical Touch Bar support remains a first-class core of the app.
 
-## 2. Add a shortcut and arrange the buttons
+When you choose **Mac with a Touch Bar** during first launch (or in **Settings → Your Mac & Notch features**), Brim hides Notch-only widgets and wings automatically so your workspace stays focused on your physical Touch Bar.
 
-Type **Spotlight** into **Search widgets**. Drag the magnifying glass down next to the timer. Clear the search field to see all your packs again.
+![Brim in dedicated Touch Bar mode showing Touch Bar on, bottom Touch Bar preview, macOS Control Strip, and clean widget library](docs/screenshots/brim-touchbar.jpg)
 
-Click **Auto-place evenly**. The first and last widgets meet the edges of the available space. Studio divides the remaining space between them. If they won't fit, select a widget in the preview and click **Remove widget**, then try again. **Undo** restores your previous placement.
+### 1. Build your Touch Bar layout
+- Open **Studio**. Your live hardware preview stays anchored along the bottom of the window.
+- Click **`+`** or drag any widget from **Sessions**, **Sound & media**, **Display & keyboard**, **Time & status**, or **Navigation** into the bottom preview.
+- Click any placed widget in the preview to edit its label, width, colour, or settings (like Focus timer work/rest minutes or System Monitor readings), or press **Delete** / **Backspace** to remove it.
+- Click **Auto-place evenly** to anchor the outer controls and divide remaining space evenly, or open **Layout settings** to switch between **Automatic** alignment and **Precise placement** with consistent spacing.
 
-![Nine widgets arranged across the bar with the native strip reserved on the right](docs/screenshots/everyday-arranged.png)
+### 2. Keep Apple’s macOS Control Strip
+- Click **+ macOS Control Strip** above the Touch Bar preview (or enable it in **Settings → macOS Control Strip**) to keep Apple’s expandable arrow on the right edge of every layout.
+- To choose which Apple buttons appear when expanded, click **Settings → Open Apple Keyboard settings…** and open Touch Bar customization.
 
-## 3. Keep Apple’s controls
+### 3. Apply and use on your hardware Touch Bar
+- Click **Apply & Save** (`⌘S`) and make sure the top-right switch reads **Touch Bar on**.
+- Tap **Focus** to start a work timer, tap again to reset, or press and hold while idle to start a break.
+- Tap **Volume** or **Brightness** slider icons to temporarily expand a full-width precision slider, then tap **Back**.
+- Toggle **Touch Bar on** off anytime to hand the bar back to macOS without losing your saved layouts.
 
-Click **+ macOS Control Strip** above the preview or drag it to the far right. A check mark means it’s already on. This takes effect immediately for every layout. You can also change it in **Settings**.
+### 4. Keep an app’s native Apple Touch Bar (`⌘B`)
+Love an app’s built-in Touch Bar (like Logic Pro, Safari, Xcode, or Final Cut Pro)? Tell Brim to step aside automatically for that app:
+1. **Fastest way (from any app):** Focus the app, click the **Brim hat icon** in your macOS menu bar, and choose **Use native bar in current app** (`⌘B`).
+2. **Manage your full list:** Open **Settings → Apps that use Apple’s native Touch Bar** and click **+ Choose app…** (or **Remove** to re-enable Brim in that app).
 
-Click the preview arrow to see the expanded layout and **×** to return. This is a visual example. The physical Touch Bar uses your Mac’s own controls. To change which Apple buttons appear, use **Settings → Open Apple Keyboard settings…** and look for Touch Bar customization.
+---
 
-![Expanded Control Strip example with brightness, playback and volume buttons](docs/screenshots/everyday-expanded.png)
+## Part 2: Using Brim on a Notch Mac (or external display)
 
-## 4. Try it on your Mac
+On MacBooks with a camera notch — or any external display using the top-edge drop-down or floating bar — Brim turns the space beside and below the camera into a live, 0%-idle-CPU command shelf.
 
-Choose **Apply & Save**. If the switch reads **Touch Bar off**, click it once to turn it on. On the physical Touch Bar, try these actions.
+![Brim expanded Notch Drop-Down in Tide palette showing File Shelf, AirDrop, Clipboard, Study mode, and media controls](docs/screenshots/brim-tide.png)
 
-- Tap **Focus** to start work. Tap again to reset. Press and hold while idle to start a break. The timer keeps counting across app changes and sleep.
-- Tap **Spotlight** and type an app name. Press Escape to close the search.
-- Tap the arrow on the right to expand Apple’s controls. Close them to return to your widgets.
-- Tap a volume or brightness slider icon for a larger adjustment, then **Back**.
+### 1. Edit directly on your live Mac notch
+When you open the **Studio** tab in Notch mode, Brim automatically opens your real Mac notch right above the window and shifts the Brim window cleanly underneath it so no header text or controls are obscured.
 
-Click **Touch Bar on** in Studio whenever you want macOS to take over again. Your saved layouts stay in place.
+While editing in Studio, the open notch is in **safe preview mode** — clicking widgets will **never** trigger live actions like Sleep, Mic Mute, or launching sessions:
 
-## 5. Keep an app’s native Touch Bar
+- **Drag widgets IN:** Grab any of the **57 widgets** in Studio and drag straight up out of the window into the **Left Wing**, **Right Wing**, or **Main Row** — glowing drop guides show exactly where it will land.
+- **Click to select + press Delete:** Single-click any placed widget on the open notch to highlight it with an accent ring, then press **Delete** / **Backspace** (or click **Remove ⌫** in the toolbar) to remove it.
+- **Drag OUT to remove:** Grab any widget directly on the open notch and drag it down off the notch until you see the disappearing-item cursor, then release (`⌘Z` undoes).
+- **Drag ACROSS to reorder:** Drag any widget sideways on the open notch to reorder it or move it between Left Wing, Right Wing, and Main Row.
+- **Double-click to configure:** Double-click any widget on the notch (or click **Edit** in the selection bar) to open its properties sheet.
+- Click **Apply & Save** (`⌘S`) to save your changes. Leaving Studio without saving cleanly restores your previous saved bar.
 
-> [!TIP]
-> **Love an app’s built-in Touch Bar?** You don’t have to turn Studio off. Tell Studio to step aside automatically for specific apps—like Logic Pro, Safari, Final Cut Pro, or Xcode—so their native Apple Touch Bar always appears when you switch to them, and your Studio bar returns the instant you switch away.
+![Brim Studio in Notch mode with live notch layout toolbar and 57-widget library](docs/screenshots/brim-studio.jpg)
 
-You can set this up in two ways (both stay in sync):
+### 2. Everyday Notch gestures & power tools
+- **Upward-only hover:** Move your pointer **up** into the notch from below to spring Brim open. Crossing sideways across menu-bar icons or dragging a window titlebar up to tile leaves Brim closed. You can also press **`⌥⇧T`** anytime from the keyboard.
+- **File Shelf + Smart Drop Actions (`notchFileShelf`):** Drag files or screenshots straight up to the top edge to park them while you switch apps, then drag them out into Mail, Slack, or Discord. Click the **wand button** (or right-click) to **Shrink & Strip EXIF/GPS**, **Merge PDFs**, **Zip & Share**, or **Grab Text (Vision OCR)**.
+- **Built-in Recent Files (inside File Shelf):** Click the clock icon beside the clipboard button in `Drop files` to view thumbnails of your 6 newest Screenshots & Downloads on demand (0% idle CPU) with direct drag-out, stage-to-shelf, Copy, OCR, AirDrop, and Move to Trash.
+- **Meeting & Screen-Share Mode (`notchMeetingMode`):** 1-click Zoom / Meet / Teams / Webex / FaceTime join from your local macOS Calendar (zero account logins), live CoreAudio mic/camera call status + instant mute, and 1-click **Screen-Share Safe Mode** (hides Desktop icons + turns on DND, and restores them cleanly when toggled off).
+- **Per-App Volume Mixer (`notchAppVolume`) & Audio Output Picker (`audioOutput`):** Adjust Master volume, live sliders & mute for Spotify, Music, VLC, Firefox, Chrome, Discord, and any other audio app (macOS 14.2+), see Bluetooth/AirPods battery, and switch outputs in one click.
+- **Rich 20-Item Clipboard (`notchClipboard`) & Scratchpad (`notchScratchpad`):** Search 20 clips (images, hex colour swatches, links), pin snippets, paste plain text (password managers are always skipped), and send Scratchpad notes straight to **Apple Notes**, **Reminders**, or **Daily Markdown** (`~/Documents/Brim Notes/YYYY-MM-DD.md`).
+- **Keep Awake (`notchKeepAwake`) & CPU Guard (`notchRunawayAlert`):** Keep your Mac awake for 30m / 1h / 2h / indefinitely with native `IOPMAssertion`, and spot runaway CPU apps (>85% CPU) on open with 1-click Quit or Option-click Force Quit.
 
-1. **Fastest way (from any app):** Switch to the app you want to keep native, click the **Brim hat icon** in your macOS menu bar, and choose **Use native bar in current app** (`⌘B`).
-2. **Manage your full list in Settings:** Open **Studio → Settings → Apps that use Apple’s native Touch Bar**. Click **+ Choose app…** to add apps ahead of time, or click **Remove** to bring Studio back for that app.
+---
 
-![Settings showing Apps that use Apple’s native Touch Bar](docs/screenshots/settings-native-apps.jpg)
+## Switch modes or upgrade from Touch Bar to Notch
 
-## 6. Make the library yours
+Open **Settings → Your Mac & Notch features** anytime to:
+- Switch between **Mac with a Notch** and **Mac with a Touch Bar**.
+- Flip **Show Notch features & widgets** on even on a Touch Bar Mac if you want to try Notch Drop-Down or use Brim on an external display.
+- **Upgrading from a Touch Bar Mac to a Notch Mac?** Use **Settings → Workspace backup → Export workspace** on your Touch Bar Mac, then **Import workspace** on your new Notch MacBook. Every widget, Study/Work session, palette, custom shortcut, and per-app layout carries right over — and all Notch-only tools unlock beside the camera.
 
-Hover over a widget and click the star to pin it to **Favorites**. Click the eye beside a group to send it to **More controls**. Open that section and click the eye again to bring it back.
+![Brim Settings showing Tide, Iris, and Daybreak palettes plus Your Mac and Notch features selector](docs/screenshots/brim-settings.jpg)
 
-**Browse** searches pack names and the widgets inside them. Sort by name, when you added the pack, or widget count. Removing a pack from the library leaves widgets already on your bar in place.
+---
 
-![Browse showing the four included widget packs and their icons](docs/screenshots/everyday-browse.png)
+## Start a Study or Work session
 
-### Give one app its own layout
+1. Under **Studio → Sessions** (or **Sessions & notch**), add **Study mode** or **Work mode** and rename it for your class or project.
+2. Click **+ Add app** to pick up to **12 Mac apps** (such as Notes and Calendar) and paste up to **20 websites** into **Websites**, one per line.
+3. Optionally click **Choose from Shortcuts…** to run an Apple Shortcut (for example, enabling a timed Focus mode or Low Power Mode).
+4. Optionally enable **Open on a new Desktop** to create a dedicated macOS Space via Mission Control (requires Accessibility access).
+5. Click **Review & run…** to test your session, then **Apply & Save** (`⌘S`). Brim asks for one-time local approval the first time you run each new combination on your Mac.
 
-Open **Default bar → + Add app layout…** and select an app. You’ll start with a copy of your default widgets. Edit it, choose **Apply & Save**, then switch to that app. The top-left picker shows what you’re editing. **Active now** appears if the physical bar is using a different layout.
+![Study session editor configured with apps, websites, Apple Shortcut, and Open on a new Desktop](docs/screenshots/brim-study.jpg)
 
-### Back up or restore
+---
 
-**Settings → Export workspace** saves your layouts and appearance to a JSON file. **Import workspace** loads a backup for review. Choose **Apply & Save** to activate it. Your current Control Strip preference stays in effect. Favorites and hidden packs stay on this Mac. Keep backups private if they contain personal app links or paths.
+## Customize palettes, widget packs & per-app layouts
 
-## Test without a physical Touch Bar
+- **Coordinated palettes:** Under **Settings → Appearance**, pick **Tide**, **Iris**, or **Daybreak** to theme both Brim Studio and the live Notch Drop-Down together (individual widget colours remain customizable). Toggle **Liquid Glass** or **Solid** to match your preference.
+- **Browse all 57 widgets:** Open **Browse** to search across all 5 packs (**Notch & Shelf**, **Sound & media**, **Display & keyboard**, **Time & status**, and **Navigation**), hide unused packs, or remove packs from the library without removing widgets already on your bar.
+- **Favorites & search:** Hover any widget in Studio and click the star to pin it first in its group, or press **`⌘F`** to filter widgets instantly.
+- **Per-app layouts:** Click **Default bar → + Add app layout…** in the top-left of Studio to give any installed Mac app its own custom Touch Bar or Notch layout. Brim switches automatically when you focus that app.
+- **Workspace backup:** Use **Settings → Workspace backup → Export workspace** / **Import workspace** to back up or move layouts between Macs.
 
-On macOS 13 or later, open **Settings → Touch Bar Simulator**. Choose the drop-down at the top of your screen or a floating bar above the Dock. Both work without a physical Touch Bar or a camera notch. Press **⌥⇧T** to show the drop-down.
+![Browse view showing all 5 widget packs covering 57 native widgets](docs/screenshots/brim-browse.jpg)
 
-Move up into the notch to open Brim. Crossing the menu bar sideways or dragging a window to the top edge leaves it closed.
+---
 
-Click **Apply & Save** after editing your layout. The simulator uses your saved controls, including app-specific profiles and submenus.
+## Create a custom shortcut widget
 
-Right-click the bar to switch between 1,085 and 1,004 point widths or stress-test an 861 point bar. With the compact strip enabled, that last preset leaves 685 points for widgets. Check **Settings → Touch Bar Simulator** for the current renderer and widget width.
+Turn on **Settings → Developer mode** to build reusable buttons for any Mac keyboard shortcut (no coding needed):
 
-Click for a tap, hold for at least 0.4 seconds and release for a long press, or drag an expanded slider. These actions are live. For example, the volume slider changes your Mac’s volume. The expandable strip is a simulation of common controls. Apple’s own app-specific bars, haptics and multi-finger gestures require hardware. To hide the panel, use the Brim menu or right-click anywhere on the bar.
+1. In **Settings**, toggle **Developer mode** on.
+2. Enter a button name (up to 12 characters, such as **Copy** or **Reopen Tab**).
+3. Select one or more modifiers (`⌘`, `⌥`, `⌃`, `⇧`) and a key, then click **Create widget**.
+4. Return to **Studio → My widgets**, place your button on the Touch Bar or Notch, and click **Apply & Save**.
 
-## Start a study or work session
+Shortcuts require Accessibility access and use US keyboard positions. Turning Developer mode off hides **My widgets** while keeping placed buttons working.
 
-Available in the current development build. The public v0.16.0 installer predates this feature.
-
-1. Under **Studio → Sessions**, add **Study mode** or **Work mode**. Rename it for a course or project if you like.
-2. Click **+ Add app** for each Mac app you want, such as Notes and Calendar. Paste full website addresses into **Websites**, one per line. For example, use `https://learn.canterbury.ac.nz` and `https://outlook.office.com`. A session can launch up to 12 apps and 20 websites. A single destination works too.
-3. To silence notifications, open **Shortcuts** and create **Study time**. Add **Set Focus**, select **Do Not Disturb** or your own Focus, and choose when it should end. Configure exceptions under **System Settings → Focus**. If your Mac offers **Set Low Power Mode**, you can add that action too. Run the shortcut once to review permissions.
-4. In Studio, click **Choose from Shortcuts…** and select **Study time**. The Shortcut starts alongside the apps and links. If it fails, the other destinations can still open.
-5. Optionally enable **Open on a new Desktop**. Studio needs Accessibility access to open Mission Control and select a new Space on the main display. Leave everything else blank to create a dedicated Desktop button. Studio requests a fresh browser window for your links. For some apps such as Spotify, it may close and reopen an existing window. Save your work first. App-specific window rules can still bring you back to a previous Space.
-6. **Review & run…** launches the session after you approve it. **Apply & Save** puts the button on your Touch Bar. The first run of each new combination asks for approval on this Mac.
-
-Each tap opens the listed links in your default browser and may create duplicate tabs. Session names, shortcut names, app identifiers and links are included in workspace exports. Avoid links containing private access tokens. Tapping again starts the session again. To end it, use a timed Focus or add a separate **Finish** button with a Shortcut that turns off your chosen settings.
-
-## Create a custom widget
-
-Developer mode is optional and starts off. It lets you create buttons that send keyboard shortcuts to the active app. No code or administrator account is needed to create a button.
-
-1. In **Settings**, turn on **Developer mode**.
-2. Enter **Copy** as the button name. Names must be unique and can contain up to 12 characters.
-3. Select **⌘ command** and **C**. Choose **Create widget**. Copy appears in the list below.
-
-![Developer mode with Command and C selected and Copy saved](docs/screenshots/developer-mode.png)
-
-4. Return to **Studio → My widgets**. Click **+** beside Copy or drag the button onto the preview. If needed, choose **Auto-place evenly**.
-5. Choose **Apply & Save**. With the Touch Bar on, select some text in another app, tap Copy and paste into a blank note to test it.
-
-![Copy in the widget library and placed on the preview](docs/screenshots/my-widgets.png)
-
-Try ⌘ V for Paste, ⌘ Z for Undo or ⇧ ⌘ T to reopen a closed browser tab. Select at least one modifier. Shortcuts use US keyboard positions and require Accessibility access. The active app determines what each shortcut does.
-
-Turning off Developer mode hides My widgets. Removing a template from the library leaves existing buttons on your layouts. To remove one from the bar, select it in the preview and choose **Remove widget**, then **Apply & Save**. Templates stay on this Mac. Workspace exports include placed buttons.
+---
 
 ## Troubleshooting
 
 | What you see | What to try |
 | --- | --- |
-| Shortcuts do nothing | In Settings, check **Keyboard access**. Select **Review Accessibility settings**, enable the copy you’re running, then **Recheck access**. After a rebuild, macOS may require removing the old app entry and adding the current copy again. Full Disk Access doesn't grant keyboard control. |
-| A shortcut opens something else | Try the key combination below on your keyboard. If it behaves differently there too, check your Mac’s Keyboard Shortcuts settings. |
-| A widget is missing | Clear search, expand the pack heading, check **More controls**, then check **Browse**. |
-| A widget is cut off | Try **Auto-place evenly**. Remove a widget or put several in a Group if you need more space. The native strip reserves the right edge. |
-| A reading is unavailable | In System Monitor, uncheck readings your Mac doesn't expose. Some Macs lack a supported GPU or temperature sensor. |
-| The bar looks unchanged | Check **Touch Bar on**, the selected app layout and **Apply & Save**. Browser preview cannot drive hardware. |
-| An app needs its own built-in Touch Bar | Focus the app, open the **Brim** menu bar icon and click **Use native bar in current app** (`⌘B`), or add it in **Settings → Apps that use Apple’s native Touch Bar**. |
-
-The four shortcut widgets send fixed keyboard shortcuts. **Spotlight** sends ⌘ Space, **Capture area** sends ⇧ ⌘ 4, **Mission Control** sends ⌃ ↑ and **App windows** sends ⌃ ↓. See Apple’s [Mac keyboard shortcuts](https://support.apple.com/en-us/102650) and [screenshot guide](https://support.apple.com/en-ie/102646).
+| Keyboard, media, or Window snap shortcuts do nothing | Open **Settings → Keyboard access**, click **Review Accessibility settings**, enable the copy of Brim you’re running, then click **Recheck access**. After replacing `Brim.app`, macOS may require removing the old entry and re-adding Brim. Full Disk Access is never needed. |
+| Notch-only widgets aren’t showing in Studio | You’re in Touch Bar mode. Open **Settings → Your Mac & Notch features** and turn on **Show Notch features & widgets** (or select **Mac with a Notch**). |
+| Clicking the notch while in Studio doesn’t run actions | That’s intentional safe preview mode while you edit. Click to select (+ **Delete** to remove), drag off to remove, or double-click to edit. Switch away from Studio (or close Brim) for normal live clicks. |
+| A widget won’t fit or looks cut off | Click **Auto-place evenly**, shorten its width in Properties, or group secondary controls inside a **Group** submenu. |
+| An app needs its own built-in Apple Touch Bar | Focus the app, click the **Brim hat** in the menu bar, and choose **Use native bar in current app** (`⌘B`), or add it in **Settings → Apps that use Apple’s native Touch Bar**. |
+| A System Monitor reading shows `—` | Click the widget in Studio and uncheck any sensor your Mac model doesn’t expose. |
