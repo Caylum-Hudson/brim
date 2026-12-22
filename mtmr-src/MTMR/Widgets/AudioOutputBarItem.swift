@@ -1,28 +1,37 @@
 import Cocoa
 import CoreAudio
+import IOKit
 
-final class AudioOutputBarItem: CustomButtonTouchBarItem {
-    private struct OutputDevice {
+final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    struct OutputDevice {
         let id: AudioDeviceID
         let name: String
         let transportType: UInt32
+        let batterySummary: String?
     }
 
     private static let audioQueue = DispatchQueue(label: "mtmr.audioOutput.query", qos: .utility)
-    private var timer: Timer?
+    private var defaultDeviceListener: AudioObjectPropertyListenerBlock?
+    private var devicesListListener: AudioObjectPropertyListenerBlock?
+    private var openObserver: NSObjectProtocol?
+    private var popover: NSPopover?
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "Audio")
         isBordered = true
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
-            self?.cycleOutputDevice()
+            self?.handleTap()
         })
 
-        timer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+        installCoreAudioListeners()
+        openObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("StudioSimulatorDidOpen"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
             self?.refresh()
         }
-        timer?.tolerance = 0.5
 
         refresh()
     }
@@ -32,7 +41,107 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
-        timer?.invalidate()
+        popover?.delegate = nil
+        popover?.close()
+        removeCoreAudioListeners()
+        if let openObserver {
+            NotificationCenter.default.removeObserver(openObserver)
+            self.openObserver = nil
+        }
+    }
+
+    private func installCoreAudioListeners() {
+        var defaultAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let defaultBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.refresh()
+        }
+        if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultAddr, Self.audioQueue, defaultBlock) == noErr {
+            defaultDeviceListener = defaultBlock
+        }
+
+        var devicesAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let devicesBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.refresh()
+        }
+        if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &devicesAddr, Self.audioQueue, devicesBlock) == noErr {
+            devicesListListener = devicesBlock
+        }
+    }
+
+    private func removeCoreAudioListeners() {
+        if let block = defaultDeviceListener {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, Self.audioQueue, block)
+            defaultDeviceListener = nil
+        }
+        if let block = devicesListListener {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDevices,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, Self.audioQueue, block)
+            devicesListListener = nil
+        }
+    }
+
+    private func handleTap() {
+        if view.window != nil {
+            togglePopover()
+        } else {
+            cycleOutputDevice()
+        }
+    }
+
+    private func togglePopover() {
+        if let popover, popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        guard view.window != nil else { return }
+
+        Self.audioQueue.async { [weak self] in
+            let currentID = Self.defaultOutputDeviceID()
+            let devices = Self.outputDevices()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.view.window != nil else { return }
+                let vc = AudioOutputPickerViewController(
+                    devices: devices,
+                    activeID: currentID,
+                    onSelect: { [weak self] deviceID in
+                        Self.audioQueue.async {
+                            _ = Self.setDefaultOutputDevice(deviceID)
+                            self?.refresh()
+                        }
+                        self?.popover?.performClose(nil)
+                    }
+                )
+                let pop = NSPopover()
+                pop.behavior = .transient
+                pop.animates = true
+                pop.delegate = self
+                pop.appearance = NSAppearance(named: .darkAqua)
+                pop.contentViewController = vc
+                self.popover = pop
+                pop.show(relativeTo: self.view.bounds, of: self.view, preferredEdge: .minY)
+            }
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        popover = nil
     }
 
     @objc func refresh() {
@@ -51,9 +160,14 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem {
                 let symbolName = Self.symbolName(for: device)
                 let shortName = Self.conciseName(for: device.name)
                 self.image = Self.symbolImage(named: symbolName, description: device.name)
-                self.title = shortName
+                if let battery = device.batterySummary {
+                    self.title = "\(shortName) \(battery)"
+                    self.view.toolTip = "Output: \(device.name) (\(battery)) — click to choose device"
+                } else {
+                    self.title = shortName
+                    self.view.toolTip = "Output: \(device.name) — click to choose device"
+                }
                 self.view.setAccessibilityLabel("Audio Output: \(device.name)")
-                self.view.toolTip = "Output: \(device.name) — tap to switch"
             }
         }
     }
@@ -168,14 +282,57 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem {
         }
         guard status == noErr else { return [] }
 
+        let btBatteries = bluetoothBatteryMap()
         return deviceIDs.compactMap { deviceID in
             guard outputChannelCount(for: deviceID) > 0,
                   let name = deviceName(for: deviceID) else {
                 return nil
             }
             let transport = transportType(for: deviceID)
-            return OutputDevice(id: deviceID, name: name, transportType: transport)
+            let isBT = transport == kAudioDeviceTransportTypeBluetooth
+                || transport == kAudioDeviceTransportTypeBluetoothLE
+                || name.lowercased().contains("airpods")
+            let battery = isBT ? matchBluetoothBattery(for: name, map: btBatteries) : nil
+            return OutputDevice(id: deviceID, name: name, transportType: transport, batterySummary: battery)
         }
+    }
+
+    /// Reads connected Bluetooth/AirPods battery percentages directly from IOKit HID registry (zero subprocesses, zero polling).
+    private static func bluetoothBatteryMap() -> [(name: String, summary: String)] {
+        var results: [(name: String, summary: String)] = []
+        guard let matching = IOServiceMatching("AppleDeviceManagementHIDEventService") else { return results }
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
+            return results
+        }
+        defer { IOObjectRelease(iterator) }
+
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+            var propsRef: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                  let dict = propsRef?.takeRetainedValue() as? [String: Any] else { continue }
+            guard let product = dict["Product"] as? String, !product.isEmpty else { continue }
+            if let pct = dict["BatteryPercent"] as? Int, (0...100).contains(pct) {
+                results.append((name: product, summary: "\(pct)%"))
+            } else if let left = dict["BatteryPercentLeft"] as? Int, let right = dict["BatteryPercentRight"] as? Int {
+                let minPct = min(left, right)
+                results.append((name: product, summary: "\(minPct)%"))
+            }
+        }
+        return results
+    }
+
+    private static func matchBluetoothBattery(for deviceName: String, map: [(name: String, summary: String)]) -> String? {
+        let lower = deviceName.lowercased()
+        if let exact = map.first(where: { $0.name.lowercased() == lower }) { return exact.summary }
+        if let partial = map.first(where: {
+            let n = $0.name.lowercased()
+            return lower.contains(n) || n.contains(lower)
+        }) {
+            return partial.summary
+        }
+        return nil
     }
 
     private static func outputChannelCount(for deviceID: AudioDeviceID) -> Int {
@@ -282,5 +439,84 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem {
             )
         }
         return status == noErr
+    }
+}
+
+private final class AudioOutputPickerViewController: NSViewController {
+    private let devices: [AudioOutputBarItem.OutputDevice]
+    private let activeID: AudioDeviceID?
+    private let onSelect: (AudioDeviceID) -> Void
+
+    init(devices: [AudioOutputBarItem.OutputDevice], activeID: AudioDeviceID?, onSelect: @escaping (AudioDeviceID) -> Void) {
+        self.devices = devices
+        self.activeID = activeID
+        self.onSelect = onSelect
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        let width: CGFloat = 276
+        let height: CGFloat = max(84, CGFloat(devices.count) * 32 + 48)
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+
+        let header = NSTextField(labelWithString: "Sound Output")
+        header.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        header.textColor = NSColor(white: 1.0, alpha: 0.92)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(header)
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+
+            stack.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -10),
+        ])
+
+        if devices.isEmpty {
+            let empty = NSTextField(labelWithString: "No output devices available.")
+            empty.font = NSFont.systemFont(ofSize: 11.5)
+            empty.textColor = NSColor(white: 1.0, alpha: 0.5)
+            stack.addArrangedSubview(empty)
+        } else {
+            for (idx, device) in devices.enumerated() {
+                let isActive = device.id == activeID
+                let prefix = isActive ? "✓ " : "   "
+                let suffix = device.batterySummary.map { " · \($0)" } ?? ""
+                let btn = NSButton(title: "\(prefix)\(device.name)\(suffix)", target: self, action: #selector(handlePick(_:)))
+                btn.tag = idx
+                btn.bezelStyle = .rounded
+                btn.alignment = .left
+                btn.lineBreakMode = .byTruncatingTail
+                btn.font = NSFont.systemFont(ofSize: 11.5, weight: isActive ? .semibold : .regular)
+                btn.contentTintColor = isActive ? NotchPalette.current.rim : NSColor(white: 1.0, alpha: 0.9)
+                btn.translatesAutoresizingMaskIntoConstraints = false
+                btn.heightAnchor.constraint(equalToConstant: 28).isActive = true
+                stack.addArrangedSubview(btn)
+                btn.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
+        }
+
+        view = root
+    }
+
+    @objc private func handlePick(_ sender: NSButton) {
+        guard devices.indices.contains(sender.tag) else { return }
+        onSelect(devices[sender.tag].id)
     }
 }

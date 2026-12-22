@@ -50,6 +50,11 @@ const NOTCH_ITEM_META = {
   notchMirror: { label: 'Mirror', iconOnly: false },
   notchClipboard: { label: 'Clips', iconOnly: false },
   notchMiniMedia: { label: 'Mini media', iconOnly: false },
+  notchRecentTray: { label: 'Recent', iconOnly: false },
+  notchAppVolume: { label: 'Mixer', iconOnly: false },
+  notchKeepAwake: { label: 'Awake', iconOnly: false },
+  notchRunawayAlert: { label: 'CPU Guard', iconOnly: false },
+  notchMeetingMode: { label: 'Meet', iconOnly: false },
 };
 
 function NotchItemIcon({ type }) {
@@ -118,6 +123,44 @@ function NotchItemIcon({ type }) {
           <path d="M6.25 11.75V4.5l6.5-1.5v7.25" />
           <circle cx="4.75" cy="11.75" r="1.5" />
           <circle cx="11.25" cy="10.25" r="1.5" />
+        </svg>
+      );
+    case 'notchRecentTray':
+      return (
+        <svg {...props}>
+          <rect x="2.25" y="4.5" width="9.5" height="8" rx="1.5" />
+          <path d="M4.75 4.5V3.5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1" />
+          <path d="m4.25 10.5 2-2 1.75 1.75 1.25-1.25 1.5 1.5" />
+        </svg>
+      );
+    case 'notchAppVolume':
+      return (
+        <svg {...props}>
+          <path d="M3 4.5h10M3 8h10M3 11.5h10" />
+          <circle cx="6" cy="4.5" r="1.25" fill="currentColor" stroke="none" />
+          <circle cx="10.5" cy="8" r="1.25" fill="currentColor" stroke="none" />
+          <circle cx="7.5" cy="11.5" r="1.25" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case 'notchKeepAwake':
+      return (
+        <svg {...props}>
+          <path d="M3 6h7.5v4.5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6Z" />
+          <path d="M10.5 7h1.25a1.5 1.5 0 0 1 0 3H10.5" />
+          <path d="M5 3.5c0-.6.5-.9.5-1.5M8 3.5c0-.6.5-.9.5-1.5" />
+        </svg>
+      );
+    case 'notchRunawayAlert':
+      return (
+        <svg {...props}>
+          <path d="M8.5 2.25c1.5 2 3.5 3.75 3.5 6.5a4 4 0 1 1-8 0c0-1.6.75-3 1.75-4 .1 1.1.75 1.75 1.5 1.75 0-1.75.5-3.25 1.25-4.25Z" />
+        </svg>
+      );
+    case 'notchMeetingMode':
+      return (
+        <svg {...props}>
+          <rect x="2" y="4.25" width="8.5" height="7.5" rx="1.6" />
+          <path d="m10.5 6.75 3.5-2v6.5l-3.5-2" />
         </svg>
       );
     default:

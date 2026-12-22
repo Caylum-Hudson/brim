@@ -4,6 +4,149 @@
 //
 
 import Cocoa
+import ImageIO
+import PDFKit
+import UniformTypeIdentifiers
+import Vision
+
+// MARK: - Smart File Utilities (Native ImageIO, PDFKit, Vision OCR, Zip)
+
+enum NotchFileUtilities {
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "webp", "tiff", "tif", "bmp", "gif"]
+    static let workQueue = DispatchQueue(label: "nz.caylum.brim.fileUtilities", qos: .userInitiated)
+
+    static func isImageFile(_ url: URL) -> Bool {
+        imageExtensions.contains(url.pathExtension.lowercased())
+    }
+
+    static func isPDFFile(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "pdf"
+    }
+
+    static func outputDirectory() -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BrimShelfOutput", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Compresses an image file to clean JPEG (max 1920px long edge) and strips all EXIF/GPS/camera metadata.
+    static func shrinkImageAndStripEXIF(url: URL, maxDimension: CGFloat = 1920, quality: CGFloat = 0.78) -> URL? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxDimension),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary)
+            ?? CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+
+        let baseName = url.deletingPathExtension().lastPathComponent
+        let stamp = Int(Date().timeIntervalSince1970) % 10000
+        let outURL = outputDirectory().appendingPathComponent("\(baseName)-clean-\(stamp).jpg")
+        guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        // Explicitly write clean properties without EXIF, GPS, TIFF, or MakerNote dictionaries.
+        let props: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: quality,
+            kCGImagePropertyExifDictionary: kCFNull as Any,
+            kCGImagePropertyGPSDictionary: kCFNull as Any,
+            kCGImagePropertyIPTCDictionary: kCFNull as Any,
+        ]
+        CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return outURL
+    }
+
+    /// Merges 2+ PDF files natively with PDFKit (zero third-party tools or cloud upload).
+    static func mergePDFs(urls: [URL]) -> URL? {
+        guard urls.count >= 2 else { return nil }
+        let merged = PDFDocument()
+        var pageIndex = 0
+        for url in urls {
+            guard let doc = PDFDocument(url: url) else { continue }
+            for i in 0..<doc.pageCount {
+                if let page = doc.page(at: i) {
+                    merged.insert(page, at: pageIndex)
+                    pageIndex += 1
+                }
+            }
+        }
+        guard pageIndex > 0 else { return nil }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HHmmss"
+        let outURL = outputDirectory().appendingPathComponent("Merged-\(formatter.string(from: Date())).pdf")
+        return merged.write(to: outURL) ? outURL : nil
+    }
+
+    /// Zips one or more files/folders into a single archive ready to drag into Mail/Slack/Discord.
+    static func zipFiles(urls: [URL]) -> URL? {
+        guard !urls.isEmpty else { return nil }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HHmmss"
+        let archiveName = urls.count == 1
+            ? "\(urls[0].deletingPathExtension().lastPathComponent).zip"
+            : "Brim-Archive-\(formatter.string(from: Date())).zip"
+        let outURL = outputDirectory().appendingPathComponent(archiveName)
+        try? FileManager.default.removeItem(at: outURL)
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        proc.arguments = ["-q", "-r", "-j", outURL.path] + urls.map(\.path)
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            return proc.terminationStatus == 0 && FileManager.default.fileExists(atPath: outURL.path) ? outURL : nil
+        } catch {
+            return nil
+        }
+    }
+
+    /// Runs on-device Apple Vision OCR on a CGImage and returns recognized text.
+    static func recognizeText(from cgImage: CGImage, completion: @escaping (String?) -> Void) {
+        workQueue.async {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            do {
+                try handler.perform([request])
+                let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                let joined = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                DispatchQueue.main.async {
+                    completion(joined.isEmpty ? nil : joined)
+                }
+            } catch {
+                DispatchQueue.main.async { completion(nil) }
+            }
+        }
+    }
+
+    static func recognizeText(fromFile url: URL, completion: @escaping (String?) -> Void) {
+        workQueue.async {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            recognizeText(from: cgImage, completion: completion)
+        }
+    }
+
+    static func recognizeText(fromImageData data: Data, completion: @escaping (String?) -> Void) {
+        workQueue.async {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            recognizeText(from: cgImage, completion: completion)
+        }
+    }
+}
 
 // MARK: - Shelf Model
 
@@ -264,6 +407,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
     private var pendingDragStart: NSPoint?
 
     private let pinButton = ShelfActionButton()
+    private let toolsButton = ShelfActionButton()
+    private var statusBadgeText: String?
+    private var statusResetWorkItem: DispatchWorkItem?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -279,6 +425,16 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
         pinButton.setAccessibilityLabel("Pin clipboard to shelf")
         addSubview(pinButton)
 
+        toolsButton.title = ""
+        toolsButton.isBordered = false
+        toolsButton.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "Smart Drop Actions")
+        toolsButton.toolTip = "Smart Actions: Shrink & Strip EXIF, Merge PDFs, Zip, or OCR Text"
+        toolsButton.target = self
+        toolsButton.action = #selector(openSmartActionsMenu(_:))
+        toolsButton.setAccessibilityLabel("Smart Drop Actions")
+        toolsButton.isHidden = true
+        addSubview(toolsButton)
+
         setContentHuggingPriority(.required, for: .vertical)
         setContentHuggingPriority(.defaultHigh, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -291,12 +447,16 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
     deinit {
         flashWorkItem?.cancel()
         flashWorkItem = nil
+        statusResetWorkItem?.cancel()
+        statusResetWorkItem = nil
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override var intrinsicContentSize: NSSize {
-        let pinReserve = Self.pinLeadingGap + Self.pinButtonSize + Self.outerPaddingX
+        let hasTools = !items.isEmpty
+        let buttonsWidth = hasTools ? (Self.pinButtonSize * 2 + 4) : Self.pinButtonSize
+        let pinReserve = Self.pinLeadingGap + buttonsWidth + Self.outerPaddingX
         if items.isEmpty {
             return NSSize(width: 112 + pinReserve, height: Self.barHeight)
         }
@@ -318,9 +478,17 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
 
     override func layout() {
         super.layout()
+        let y = (bounds.height - Self.pinButtonSize) / 2
         pinButton.frame = NSRect(
             x: bounds.width - Self.outerPaddingX - Self.pinButtonSize,
-            y: (bounds.height - Self.pinButtonSize) / 2,
+            y: y,
+            width: Self.pinButtonSize,
+            height: Self.pinButtonSize
+        )
+        toolsButton.isHidden = items.isEmpty
+        toolsButton.frame = NSRect(
+            x: pinButton.frame.minX - 4 - Self.pinButtonSize,
+            y: y,
             width: Self.pinButtonSize,
             height: Self.pinButtonSize
         )
@@ -332,7 +500,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
             chipRects = []
             return
         }
-        let available = max(0, pinButton.frame.minX - Self.pinLeadingGap - Self.outerPaddingX)
+        let trailingAnchor = toolsButton.isHidden ? pinButton.frame.minX : toolsButton.frame.minX
+        let available = max(0, trailingAnchor - Self.pinLeadingGap - Self.outerPaddingX)
         let gapTotal = CGFloat(max(0, items.count - 1)) * Self.chipGap
         let idealWidth = currentChipWidth(forCount: items.count)
         let fittedWidth = min(idealWidth, max(24, (available - gapTotal) / CGFloat(items.count)))
@@ -666,19 +835,179 @@ final class NotchFileShelfView: NSView, NSDraggingSource {
 
     override func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let index = chipIndex(at: point) {
-            removeItem(at: index)
-            return
-        }
+        let clickedIndex = chipIndex(at: point)
+        let menu = buildSmartActionsMenu(focusedIndex: clickedIndex)
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    @objc private func openSmartActionsMenu(_ sender: NSButton) {
+        let menu = buildSmartActionsMenu(focusedIndex: nil)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: sender)
+    }
+
+    private func buildSmartActionsMenu(focusedIndex: Int?) -> NSMenu {
         let menu = NSMenu()
+        let fileURLs: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0 { return url }
+            return nil
+        }
+        let imageFiles = fileURLs.filter(NotchFileUtilities.isImageFile)
+        let pdfFiles = fileURLs.filter(NotchFileUtilities.isPDFFile)
+        let hasPastedImage = items.contains { if case .image = $0 { return true }; return false }
+
+        if !imageFiles.isEmpty {
+            let shrink = menu.addItem(
+                withTitle: imageFiles.count == 1 ? "Shrink Image & Strip EXIF" : "Shrink \(imageFiles.count) Images & Strip EXIF",
+                action: #selector(shrinkStagedImagesAction),
+                keyEquivalent: ""
+            )
+            shrink.target = self
+            shrink.image = NSImage(systemSymbolName: "photo.badge.arrow.down", accessibilityDescription: nil)
+        }
+
+        if !imageFiles.isEmpty || hasPastedImage {
+            let ocr = menu.addItem(withTitle: "Grab Text (OCR → Clipboard)", action: #selector(ocrStagedImageAction), keyEquivalent: "")
+            ocr.target = self
+            ocr.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil)
+        }
+
+        if pdfFiles.count >= 2 {
+            let merge = menu.addItem(withTitle: "Merge \(pdfFiles.count) PDFs into 1", action: #selector(mergeStagedPDFsAction), keyEquivalent: "")
+            merge.target = self
+            merge.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+        }
+
+        if !fileURLs.isEmpty {
+            let zip = menu.addItem(
+                withTitle: fileURLs.count == 1 ? "Zip File" : "Zip \(fileURLs.count) Files",
+                action: #selector(zipStagedFilesAction),
+                keyEquivalent: ""
+            )
+            zip.target = self
+            zip.image = NSImage(systemSymbolName: "doc.zipper", accessibilityDescription: nil)
+
+            let airDrop = menu.addItem(withTitle: "AirDrop Staged Files", action: #selector(airDropStagedAction), keyEquivalent: "")
+            airDrop.target = self
+            airDrop.image = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right", accessibilityDescription: nil)
+        }
+
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+
+        if let idx = focusedIndex, items.indices.contains(idx) {
+            let remove = menu.addItem(withTitle: "Remove \"\(items[idx].displayName)\"", action: #selector(removeFocusedItemAction(_:)), keyEquivalent: "")
+            remove.tag = idx
+            remove.target = self
+        }
+
         let pin = menu.addItem(withTitle: "Pin Clipboard", action: #selector(pinClipboardAction), keyEquivalent: "")
         pin.target = self
         if !items.isEmpty {
-            menu.addItem(.separator())
             let clear = menu.addItem(withTitle: "Clear Shelf", action: #selector(clearAll), keyEquivalent: "")
             clear.target = self
         }
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        return menu
+    }
+
+    @objc private func removeFocusedItemAction(_ sender: NSMenuItem) {
+        removeItem(at: sender.tag)
+    }
+
+    @objc private func shrinkStagedImagesAction() {
+        let targets: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0, NotchFileUtilities.isImageFile(url) { return url }
+            return nil
+        }
+        guard !targets.isEmpty else { return }
+        NotchFileUtilities.workQueue.async { [weak self] in
+            let outputs = targets.compactMap { NotchFileUtilities.shrinkImageAndStripEXIF(url: $0) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !outputs.isEmpty else { return }
+                let shelfItems = outputs.map { url -> NotchShelfItem in
+                    let icon = NSWorkspace.shared.icon(forFile: url.path)
+                    icon.size = NSSize(width: 16, height: 16)
+                    return .file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)
+                }
+                self.addItems(shelfItems)
+                self.flashMintConfirmation()
+            }
+        }
+    }
+
+    @objc private func mergeStagedPDFsAction() {
+        let pdfs: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0, NotchFileUtilities.isPDFFile(url) { return url }
+            return nil
+        }
+        guard pdfs.count >= 2 else { return }
+        NotchFileUtilities.workQueue.async { [weak self] in
+            guard let merged = NotchFileUtilities.mergePDFs(urls: pdfs) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let icon = NSWorkspace.shared.icon(forFile: merged.path)
+                icon.size = NSSize(width: 16, height: 16)
+                self.addItems([.file(id: UUID(), url: merged, icon: icon, displayName: merged.lastPathComponent)])
+                self.flashMintConfirmation()
+            }
+        }
+    }
+
+    @objc private func zipStagedFilesAction() {
+        let files: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0 { return url }
+            return nil
+        }
+        guard !files.isEmpty else { return }
+        NotchFileUtilities.workQueue.async { [weak self] in
+            guard let archive = NotchFileUtilities.zipFiles(urls: files) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let icon = NSWorkspace.shared.icon(forFile: archive.path)
+                icon.size = NSSize(width: 16, height: 16)
+                self.addItems([.file(id: UUID(), url: archive, icon: icon, displayName: archive.lastPathComponent)])
+                self.flashMintConfirmation()
+            }
+        }
+    }
+
+    @objc private func ocrStagedImageAction() {
+        for item in items.reversed() {
+            switch item {
+            case .file(_, let url, _, _) where NotchFileUtilities.isImageFile(url):
+                NotchFileUtilities.recognizeText(fromFile: url) { [weak self] text in
+                    self?.finishOCR(text)
+                }
+                return
+            case .image(_, _, let data, _, _):
+                NotchFileUtilities.recognizeText(fromImageData: data) { [weak self] text in
+                    self?.finishOCR(text)
+                }
+                return
+            default:
+                continue
+            }
+        }
+    }
+
+    private func finishOCR(_ text: String?) {
+        guard let text, !text.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        let preview = text.count > 18 ? String(text.prefix(17)) + "…" : text
+        addItems([.text(id: UUID(), value: text, displayName: "OCR: \(preview)")])
+        flashMintConfirmation()
+    }
+
+    @objc private func airDropStagedAction() {
+        let files: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0 { return url }
+            return nil
+        }
+        guard !files.isEmpty else { return }
+        NotchAirDropView.performAirDrop(items: files)
     }
 
     override func otherMouseDown(with event: NSEvent) {

@@ -1,5 +1,7 @@
 import Cocoa
 import ApplicationServices
+import ImageIO
+import PDFKit
 import WebKit
 
 struct ResolvePageCheckboxSnapshot {
@@ -117,6 +119,8 @@ enum StudioControlChecks {
             didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
             guard let body = message.body as? [String:Any] else { replyHandler(false,nil); return }
             switch body["action"] as? String {
+            case "studioActive":
+                replyHandler(true, nil)
             case "palette":
                 guard let id = body["id"] as? String, body["reveal"] as? Bool == true,
                       NotchPalette.all.contains(where: { $0.id == id }) else { replyHandler(false,nil); return }
@@ -196,6 +200,8 @@ enum StudioControlChecks {
         var sessionResult: Bool?
         web.callAsyncJavaScript("""
             const wait = () => new Promise(resolve => setTimeout(resolve, 80));
+            const deviceBtns = document.querySelectorAll('.tutorial-modal .device-card');
+            if (deviceBtns.length !== 2) return false;
             document.querySelector('[aria-label="Close tutorial"]').click();
             await wait();
             const tabs = document.querySelectorAll('.studio-header nav button');
@@ -210,8 +216,22 @@ enum StudioControlChecks {
                     document.querySelectorAll('.theme-presets [aria-pressed="true"]').length !== 1 ||
                     getComputedStyle(tabs[0].parentElement).borderWidth !== '0px') return false;
             }
+            // Verify Touch Bar mode shows the bottom Touch Bar preview and hides Notch wings & File shelf;
+            // Notch mode removes the duplicate bar/wings preview while keeping the Notch layout toolbar.
+            if (document.querySelectorAll('.settings-device-grid .device-card').length !== 2) return false;
+            document.querySelectorAll('.settings-device-grid .device-card')[1].click();
+            await wait();
             tabs[0].click();
             await wait();
+            if (document.querySelector('.notch-wings-toggle') || document.querySelector('[aria-label="Add File shelf"]') || !document.querySelector('.touchbar-frame')) return false;
+            tabs[3].click();
+            await wait();
+            document.querySelectorAll('.settings-device-grid .device-card')[0].click();
+            await wait();
+            await wait();
+            tabs[0].click();
+            await wait();
+            if (!document.querySelector('.notch-wings-toggle') || !document.querySelector('[aria-label="Add File shelf"]') || document.querySelector('.touchbar-frame') || document.querySelector('.notch-preview-container')) return false;
             const key = document.querySelector('[aria-label="Add Study mode"]').closest('article').querySelector('.widget-face');
             const rect = key.getBoundingClientRect();
             function pointer(type, x, y) {
@@ -1207,6 +1227,89 @@ enum StudioControlChecks {
         testPB.setString("safe-clip", forType: .string)
         clipItem.captureClipboard(from: testPB)
         precondition(clipItem.clips == ["safe-clip"], "NotchClipboardBarItem must capture normal text clipboard entries")
+        testPB.clearContents()
+        testPB.setString("#83f5d6", forType: .string)
+        clipItem.captureClipboard(from: testPB)
+        if case .color(let hex, _, _, _)? = clipItem.entries.first?.kind {
+            precondition(hex.uppercased() == "#83F5D6", "NotchClipboardBarItem must classify hex colors")
+        } else {
+            preconditionFailure("NotchClipboardBarItem must classify hex color strings as .color")
+        }
+        testPB.clearContents()
+        testPB.setString("https://brim.app/docs", forType: .string)
+        clipItem.captureClipboard(from: testPB)
+        if case .link(let urlStr)? = clipItem.entries.first?.kind {
+            precondition(urlStr == "https://brim.app/docs")
+        } else {
+            preconditionFailure("NotchClipboardBarItem must classify URLs as .link")
+        }
+
+        // Daily Markdown export from Scratchpad into an isolated temp directory
+        let scratchDir = FileManager.default.temporaryDirectory.appendingPathComponent("brim-selftest-md-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: scratchDir) }
+        precondition(NotchScratchpadPopoverViewController.appendDailyMarkdown("First idea", baseDirectory: scratchDir))
+        precondition(NotchScratchpadPopoverViewController.appendDailyMarkdown("Second idea", baseDirectory: scratchDir))
+        let mdFiles = (try? FileManager.default.contentsOfDirectory(at: scratchDir, includingPropertiesForKeys: nil)) ?? []
+        precondition(mdFiles.count == 1 && mdFiles[0].pathExtension == "md")
+        let mdContent = (try? String(contentsOf: mdFiles[0], encoding: .utf8)) ?? ""
+        precondition(mdContent.contains("First idea") && mdContent.contains("Second idea"))
+
+        // Smart Drop Actions: shrink & strip EXIF, merge PDFs, zip files
+        let utilDir = FileManager.default.temporaryDirectory.appendingPathComponent("brim-selftest-util-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: utilDir) }
+        try? FileManager.default.createDirectory(at: utilDir, withIntermediateDirectories: true)
+        let imgRep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let srcImgURL = utilDir.appendingPathComponent("sample.png")
+        try? imgRep.representation(using: .png, properties: [:])?.write(to: srcImgURL)
+        let shrunkURL = NotchFileUtilities.shrinkImageAndStripEXIF(url: srcImgURL, maxDimension: 32)
+        precondition(shrunkURL != nil && shrunkURL!.pathExtension == "jpg", "shrinkImageAndStripEXIF must write a clean JPEG")
+        if let shrunkURL, let src = CGImageSourceCreateWithURL(shrunkURL as CFURL, nil),
+           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+            precondition(props[kCGImagePropertyGPSDictionary] == nil, "shrinkImageAndStripEXIF must strip GPS metadata")
+            try? FileManager.default.removeItem(at: shrunkURL)
+        }
+        let pdf1 = PDFDocument(); pdf1.insert(PDFPage(), at: 0)
+        let pdf2 = PDFDocument(); pdf2.insert(PDFPage(), at: 0)
+        let pdf1URL = utilDir.appendingPathComponent("a.pdf")
+        let pdf2URL = utilDir.appendingPathComponent("b.pdf")
+        precondition(pdf1.write(to: pdf1URL) && pdf2.write(to: pdf2URL))
+        let mergedURL = NotchFileUtilities.mergePDFs(urls: [pdf1URL, pdf2URL])
+        precondition(mergedURL != nil && PDFDocument(url: mergedURL!)?.pageCount == 2, "mergePDFs must combine 2 PDFs into 2 pages")
+        if let mergedURL { try? FileManager.default.removeItem(at: mergedURL) }
+        let zipURL = NotchFileUtilities.zipFiles(urls: [srcImgURL, pdf1URL])
+        precondition(zipURL != nil && FileManager.default.fileExists(atPath: zipURL!.path), "zipFiles must create a valid .zip archive")
+        if let zipURL { try? FileManager.default.removeItem(at: zipURL) }
+
+        // New Power Widgets: Recent Tray scanner, Keep Awake assertion, App Volume Mixer, Runaway App Monitor
+        let partialURL = utilDir.appendingPathComponent("pending.crdownload")
+        try? Data("tmp".utf8).write(to: partialURL)
+        let scanned = NotchRecentScanner.scanRecentFiles(limit: 6, directories: [(url: utilDir, screenshotsOnly: false)])
+        precondition(scanned.contains(where: { $0.name == "sample.png" }) && !scanned.contains(where: { $0.name == "pending.crdownload" }),
+                     "NotchRecentScanner must skip incomplete downloads")
+        precondition(ItemType.notchRecentTray.isNotchWidget && ItemType.notchAppVolume.isNotchWidget &&
+                     ItemType.notchKeepAwake.isNotchWidget && ItemType.notchRunawayAlert.isNotchWidget)
+        let _ = NotchRecentTrayBarItem(identifier: .init("simulator.notchRecentTray"))
+        let _ = NotchAppVolumeBarItem(identifier: .init("simulator.notchAppVolume"))
+        let keepAwake = NotchKeepAwakeBarItem(identifier: .init("simulator.notchKeepAwake"))
+        precondition(keepAwake.activate(durationMinutes: 30) && keepAwake.isAwakeActive, "NotchKeepAwakeBarItem must acquire IOPMAssertion")
+        keepAwake.deactivate()
+        precondition(!keepAwake.isAwakeActive, "NotchKeepAwakeBarItem must release IOPMAssertion cleanly")
+        let _ = NotchRunawayAlertBarItem(identifier: .init("simulator.notchRunawayAlert"))
+        let runawaySampler = RunawayAppSampler()
+        _ = runawaySampler.sampleTopApps(limit: 4)
+        let _ = AudioOutputBarItem(identifier: .init("simulator.audioOutput"))
+
+        // Meeting & Screen-Share Mode: local URL extraction, unsafe scheme rejection, and clean instantiation
+        precondition(ItemType.notchMeetingMode.isNotchWidget)
+        let zoomLink = MeetingLinkExtractor.extract(url: nil, location: "Join https://us02web.zoom.us/j/1234567890.", notes: nil)
+        precondition(zoomLink?.provider == "Zoom" && zoomLink?.url.host == "us02web.zoom.us")
+        let meetLink = MeetingLinkExtractor.extract(url: nil, location: nil, notes: "Call at https://meet.google.com/abc-defg-hij")
+        precondition(meetLink?.provider == "Meet")
+        let teamsLink = MeetingLinkExtractor.extract(url: URL(string: "https://teams.microsoft.com/l/meetup-join/19%3ameeting"), location: nil, notes: nil)
+        precondition(teamsLink?.provider == "Teams")
+        let unsafeLink = MeetingLinkExtractor.extract(url: URL(string: "file:///etc/passwd"), location: "javascript:alert(1)", notes: "https://example.org/not-a-meeting")
+        precondition(unsafeLink == nil, "MeetingLinkExtractor must reject non-http(s) and non-meeting URLs")
+        let _ = NotchMeetingModeBarItem(identifier: .init("simulator.notchMeetingMode"))
 
         // Nested group children must strip notchZone
         let nestedNotch = StudioStore.shared.safeItems([

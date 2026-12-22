@@ -526,6 +526,7 @@ final class StudioSimulator: NSPanel {
     // Notch Drop-Down state, monitors & timers
     private(set) var isNotchOpen = false
     private(set) var isPinned = false
+    private(set) var heldOpenForStudio = false
     private var summonedByHotkey = false
     private var hoverOpenTimer: Timer?
     private var hoverCloseTimer: Timer?
@@ -621,7 +622,7 @@ final class StudioSimulator: NSPanel {
                 if button.window === self { button.mouseUp(with: event) }
                 let enteredOrChangedSubmenu = TouchBarController.shared.studioGroupPath != groupPathBefore
                 let rowChanged = rowBefore !== self.row
-                if isNotchMode && isNotchOpen && !isPinned && !hasOpenPopover && !wasSlider && !expanded && !enteredOrChangedSubmenu && !rowChanged && (AppSettings.simulatorHideAfterTap || summonedByHotkey) {
+                if isNotchMode && isNotchOpen && !isPinned && !heldOpenForStudio && !hasOpenPopover && !wasSlider && !expanded && !enteredOrChangedSubmenu && !rowChanged && (AppSettings.simulatorHideAfterTap || summonedByHotkey) {
                     scheduleHideAfterTap()
                 }
                 return
@@ -1228,7 +1229,7 @@ final class StudioSimulator: NSPanel {
         dropCaret.removeFromSuperview()
         dropGlow?.removeFromSuperview()
         dropGlow = nil
-        if isNotchOpen && openedForEditor && !isPinned {
+        if isNotchOpen && openedForEditor && !isPinned && !heldOpenForStudio {
             if result == nil { collapseNotch(animated: true) }
             else { scheduleAutoCollapse(delay: 2.5) }
         }
@@ -1236,11 +1237,41 @@ final class StudioSimulator: NSPanel {
         return result
     }
 
+    func setStudioKeepOpen(_ active: Bool, screen: NSScreen? = nil) {
+        if active {
+            guard isNotchMode, AppSettings.simulatorEnabled, AppSettings.touchBarEnabled else { return }
+            heldOpenForStudio = true
+            hoverCloseTimer?.invalidate()
+            hoverCloseTimer = nil
+            hideAfterTapTimer?.invalidate()
+            hideAfterTapTimer = nil
+            let targetScreen = screen ?? activeNotchScreen ?? NotchGeometry.activeScreen()
+            if !isNotchOpen || (targetScreen != nil && activeNotchScreen != targetScreen) {
+                activeNotchScreen = targetScreen
+                expandNotch(animated: true, byHotkey: false)
+            }
+        } else {
+            let wasHeld = heldOpenForStudio
+            heldOpenForStudio = false
+            if wasHeld && isNotchMode && isNotchOpen && !isPinned && !hasOpenPopover && !editorDrag {
+                collapseNotch(animated: true)
+            }
+        }
+    }
+
+    func expandedNotchBottomY(for screen: NSScreen) -> CGFloat {
+        let geo = NotchGeometry.current(for: screen)
+        let style = resolvedNotchVisualStyle(for: geo)
+        return Self.notchExpandedFrame(for: geo, preferred: preferredWidth, style: style).minY
+    }
+
     func revealEditorPreview(animated: Bool = false) {
         guard isNotchMode else { return }
         activeNotchScreen = NotchGeometry.activeScreen()
         expandNotch(animated: animated)
-        scheduleAutoCollapse(delay: 3)
+        if !heldOpenForStudio {
+            scheduleAutoCollapse(delay: 3)
+        }
     }
 
     // Never arm hover-open while a mouse button is held down (for example,
@@ -1293,7 +1324,7 @@ final class StudioSimulator: NSPanel {
             if isPointerInsideExpandedNotch(mouse) {
                 hoverCloseTimer?.invalidate()
                 hoverCloseTimer = nil
-            } else if !isPinned && !hasOpenPopover && trackingButton == nil && !expanded && hoverCloseTimer == nil {
+            } else if !isPinned && !heldOpenForStudio && !hasOpenPopover && trackingButton == nil && !expanded && hoverCloseTimer == nil {
                 scheduleAutoCollapse(delay: 0.34)
             }
             return
@@ -1363,10 +1394,10 @@ final class StudioSimulator: NSPanel {
     }
 
     private func scheduleAutoCollapse(delay: TimeInterval) {
-        guard !isPinned, !hasOpenPopover else { return }
+        guard !isPinned, !heldOpenForStudio, !hasOpenPopover else { return }
         hoverCloseTimer?.invalidate()
         hoverCloseTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            guard let self, self.isNotchMode, self.isNotchOpen, !self.isPinned, !self.hasOpenPopover else { return }
+            guard let self, self.isNotchMode, self.isNotchOpen, !self.isPinned, !self.heldOpenForStudio, !self.hasOpenPopover else { return }
             self.hoverCloseTimer = nil
             guard self.trackingButton == nil, !self.expanded else { return }
             if self.isPointerInsideExpandedNotch(NSEvent.mouseLocation) {
@@ -1377,10 +1408,10 @@ final class StudioSimulator: NSPanel {
     }
 
     private func scheduleHideAfterTap() {
-        guard !isPinned, !hasOpenPopover else { return }
+        guard !isPinned, !heldOpenForStudio, !hasOpenPopover else { return }
         hideAfterTapTimer?.invalidate()
         hideAfterTapTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
-            guard let self, self.isNotchMode, self.isNotchOpen, !self.isPinned, !self.hasOpenPopover, self.trackingButton == nil else { return }
+            guard let self, self.isNotchMode, self.isNotchOpen, !self.isPinned, !self.heldOpenForStudio, !self.hasOpenPopover, self.trackingButton == nil else { return }
             self.collapseNotch(animated: true)
         }
     }
@@ -1851,6 +1882,7 @@ final class StudioSimulator: NSPanel {
         removeAllMonitors()
         hotKeyManager?.unregister()
         isNotchOpen = false
+        heldOpenForStudio = false
         isMouseInHotzone = false
         summonedByHotkey = false
         if isPinned {

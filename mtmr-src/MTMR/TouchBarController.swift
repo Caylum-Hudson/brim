@@ -127,13 +127,25 @@ extension ItemType {
             return "com.toxblh.mtmr.notchClipboard."
         case .notchMiniMedia:
             return "com.toxblh.mtmr.notchMiniMedia."
+        case .notchRecentTray:
+            return "com.toxblh.mtmr.notchRecentTray."
+        case .notchAppVolume:
+            return "com.toxblh.mtmr.notchAppVolume."
+        case .notchKeepAwake:
+            return "com.toxblh.mtmr.notchKeepAwake."
+        case .notchRunawayAlert:
+            return "com.toxblh.mtmr.notchRunawayAlert."
+        case .notchMeetingMode:
+            return "com.toxblh.mtmr.notchMeetingMode."
         }
     }
 
     var isNotchWidget: Bool {
         switch self {
         case .notchProfile, .notchPin, .notchFileShelf, .notchAirDrop,
-             .notchScratchpad, .notchMirror, .notchClipboard, .notchMiniMedia:
+             .notchScratchpad, .notchMirror, .notchClipboard, .notchMiniMedia,
+             .notchRecentTray, .notchAppVolume, .notchKeepAwake, .notchRunawayAlert,
+             .notchMeetingMode:
             return true
         default:
             return false
@@ -865,6 +877,16 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = NotchClipboardBarItem(identifier: identifier)
         case .notchMiniMedia:
             barItem = NotchMiniMediaBarItem(identifier: identifier)
+        case .notchRecentTray:
+            barItem = NotchRecentTrayBarItem(identifier: identifier)
+        case .notchAppVolume:
+            barItem = NotchAppVolumeBarItem(identifier: identifier)
+        case .notchKeepAwake:
+            barItem = NotchKeepAwakeBarItem(identifier: identifier)
+        case .notchRunawayAlert:
+            barItem = NotchRunawayAlertBarItem(identifier: identifier)
+        case .notchMeetingMode:
+            barItem = NotchMeetingModeBarItem(identifier: identifier)
         }
 
         let isGroup: Bool = {

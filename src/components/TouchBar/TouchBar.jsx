@@ -61,7 +61,7 @@ function NotchWingZone({
   );
 }
 
-export default function TouchBar({liveNotch, previewing, onPreview, dockPreview = {apps: [], preferredWidth: null}}) {
+export default function TouchBar({liveNotch, showNotchFeatures = true, previewing, onPreview, dockPreview = {apps: [], preferredWidth: null}}) {
   const { undo, redo, canUndo, canRedo, items, rootItems, selectItem, selectedItemId, removeItem, addItem, reorderItems, clearNotchWings, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { keepControlStrip, updateKeepControlStrip, native, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled, previewScalePercent = 100, updatePreviewScalePercent } = useRuntimePermissions();
   const { active: draggedThing } = useDndContext();
@@ -240,17 +240,19 @@ export default function TouchBar({liveNotch, previewing, onPreview, dockPreview 
 
   const compactToolbar = containerWidth < 970;
   const autoPlaceButton = <button type="button" className="auto-place-button" disabled={!barItems.length} onClick={autoPlaceItems} title="Align the edge items with the usable bar edges and divide remaining space into equal interior gaps. Keeps item sizes and can be undone.">Auto-place evenly</button>;
+  const itemChipLabel = item => item.title?.trim() || item.type.replace(/^notch/, '');
   return (
-    <div className="touchbar-container" ref={containerRef}>
+    <div className={`touchbar-container ${liveNotch ? 'is-live-notch-toolbar' : ''}`} ref={containerRef}>
       <div className="layout-heading"><strong>{liveNotch?'Notch layout':'Touch Bar preview'}</strong>
+        {liveNotch && <span className="notch-live-badge"><span className="notch-live-dot" aria-hidden="true"/>Open at top of screen</span>}
         {onPreview && <button type="button" className="live-button" onClick={onPreview} disabled={!rootItems.length} title="Show the current layout on your Mac for three seconds"><span aria-live="polite">{previewing?'Previewing…':'Preview on Mac'}</span></button>}
         <span className="item-count">{barItems.length} {barItems.length===1?'widget':'widgets'}</span>
-        <button
+        {showNotchFeatures && <button
           type="button"
           className="notch-wings-toggle"
           aria-pressed={notchWingsOpen}
           onClick={() => setNotchWingsOpen(open => !open)}
-          title="Show or hide the customizable Notch Left and Right Wings"
+          title={liveNotch ? 'Edit or remove placed notch widgets and wings' : 'Show or hide the customizable Notch Left and Right Wings'}
         >
           <span className="notch-wings-toggle-glyph" aria-hidden="true">
             <svg width="14" height="10" viewBox="0 0 14 10" fill="none">
@@ -260,7 +262,7 @@ export default function TouchBar({liveNotch, previewing, onPreview, dockPreview 
           </span>
           <span>Notch wings</span>
           {hasCustomWings && <span className="notch-wings-count">{wingItemCount}</span>}
-        </button>
+        </button>}
         {!compactToolbar && <StripButton/>}
         <div className="history-tools" role="group" aria-label="Edit history">
           <button type="button" disabled={!canUndo} onClick={undo} title="Undo" aria-label="Undo"><StudioIcon name="undo"/></button>
@@ -275,11 +277,47 @@ export default function TouchBar({liveNotch, previewing, onPreview, dockPreview 
         {gap !== null && <><label>Gap <input aria-label="Consistent spacing gap" type="number" min="0" max="64" step="1" value={gap} onChange={event => applySpacing(event.target.value)}/> units</label><button onClick={()=>applySpacing(gap,true)}>Space all evenly</button></>}
         <span>{gap !== null ? 'Snap within 10 units of a neighbour; drag farther away to place freely.' : 'Enable to use equal gaps with optional free placement.'}</span>
       </div>
-      <label className="preview-calibration-control">Preview width <span>{Math.min(100, previewScalePercent)}%</span><input aria-label="Preview width" type="range" min="50" max="100" step="5" value={Math.min(100, previewScalePercent)} onChange={event=>updatePreviewScalePercent?.(+event.target.value)}/><small>At 100%, the Touch Bar preview fills the available width. The bar and its controls keep their proportions.</small></label>
+      {!liveNotch && <label className="preview-calibration-control">Preview width <span>{Math.min(100, previewScalePercent)}%</span><input aria-label="Preview width" type="range" min="50" max="100" step="5" value={Math.min(100, previewScalePercent)} onChange={event=>updatePreviewScalePercent?.(+event.target.value)}/><small>At 100%, the Touch Bar preview fills the available width. The bar and its controls keep their proportions.</small></label>}
 
       {spacingError && <p className="layout-warning" role="alert">{spacingError}</p>}
       </div></details></div>
-      {notchWingsOpen && (
+      {liveNotch && showNotchFeatures && notchWingsOpen && (
+        <div className="notch-live-items-strip" aria-label="Placed notch widgets">
+          <div className="notch-live-items-list">
+            {leftWingItems.length > 0 && <span className="notch-zone-label">Left wing</span>}
+            {leftWingItems.map(item => (
+              <button type="button" key={item.id} className={`notch-item-chip ${selectedItemId === item.id ? 'selected' : ''}`}
+                onClick={() => selectItem(item.id)} onContextMenu={e => handleContextMenu(e, item.id)}>
+                <span>{itemChipLabel(item)}</span>
+              </button>
+            ))}
+            {rightWingItems.length > 0 && <span className="notch-zone-label">Right wing</span>}
+            {rightWingItems.map(item => (
+              <button type="button" key={item.id} className={`notch-item-chip ${selectedItemId === item.id ? 'selected' : ''}`}
+                onClick={() => selectItem(item.id)} onContextMenu={e => handleContextMenu(e, item.id)}>
+                <span>{itemChipLabel(item)}</span>
+              </button>
+            ))}
+            {barItems.length > 0 && <span className="notch-zone-label">Main row</span>}
+            {barItems.map(item => (
+              <button type="button" key={item.id} className={`notch-item-chip ${selectedItemId === item.id ? 'selected' : ''}`}
+                onClick={() => chooseControl(item)} onContextMenu={e => handleContextMenu(e, item.id)}>
+                <span>{itemChipLabel(item)}</span>
+              </button>
+            ))}
+            {!leftWingItems.length && !rightWingItems.length && !barItems.length && (
+              <span className="notch-zone-empty-note">Drag any widget up to your live notch at the top of the screen, or click one below to add it.</span>
+            )}
+          </div>
+          {hasCustomWings && (
+            <button type="button" className="notch-reset-button" onClick={clearNotchWings}
+              title="Clear custom wing items and revert to default Notch wings (undoable)">
+              Reset wings
+            </button>
+          )}
+        </div>
+      )}
+      {!liveNotch && showNotchFeatures && notchWingsOpen && (
         <div className="notch-preview-container" aria-label="Notch wings preview">
           <div className="notch-preview-header">
             <span className="notch-preview-caption">
@@ -330,11 +368,11 @@ export default function TouchBar({liveNotch, previewing, onPreview, dockPreview 
       {!precise && overlappingItems(renderItems,layoutOptions) && <p role="alert" className="layout-warning">Widgets overlap. Use Auto-place evenly or remove a widget.</p>}
       {placementError && <p className="layout-warning auto-place-feedback" role="alert">{placementError}</p>}
       {placementStatus && <p className="auto-place-feedback" role="status">{placementStatus}</p>}
-      {expanded && <div className="expanded-slider-preview">
+      {!liveNotch && expanded && <div className="expanded-slider-preview">
         <div className="expanded-slider-caption"><strong>{expanded.type === 'volume' ? 'Volume' : 'Brightness'} · expanded preview</strong><span>Preview only · adjust your Mac on the physical Touch Bar</span></div>
         <div className="preview-scale-stage" style={{...previewScaleStyle,width:previewOuterWidth}}><div className="touchbar-frame preview-projected" style={{width:previewWidth}}><div className="touchbar-screen preview-projected expanded-slider-bar" style={{width:previewWidth,height:NATIVE_PREVIEW_HEIGHT}}><button onClick={()=>setPreviewId(null)} aria-label="Close expanded slider preview">‹ Back</button><div className="expanded-slider-center"><ControlIcon type={expanded.type === 'volume' ? 'mute' : 'brightnessDown'}/><input aria-label={`${expanded.type} slider preview`} type="range" min="0" max="100" value={previewValue} onChange={event=>setPreviewValue(+event.target.value)}/><ControlIcon type={expanded.type === 'volume' ? 'volumeUp' : 'brightnessUp'}/></div></div></div></div>
       </div>}
-      {!expanded && <>
+      {!liveNotch && !expanded && <>
       {showControlStrip && controlStripExpanded ? (
         <div className="control-strip-expanded-stage">
           <div className="expanded-slider-caption control-strip-stage-header"><strong>macOS Control Strip · expanded</strong><span>Apple-style layout preview only · controls do not change your Mac</span><button type="button" onClick={()=>updateKeepControlStrip?.(false)} aria-label="Remove macOS Control Strip">Remove</button></div>

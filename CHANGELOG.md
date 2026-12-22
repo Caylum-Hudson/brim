@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.22.0 — 58 native widgets, Touch Bar & Notch separation, auto-open Studio notch & everyday power tools · 23 December 2026
+
+- **Touch Bar & Notch Separation:** Pick **Mac with a Notch** or **Mac with a Touch Bar** on first launch (or switch anytime under **Settings → Your Mac & Notch features**). Touch Bar mode hides Notch-only widgets and wings by default while keeping the bottom Touch Bar preview, macOS Control Strip, and per-app native Touch Bar (`⌘B`) intact — and lets you reveal Notch features anytime or carry your exact layout over when upgrading to a Notch MacBook.
+- **Live Notch Studio Auto-Open & Zero Window Overlap:** When editing on the **Studio** tab in Notch mode, Brim automatically opens your real Mac notch at the top of the screen, nudges the Brim window cleanly below it so no text or controls are obscured, and removes the redundant fake Touch Bar/wings duplicate inside the window.
+- **5 Brand-New Native Power Widgets (58 total, 0% idle CPU):**
+  - **Recent Tray (`notchRecentTray`):** On-demand preview of your 6 newest Screenshots & Downloads with direct drag-out, Copy, on-device Vision OCR, AirDrop, and Move to Trash.
+  - **Meeting & Screen-Share Mode (`notchMeetingMode`):** 1-click Zoom/Meet/Teams/Webex/FaceTime join from local macOS Calendar (`EventKit`, zero logins), event-driven CoreAudio/CoreMediaIO live call & mic mute controls, and 1-click **Screen-Share Safe Mode** (hides Desktop icons + enables DND, auto-restores cleanly).
+  - **Per-App Volume Mixer (`notchAppVolume`):** Master slider/mute, live Spotify/Music/VLC sliders, and macOS 14.2+ CoreAudio per-app mute taps.
+  - **Keep Awake (`notchKeepAwake`):** Native `IOPMAssertion` Caffeine timer (30m, 1h, 2h, indefinite, or off).
+  - **CPU Guard (`notchRunawayAlert`):** On-demand Darwin `proc_pidinfo` runaway-app monitor (>85% CPU) with 1-click Quit and Option-click Force Quit.
+- **Upgraded Everyday Shelf & Audio Tools:**
+  - **File Shelf Smart Drop Actions:** Native `ImageIO` Shrink & Strip EXIF/GPS, `PDFKit` Merge PDFs, `/usr/bin/zip` archive, and Apple `Vision` OCR directly from the shelf wand button or context menu.
+  - **Rich 20-Item Clipboard & Capture-to-Notes Scratchpad:** Clipboard now supports image thumbnails, hex color swatches, clickable links, persistent pinned snippets, live search, and Plain Text mode (still skipping password managers). Scratchpad adds 1-click export to **Apple Notes**, **Reminders**, and **Daily Markdown** (`~/Documents/Brim Notes/YYYY-MM-DD.md`).
+  - **Event-Driven Audio Output Picker:** Replaced polling with CoreAudio listeners, added live Bluetooth/AirPods battery readout, and upgraded click to a 1-click output picker popover.
+- **Updated Landing Page & README:** Added interactive physical Touch Bar showcase, fresh Touch Bar mode screenshot (`brim-touchbar.jpg`), and clear Touch Bar → Notch upgrade messaging.
+
 ## 0.21.0 — Redesigned Brim editor, three coordinated palettes & live notch drag-and-drop · 22 December 2026
 
 - **Ground-up Brim Redesign:** Replaced the old card-and-sidebar layout with a full-width tactile widget library, curved notch-shaped top navigation tabs, and crisp vector widget symbols across Studio, Browse, Settings, Tips, and the first-launch Tutorial.

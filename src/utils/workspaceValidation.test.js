@@ -258,6 +258,11 @@ test('notch wing placement validates top-level types, rejects invalid zones and 
     'notchMirror',
     'notchClipboard',
     'notchMiniMedia',
+    'notchRecentTray',
+    'notchAppVolume',
+    'notchKeepAwake',
+    'notchRunawayAlert',
+    'notchMeetingMode',
   ];
 
   const ok = validWorkspace();

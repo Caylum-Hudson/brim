@@ -40,6 +40,11 @@ const NOTCH_WING_LABELS = {
   notchMirror: 'Mirror',
   notchClipboard: 'Clips',
   notchMiniMedia: 'Mini media',
+  notchRecentTray: 'Recent',
+  notchAppVolume: 'Mixer',
+  notchKeepAwake: 'Awake',
+  notchRunawayAlert: 'CPU Guard',
+  notchMeetingMode: 'Meet',
 };
 const wingZoneForDropId = (id) =>
   id === NOTCH_LEFT_WING_ID ? 'leftWing' : id === NOTCH_RIGHT_WING_ID ? 'rightWing' : null;
@@ -58,7 +63,7 @@ function WidgetSheet({warning}) {
   </dialog>;
 }
 
-export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial, liveNotch, onFeedback} = {}) {
+export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial, liveNotch, showNotchFeatures = true, onFeedback} = {}) {
   const { native, updateKeepControlStrip, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const {
     addItem, selectItem, items, rootItems, reorderItems, reorderRootItems, moveItem, updateItem, selectedItemId,
@@ -412,13 +417,13 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
     >
       <div className="app" data-notch={!!liveNotch}>
         <main className="app-main">
-          <div className="control-library"><Palette layoutTools={layoutTools} onTutorial={onTutorial} liveNotch={liveNotch}/></div>
+          <div className="control-library"><Palette layoutTools={layoutTools} onTutorial={onTutorial} liveNotch={liveNotch} showNotchFeatures={showNotchFeatures}/></div>
           {selectedItemId && (items.some(item => item.id === selectedItemId) || rootItems.some(item => item.id === selectedItemId && item.notchZone)) &&
             <WidgetSheet key={selectedItemId} warning={warning}/>}
         </main>
         <div className="touchbar-wrapper">
           {warning && !selectedItemId && <p className="layout-warning" role="alert">{warning}</p>}
-          <TouchBar liveNotch={liveNotch} previewing={previewing} onPreview={notchBridge && previewNotch} key={JSON.stringify([profileId,...groupPath])} dockPreview={dockPreview} />
+          <TouchBar liveNotch={liveNotch} showNotchFeatures={showNotchFeatures} previewing={previewing} onPreview={notchBridge && previewNotch} key={JSON.stringify([profileId,...groupPath])} dockPreview={dockPreview} />
         </div>
       </div>
       <DragOverlay dropAnimation={null}>

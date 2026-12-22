@@ -58,6 +58,11 @@ const symbols = {
   notchScratchpad:'M4 4h16v12l-4 4H4ZM4 9h16m0 7h-4v4',
   notchMirror:'M19 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM12 17v4m-4 0h8m-8-11 3-3',
   notchClipboard:'M8 5H5v16h14V5h-3M9 3h6v4H9Zm0 9h6m-6 4h4',
+  notchRecentTray:'M3 7h14v12H3Zm4-3h12a2 2 0 0 1 2 2v10M5 16l3.5-3.5L11 15l2-2 3 3',
+  notchAppVolume:'M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4',
+  notchKeepAwake:'M4 9h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9Zm12 1h2a2.5 2.5 0 0 1 0 5h-2M8 5c0-1 1-1.5 1-2.5M12 5c0-1 1-1.5 1-2.5',
+  notchRunawayAlert:'M12.5 3c2.5 3 5.5 5.5 5.5 9.5a6 6 0 1 1-12 0c0-2.4 1.2-4.5 2.8-6 .2 1.6 1.2 2.5 2.2 2.5 0-2.6.8-4.5 1.5-6Z',
+  notchMeetingMode:'M3 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm14 3.5 6-3.5v10l-6-3.5',
 };
 export default function WidgetSymbol({name,size=22}) {
   if (name === 'study' || name === 'work') return <StudioIcon name={name} size={size}/>;

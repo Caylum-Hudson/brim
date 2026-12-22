@@ -10,7 +10,7 @@ import {hiddenControlPacks, normalizeControlPackPreferences, visibleControlPacks
 import {getControlStatus} from '../../data/controlAvailability';
 import './Palette.css';
 
-export default function Palette({layoutTools, onTutorial, liveNotch}) {
+export default function Palette({layoutTools, onTutorial, liveNotch, showNotchFeatures = true}) {
   const {addItem} = useApp();
   const [query, setQuery] = useState('');
   const [prefs, setPrefs] = useState(() => {
@@ -30,8 +30,9 @@ export default function Palette({layoutTools, onTutorial, liveNotch}) {
   const mine = custom.enabled ? custom.widgets.filter(w=>('my widgets '+w.name+' '+shortcut(w)).toLowerCase().includes(search)) : [];
   const sessions = ['Study','Work'].filter(name =>
     (name.toLowerCase()+' mode session focus launch apps websites shortcuts do not disturb battery desktop space').includes(search));
-  const groups = filter(visibleControlPacks(prefs));
-  const hidden = filter(hiddenControlPacks(prefs));
+  const allowPack = pack => showNotchFeatures || pack.id !== 'notch';
+  const groups = filter(visibleControlPacks(prefs).filter(allowPack));
+  const hidden = filter(hiddenControlPacks(prefs).filter(allowPack));
   const toggle = (field,key) => setPrefs(current => ({...current, [field]: current[field].includes(key)
     ? current[field].filter(id=>id!==key) : [...current[field],key]}));
   const renderGroup = (pack, isHidden=false) => (

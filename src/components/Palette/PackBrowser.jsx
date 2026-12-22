@@ -4,7 +4,7 @@ import {controlPacks, normalizeControlPackPreferences} from '../../data/controlP
 import WidgetSymbol from '../WidgetSymbol';
 import './Palette.css';
 
-export default function PackBrowser() {
+export default function PackBrowser({showNotchFeatures = true, onShowNotchFeatures, onOpenSettings} = {}) {
   const [query,setQuery] = useState('');
   const [sort,setSort] = useState('alphabetical');
   const [preferences,setPreferences] = useState(() => {
@@ -16,7 +16,7 @@ export default function PackBrowser() {
     catch { console.warn('Could not save widget pack preferences.'); }
   }, [preferences]);
   const search = query.trim().toLowerCase();
-  const packs = controlPacks.filter(pack => [pack.label,pack.description,...pack.controls.map(item=>item.label)].some(value=>value.toLowerCase().includes(search))).sort((a,b)=>{
+  const packs = controlPacks.filter(pack => (showNotchFeatures || pack.id !== 'notch') && [pack.label,pack.description,...pack.controls.map(item=>item.label)].some(value=>value.toLowerCase().includes(search))).sort((a,b)=>{
     if (sort === 'most') return b.controls.length-a.controls.length || a.label.localeCompare(b.label);
     if (sort === 'recent') return (preferences.addedAt[b.id] || 0)-(preferences.addedAt[a.id] || 0) || a.label.localeCompare(b.label);
     return a.label.localeCompare(b.label);
@@ -74,6 +74,16 @@ export default function PackBrowser() {
       {!packs.length && <p className="pack-browser-note" role="status">
         No packs match “{query}”. <button onClick={()=>setQuery('')}>Clear search</button>
       </p>}
+      {!showNotchFeatures && <div className="pack-notch-hidden-banner">
+        <div>
+          <strong>Notch &amp; Shelf widgets are hidden in Touch Bar mode</strong>
+          <p>Turn on Notch features anytime to unlock File Shelf, Recent Tray, AirDrop, Camera Mirror, and Meeting Mode.</p>
+        </div>
+        <div className="pack-notch-hidden-actions">
+          {onShowNotchFeatures && <button type="button" className="primary" onClick={onShowNotchFeatures}>Show Notch features</button>}
+          {onOpenSettings && <button type="button" onClick={onOpenSettings}>Open Settings</button>}
+        </div>
+      </div>}
     </div>
   </main>;
 }

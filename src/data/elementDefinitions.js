@@ -468,6 +468,56 @@ export const elementTypes = {
       width: 108,
     },
   },
+  notchRecentTray: {
+    type: 'notchRecentTray',
+    category: 'plugins',
+    label: 'Recent tray',
+    icon: 'photo.stack',
+    defaultTitle: '',
+    defaultProps: {
+      width: 96,
+    },
+  },
+  notchAppVolume: {
+    type: 'notchAppVolume',
+    category: 'plugins',
+    label: 'App mixer',
+    icon: 'slider.horizontal.3',
+    defaultTitle: '',
+    defaultProps: {
+      width: 88,
+    },
+  },
+  notchKeepAwake: {
+    type: 'notchKeepAwake',
+    category: 'plugins',
+    label: 'Keep awake',
+    icon: 'cup.and.saucer.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 86,
+    },
+  },
+  notchRunawayAlert: {
+    type: 'notchRunawayAlert',
+    category: 'plugins',
+    label: 'CPU guard',
+    icon: 'flame.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 86,
+    },
+  },
+  notchMeetingMode: {
+    type: 'notchMeetingMode',
+    category: 'plugins',
+    label: 'Meeting mode',
+    icon: 'video.fill',
+    defaultTitle: '',
+    defaultProps: {
+      width: 96,
+    },
+  },
   nightShift: {
     type: 'nightShift',
     category: 'plugins',

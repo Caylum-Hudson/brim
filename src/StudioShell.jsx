@@ -13,6 +13,12 @@ import { normalizeSessionItems } from './utils/launchSession';
 import { workspaceImportError } from './utils/workspaceValidation';
 import { paletteFor, paletteTokens, palettes, withPalette } from './utils/themeTokens.js';
 import {
+  DEVICE_MODE_KEY,
+  NOTCH_FEATURES_KEY,
+  parseDeviceModeState,
+  selectDeviceMode,
+} from './utils/deviceMode.js';
+import {
   GITHUB_REPO_URL,
   STAR_PROMPT_KEY,
   completeStarPrompt,
@@ -364,6 +370,25 @@ export default function StudioShell() {
     writePreference('studio-liquid-glass',enabled?'on':'off');
     setGlass(enabled);
   }
+  const [devicePrefs,setDevicePrefs]=useState(()=>parseDeviceModeState(
+    readPreference(DEVICE_MODE_KEY),
+    readPreference(NOTCH_FEATURES_KEY),
+  ));
+  const {deviceMode, showNotchFeatures} = devicePrefs;
+  const chooseDeviceMode = useCallback((nextMode, syncSimulator = true) => {
+    const next = selectDeviceMode(nextMode);
+    writePreference(DEVICE_MODE_KEY, next.deviceMode);
+    writePreference(NOTCH_FEATURES_KEY, next.showNotchFeatures ? 'on' : 'off');
+    setDevicePrefs(next);
+    if (syncSimulator && native && enabled !== null) {
+      if (nextMode === 'touchbar' && simulator) toggleSimulator(false);
+      if (nextMode === 'notch' && !simulator) toggleSimulator(true);
+    }
+  }, [enabled, simulator, toggleSimulator]);
+  const setShowNotchFeatures = useCallback((visible) => {
+    writePreference(NOTCH_FEATURES_KEY, visible ? 'on' : 'off');
+    setDevicePrefs(current => ({...current, showNotchFeatures: visible}));
+  }, []);
   const [firstRun,setFirstRun]=useState(()=>native && !readPreference('studio-welcome-seen'));
   const [tutorialOpen,setTutorialOpen]=useState(false);
   const [starPrompt,setStarPrompt]=useState(()=>{
@@ -400,7 +425,16 @@ export default function StudioShell() {
     window.addEventListener('keydown',onEscape);
     return ()=>window.removeEventListener('keydown',onEscape);
   },[showTutorial,finishSetup]);
-  const liveNotch = native && simulator && enabled && simulatorPrefs.mode==='notch';
+  const liveNotch = native && showNotchFeatures && simulator && enabled && simulatorPrefs.mode==='notch';
+  useEffect(()=>{
+    const bridge = window.webkit?.messageHandlers?.brimNotch;
+    if (!bridge) return undefined;
+    const active = tab === 'Studio' && liveNotch && !showTutorial;
+    bridge.postMessage({action:'studioActive', active}).catch(()=>{});
+    return () => {
+      if (active) bridge.postMessage({action:'studioActive', active:false}).catch(()=>{});
+    };
+  },[tab, liveNotch, showTutorial]);
   const layoutTools = (
       <div className="studio-tools">
         <div className="profile-picker" ref={profileRef}>
@@ -474,21 +508,44 @@ export default function StudioShell() {
         <div className="tutorial-header">
           <div>
             <h2 id="tutorial-heading">Welcome to Brim</h2>
-            <p>Pick a widget in Studio to start your layout.</p>
+            <p>Choose your Mac to tailor Studio. You can switch anytime in Settings.</p>
           </div>
           <button type="button" className="plain" aria-label="Close tutorial" onClick={finishSetup}>×</button>
         </div>
-        <div className="drop-demo" aria-hidden="true">
+        <fieldset className="device-choice">
+          <legend>Which Mac are you using?</legend>
+          <div className="device-choice-grid">
+            <button type="button" className="device-card" aria-pressed={deviceMode==='notch'}
+              onClick={()=>chooseDeviceMode('notch')}>
+              <span className="device-glyph" aria-hidden="true">
+                <svg width="34" height="22" viewBox="0 0 34 22"><rect x="1.5" y="1.5" width="31" height="19" rx="3.5"/><path d="M12.5 1.5h9v3.5a1.5 1.5 0 0 1-1.5 1.5h-6a1.5 1.5 0 0 1-1.5-1.5v-3.5Z" fill="currentColor" stroke="none"/></svg>
+              </span>
+              <strong>Mac with a Notch</strong>
+              <span>Notch drop-down beside the camera with File Shelf, Recent Tray, Clipboard &amp; Meeting Mode.</span>
+            </button>
+            <button type="button" className="device-card" aria-pressed={deviceMode==='touchbar'}
+              onClick={()=>chooseDeviceMode('touchbar')}>
+              <span className="device-glyph" aria-hidden="true">
+                <svg width="34" height="22" viewBox="0 0 34 22"><rect x="1.5" y="6.5" width="31" height="9" rx="2.5"/><path d="M6 11h6M15 11h5M23 11h5"/></svg>
+              </span>
+              <strong>Mac with a Touch Bar</strong>
+              <span>Native physical Touch Bar editor. Notch-only widgets stay hidden — and upgrade with you later.</span>
+            </button>
+          </div>
+        </fieldset>
+        {deviceMode==='notch' && <div className="drop-demo" aria-hidden="true">
           <div className="demo-notch">
             <img src={allyIcon} width="20" alt=""/><span/><StudioIcon name="study"/>
           </div>
           <div className="demo-key"><StudioIcon name="study" size={22}/>
             <svg viewBox="0 0 14 18" width="14" height="18"><path d="M1 1v14l4-4 3 6 3-1-3-6h5Z"/></svg>
           </div>
-        </div>
+        </div>}
         <ol className="tutorial-steps">
-          <li><strong>Drag up to your notch</strong><p>With the notch enabled, drop a widget beside the camera or in the row below. Try it for three seconds. On a Touch Bar Mac, drag to the bottom preview instead.</p></li>
-          <li><strong>Make it yours</strong><p>Try <b>Study mode</b> to open apps, websites and a Focus shortcut together. Use <b>Default bar</b> for per-app layouts. Choose <b>Apply &amp; Save</b> to keep your changes.</p></li>
+          {deviceMode==='notch'
+            ? <li><strong>Drag up to your notch</strong><p>Drop a widget beside the camera or in the row below. Try it for three seconds, then choose <b>Apply &amp; Save</b>.</p></li>
+            : <li><strong>Build your Touch Bar</strong><p>Click or drag any widget onto the bottom preview, arrange spacing, and choose <b>Apply &amp; Save</b>. Notch-only tools stay hidden until you turn them on in <b>Settings</b>.</p></li>}
+          <li><strong>Make it yours</strong><p>Try <b>Study mode</b> to open apps, websites and a Focus shortcut together. Use <b>Default bar</b> for per-app layouts. If you ever upgrade from a Touch Bar Mac to a Notch Mac, your exact layout carries straight over.</p></li>
           <li className="tutorial-highlight"><strong>Keep an app’s native Touch Bar</strong><p>Open that app, click the Brim hat in the menu bar and choose <b>Use native bar in current app</b> (⌘B). To keep Apple’s expandable controls, enable <b>+ macOS Control Strip</b> in Studio.</p></li>
         </ol>
         <div className="tutorial-prefs">
@@ -523,11 +580,11 @@ export default function StudioShell() {
           controlStripBusy={controlStripBusy} layoutCapacity={layoutCapacity} systemMonitorPreviews={systemMonitorPreviews}
           activeStudioGroupPath={activeStudioGroupPath} activeRuntimeProfile={active} activeRuntimeEnabled={enabled===true}
           previewScalePercent={settings.previewScalePercent ?? 100} updatePreviewScalePercent={updatePreviewScalePercent}>
-          <AppContent layoutTools={layoutTools} onTutorial={()=>setTutorialOpen(true)} liveNotch={liveNotch} onFeedback={setStatus}/>
+          <AppContent layoutTools={layoutTools} onTutorial={()=>setTutorialOpen(true)} liveNotch={liveNotch} showNotchFeatures={showNotchFeatures} onFeedback={setStatus}/>
         </RuntimePermissionsProvider>
       </div>
     </>}
-    {tab==='Browse' && <PackBrowser/>}
+    {tab==='Browse' && <PackBrowser showNotchFeatures={showNotchFeatures} onShowNotchFeatures={()=>setShowNotchFeatures(true)} onOpenSettings={()=>changeTab('Settings')}/>}
     {tab==='Tips' && <TipsPage onNavigate={changeTab} onOpenTutorial={()=>setTutorialOpen(true)}/>}
     {tab==='Settings' && <main className="settings-page">
       <div className="settings-heading"><h1>Settings</h1><small>Brim · v{appMetadata.version}</small></div>
@@ -547,7 +604,23 @@ export default function StudioShell() {
           onChange={event=>chooseGlass(event.target.checked)}/></label>
         <label>Motion<select value={settings.motion} onChange={e=>setSettings(current=>({...current,motion:e.target.value}))}><option value="off">Off</option><option value="subtle">Subtle fade</option></select></label>
       </section>
-      {native && <section><h2>On-screen bar</h2>
+      <section><h2>Your Mac &amp; Notch features</h2>
+        <div className="device-choice-grid settings-device-grid" role="group" aria-label="Mac type">
+          <button type="button" className="device-card" aria-pressed={deviceMode==='notch'} onClick={()=>chooseDeviceMode('notch')}>
+            <strong>Mac with a Notch</strong>
+            <span>Shows Notch &amp; Shelf widgets, Notch wings, and the on-screen Notch Drop-Down.</span>
+          </button>
+          <button type="button" className="device-card" aria-pressed={deviceMode==='touchbar'} onClick={()=>chooseDeviceMode('touchbar')}>
+            <strong>Mac with a Touch Bar</strong>
+            <span>Clean physical Touch Bar workspace with Notch-only widgets hidden by default.</span>
+          </button>
+        </div>
+        <label>Show Notch features &amp; widgets
+          <input type="checkbox" role="switch" checked={showNotchFeatures} onChange={e=>setShowNotchFeatures(e.target.checked)}/>
+        </label>
+        <p>Reveal Notch &amp; Shelf widgets (File Shelf, Recent Tray, AirDrop, Camera Mirror, Meeting Mode) and Notch wings even in Touch Bar mode. Upgrade from a Touch Bar Mac to a Notch Mac anytime — your saved layouts carry right over.</p>
+      </section>
+      {native && (showNotchFeatures || simulator) && <section><h2>On-screen bar</h2>
         <label>Show Brim on screen
           <input type="checkbox" checked={simulator} disabled={simulatorBusy || enabled===null} onChange={e=>toggleSimulator(e.target.checked)}/>
         </label>

@@ -30,6 +30,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     private var releaseMonitor: Any?
     private var releaseTarget: [String:Any]?
     private var dragID: String?
+    private var studioTabActive = false
 
     /// Returns the path to bundled web app files, or nil if the bundle is incomplete.
     private var bundledWebAppURL: URL? {
@@ -159,13 +160,22 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
 
     // MARK: - NSWindowDelegate
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        if !compact { syncStudioNotchHold() }
+    }
+
     func windowDidResignKey(_ notification: Notification) {
-        if !compact { cancelNotchEditing() }
+        if !compact {
+            cancelNotchEditing()
+            TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
         if !compact {
+            studioTabActive = false
             cancelNotchEditing()
+            TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
             TouchBarController.shared.showPalette(.saved)
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: "brimNotch", contentWorld: .page)
         }
@@ -193,6 +203,30 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
         dragID = nil
     }
 
+    private func syncStudioNotchHold() {
+        guard studioTabActive, window?.isKeyWindow == true,
+              let panel = TouchBarController.shared.editorNotch else {
+            TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
+            return
+        }
+        panel.setStudioKeepOpen(true, screen: window?.screen)
+        ensureWindowClearsNotch(panel)
+    }
+
+    private func ensureWindowClearsNotch(_ panel: StudioSimulator) {
+        guard let win = window, let screen = win.screen, !win.styleMask.contains(.fullScreen) else { return }
+        let safeTopY = panel.expandedNotchBottomY(for: screen) - 10
+        var frame = win.frame
+        guard frame.maxY > safeTopY else { return }
+        let visibleMinY = screen.visibleFrame.minY
+        let maxHeight = max(win.minSize.height, safeTopY - visibleMinY)
+        if frame.height > maxHeight {
+            frame.size.height = maxHeight
+        }
+        frame.origin.y = max(visibleMinY, safeTopY - frame.height)
+        win.setFrame(frame, display: true, animate: true)
+    }
+
     func userContentController(_ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.webView === webView, message.frameInfo.isMainFrame,
@@ -202,6 +236,10 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
         let controller = TouchBarController.shared
         let id = body["id"] as? String
         switch action {
+        case "studioActive":
+            studioTabActive = body["active"] as? Bool == true
+            syncStudioNotchHold()
+            replyHandler(true, nil)
         case "palette":
             guard let id, let palette = NotchPalette.all.first(where: { $0.id == id }) else {
                 replyHandler(false, nil); return

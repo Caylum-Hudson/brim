@@ -342,6 +342,11 @@ enum ItemType: Decodable {
     case notchMirror
     case notchClipboard
     case notchMiniMedia
+    case notchRecentTray
+    case notchAppVolume
+    case notchKeepAwake
+    case notchRunawayAlert
+    case notchMeetingMode
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -434,6 +439,11 @@ enum ItemType: Decodable {
         case notchMirror
         case notchClipboard
         case notchMiniMedia
+        case notchRecentTray
+        case notchAppVolume
+        case notchKeepAwake
+        case notchRunawayAlert
+        case notchMeetingMode
     }
 
     init(from decoder: Decoder) throws {
@@ -660,6 +670,21 @@ enum ItemType: Decodable {
 
         case .notchMiniMedia:
             self = .notchMiniMedia
+
+        case .notchRecentTray:
+            self = .notchRecentTray
+
+        case .notchAppVolume:
+            self = .notchAppVolume
+
+        case .notchKeepAwake:
+            self = .notchKeepAwake
+
+        case .notchRunawayAlert:
+            self = .notchRunawayAlert
+
+        case .notchMeetingMode:
+            self = .notchMeetingMode
         }
     }
 }

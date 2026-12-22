@@ -52,7 +52,8 @@ for arch in "${architectures[@]}"; do
     -import-objc-header mtmr-src/MTMR/CBridge/TouchBarPrivateApi-Bridging.h \
     -F "$SDK/System/Library/PrivateFrameworks" -framework Cocoa -framework WebKit -framework Carbon \
     -framework IOKit -framework DFRFoundation -framework MultitouchSupport \
-    -framework CoreBrightness "${objects[@]}" "${swift_sources[@]}" -o "$directory/Brim" \
+    -framework CoreBrightness -framework Vision -framework PDFKit -framework CoreAudio \
+    -framework AudioToolbox -framework AVFoundation -framework EventKit -framework CoreMediaIO "${objects[@]}" "${swift_sources[@]}" -o "$directory/Brim" \
     2> "$OUT/compiler-$arch.log" || { tail -60 "$OUT/compiler-$arch.log" >&2; exit 1; }
   binaries+=("$directory/Brim")
 done
