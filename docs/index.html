@@ -3,234 +3,2057 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Brim for Mac — Free, open-source Notch shelf &amp; shortcut bar</title>
-  <meta name="description" content="Free, open-source (MIT) Dynamic Island &amp; Notch shelf + 53-widget shortcut bar for any Mac (macOS 13+). Drag-and-drop File Shelf, AirDrop, Clipboard, Study Sessions, and Touch Bar support.">
-  <meta property="og:title" content="Brim — Free, open-source Notch shelf &amp; shortcut bar for Mac">
-  <meta property="og:description" content="Drop files into your Mac notch, manage clipboard history, launch one-tap Study Sessions, and customize 53 widgets. Free forever, MIT open source, macOS 13+.">
+  <title>Brim — Your Mac notch, finally useful.</title>
+  <meta name="description" content="Drop a file beside the camera, grab a recent clip, or open your study setup in one tap. 53 native widgets, 3 coordinated palettes, 0% idle CPU. Free and open source (MIT) for macOS 13+.">
+  <meta property="og:title" content="Brim — Your Mac notch, finally useful.">
+  <meta property="og:description" content="Free, open-source (MIT) notch shelf and 53-widget shortcut bar for every Mac running macOS 13+.">
   <meta property="og:image" content="https://caylum-hudson.github.io/brim/screenshots/brim-studio.jpg">
-  <meta name="theme-color" content="#0d1116">
+  <meta name="theme-color" content="#0a0a0b">
   <link rel="icon" href="assets/studio.svg">
   <style>
-    * { box-sizing:border-box }
-    body { margin:0; background:#0d1116; color:#fafcfc; font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
-    header,main,footer { width:min(1120px,91%); margin:auto }
-    header,footer,.brand,nav { display:flex; align-items:center; gap:14px }
-    header,footer { justify-content:space-between; padding:22px 0; flex-wrap:wrap }
-    header { border-bottom:1px solid #2a3136 }
-    .brand { font-size:19px; letter-spacing:-.6px; font-weight:650 }
-    a { color:#8ef0d8; text-underline-offset:4px }
-    nav a { color:#d0d4d8; text-decoration:none; font-size:15px }
-    a:hover { text-decoration:underline }
-    a:focus-visible { outline:3px solid #8ef0d8; outline-offset:4px }
-    .hero { padding:clamp(38px,6vw,76px) 0 46px; text-align:center; background:radial-gradient(ellipse at 50% 25%,#358e7520,transparent 68%) }
-    .eyebrow { color:#8ef0d8; letter-spacing:1.5px; text-transform:uppercase; font-size:13px; font-weight:600 }
-    h1,h2,h3,p { margin:0 }
-    h1,h2 { letter-spacing:-.05em; line-height:1.05; text-wrap:balance }
-    h1 { font-size:clamp(42px,6.8vw,84px); margin:16px 0 22px }
-    h1 span { color:#8ef0d8 }
-    h2 { font-size:clamp(30px,4vw,48px); margin-bottom:18px }
-    h3 { font-size:20px; margin:16px 0 6px; letter-spacing:-.4px }
-    p { color:#bbc1c6 }
-    .hero p { max-width:680px; margin:auto; font-size:clamp(17px,2vw,20px) }
-    .actions { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; margin-top:28px }
-    .actions a { border:1px solid #3c454a; border-radius:10px; padding:12px 20px; font-weight:600; text-decoration:none; color:white }
-    .actions a:first-child { background:#8ef0d8; border-color:#8ef0d8; color:#0b1714 }
-    .actions a:hover { box-shadow:0 0 0 2px #71b3a3 }
-    .hero .requirements { font-size:14px; margin-top:16px; color:#9da5ab }
-    .preview { display:block; width:100%; height:auto; border:1px solid #3a4247; border-radius:18px; box-shadow:0 22px 60px #0006 }
-    section { margin:clamp(50px,7vw,88px) 0 }
-    ol { list-style:none; padding:0; display:grid; grid-template-columns:repeat(3,1fr); gap:28px; margin:32px 0 }
-    li { border-top:1px solid #2f363a; padding-top:22px }
-    li b { font-variant-numeric:tabular-nums; color:#ba9dfc }
-    li:nth-child(2) b { color:#ffb66b }
-    li:nth-child(3) b { color:#8ef0d8 }
-    .strip { padding:clamp(24px,5vw,50px); background:#161c20; border:1px solid #2b3338; border-radius:20px }
-    .strip p { max-width:680px; margin-bottom:18px }
-    footer { border-top:1px solid #2a3136; color:#bfc3c7; font-size:14px }
-    .footer-links { display:flex; align-items:center; gap:18px; flex-wrap:wrap }
-    .nav-star { padding:5px 11px; border:1px solid #3b4245; border-radius:999px; color:#fafcfc }
-    .nav-star:hover { border-color:#8ef0d8; text-decoration:none }
-    .star-note { text-align:center; font-size:14px; color:#9da5ab; margin:34px auto 12px; max-width:580px }
-    .first-open { padding:clamp(20px,4vw,36px); background:#161c20; border:1px solid #394247; border-radius:18px }
-    .first-open h3 { margin:0 0 10px; font-size:clamp(21px,3vw,26px) }
-    .first-open ol { display:block; list-style:decimal; padding-left:25px; margin:18px 0 }
-    .first-open li { border:0; padding:5px 0 5px 5px }
-    .first-open li::marker { color:#8ef0d8; font-weight:600 }
-    .glass { padding:clamp(18px,4vw,44px); border-radius:22px; border:1px solid #ffffff1f;
-      background:radial-gradient(ellipse at top left,#8ef0d81a,transparent 66%),linear-gradient(135deg,#182024,#12161d) }
-    .glass h2 { margin-top:12px }
-    .glass p { max-width:66ch; margin-bottom:22px }
-    .glass-links { display:flex; gap:12px 24px; flex-wrap:wrap; margin-top:22px }
-    .glass .preview { box-shadow:0 10px 28px #0004 }
-    .hero { padding-top:0 }
-    .notch-demo,.notch-demo img,.samples img { display:block; width:100% }
-    .notch-demo { margin:0 auto clamp(16px,3vw,42px) }
-    .palettes { border:0; padding:0; margin:0; min-width:0; text-align:center }
-    .palettes legend { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-    .palettes label { display:inline-flex; gap:6px; align-items:center; cursor:pointer; padding:9px clamp(4px,1vw,16px); font-size:15px; color:#d6dce1 }
-    .palettes label:has(:checked) { color:white; font-weight:700 }
-    .palettes input { accent-color:#83f5d6; margin:0 }
-    .palettes [value=iris] { accent-color:#dac0ff }
-    .palettes [value=daybreak] { accent-color:#ffbd7e }
-    .samples { background:#dddfe6; margin-top:14px; border-radius:12px; overflow:hidden; padding:0 2% }
-    .samples img { display:none }
-    .samples img:first-child { display:block }
-    .palettes:has(input:not([value=tide]):checked) img:first-child { display:none }
-    .palettes:has([value=iris]:checked) img:nth-child(2),.palettes:has([value=daybreak]:checked) img:last-child { display:block }
-    #sessions .examples { text-align:center }
-    code { overflow-wrap:anywhere }
-    .examples { margin:28px auto 0; max-width:660px; padding:0; border:0; min-width:0 }
-    .examples legend { font-size:14px; color:#c0cacf; margin:auto; padding-bottom:10px }
-    .example-bar { display:flex; justify-content:center; gap:5px; background:#050506; padding:8px; border:1px solid #3c4246; border-radius:14px; width:fit-content; max-width:100%; margin:auto }
-    .example-bar label { position:relative; cursor:pointer; color:#eee; padding:6px clamp(10px,3vw,30px); border-radius:6px; background:#2b2f33; font-size:16px; font-weight:550 }
-    .example-bar input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer }
-    .example-bar label:has(:checked) { background:#8ef0d8; color:#0d1c18 }
-    .example-bar label:focus-within { outline:2px solid white; outline-offset:2px }
-    .examples p { margin:12px auto 0; color:#e1e7e6; font-size:16px; max-width:520px; min-height:3.1em }
-    .example-work,.example-class { display:none }
-    .examples:has(#work:checked) .example-study,.examples:has(#class:checked) .example-study { display:none }
-    .examples:has(#work:checked) .example-work,.examples:has(#class:checked) .example-class { display:block }
-    @supports not selector(:has(*)) { .examples { display:none } }
-    nav { flex-wrap:wrap }
-    code { padding:2px 6px; border-radius:5px; background:#1e262b; color:#d8f8ee; font-size:14px }
-    @media(max-width:720px) { ol { grid-template-columns:1fr } .preview { border-radius:10px } nav { gap:10px } .brand { font-size:16px; gap:8px } }
-    @media(max-width:420px) { .example-bar label { font-size:14px } .hero h1 { font-size:36px } }
-    @media (prefers-reduced-motion: no-preference) {
-      .brand:hover img { animation: ally-tip .55s ease-in-out; }
-      @keyframes ally-tip {
-        0%, 100% { transform: rotate(0); }
-        33% { transform: rotate(10deg); }
-        68% { transform: rotate(-3deg); }
+    :root {
+      --bg: #0a0a0b;
+      --surface: #111113;
+      --surface-2: #17171a;
+      --border: rgba(255, 255, 255, 0.085);
+      --border-hi: rgba(255, 255, 255, 0.16);
+      --text: #f3f3f5;
+      --muted: #94969e;
+      --subtle: #6e707a;
+      --mint: #83f5d6;
+      --iris: #dac0ff;
+      --daybreak: #ffbd7e;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", ui-sans-serif, system-ui, sans-serif;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+      --spring: cubic-bezier(0.22, 1.15, 0.36, 1);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); color-scheme: dark; overflow-x: clip; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 16px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+    }
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+    img { max-width: 100%; display: block; }
+    svg.ic { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+    kbd {
+      display: inline-block; padding: 1px 6px; border-radius: 5px;
+      font-family: var(--mono); font-size: 12px; font-weight: 600; color: #e4e6ee;
+      background: #1c1d22; border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+    }
+    :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; border-radius: 6px; }
+
+    .skip {
+      position: fixed; left: 16px; top: -64px; z-index: 100;
+      padding: 10px 16px; border-radius: 999px; background: #fff; color: #0a0a0b; font-weight: 600;
+      transition: top .2s ease;
+    }
+    .skip:focus { top: 16px; }
+
+    /* ── Floating Pill Header (auto-tucks cleanly while viewing the MacBook stage) ── */
+    .hdr-wrap {
+      position: sticky; top: 14px; z-index: 60;
+      display: flex; justify-content: center; padding: 0 16px;
+      pointer-events: none;
+      transition: transform .35s var(--ease), opacity .28s ease;
+    }
+    .hdr-wrap.tucked {
+      transform: translateY(-90px);
+      opacity: 0;
+    }
+    .nav-pill {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 4px;
+      padding: 6px 7px 6px 14px;
+      background: rgba(7, 7, 9, 0.86);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 999px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      max-width: min(960px, 100%);
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 9px;
+      font-weight: 700; font-size: 15.5px; letter-spacing: -0.025em;
+      padding: 4px 10px 4px 2px;
+    }
+    .brand img { width: 24px; height: 24px; border-radius: 6px; transition: transform .35s var(--spring); }
+    .brand:hover img { transform: rotate(10deg) translateY(-1px); }
+    .nav-links { display: flex; align-items: center; gap: 2px; margin: 0 8px; }
+    .nav-links a {
+      padding: 7px 12px; border-radius: 999px; font-size: 13.5px; color: #b5b7bf; font-weight: 500;
+      transition: color .18s ease, background .18s ease;
+    }
+    .nav-links a:hover { color: #fff; background: rgba(255, 255, 255, 0.07); }
+    .nav-right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .pill-gh {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 11px; border-radius: 999px; font-size: 13px; font-weight: 550; color: #c7c9d1;
+      transition: background .18s ease, color .18s ease;
+    }
+    .pill-gh:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+    .pill-dl {
+      display: inline-flex; align-items: center; gap: 9px;
+      padding: 8px 15px; border-radius: 999px;
+      background: #f5f5f7; color: #09090b; font-size: 13.5px; font-weight: 650;
+      letter-spacing: -0.01em;
+      transition: transform .18s var(--ease), background .18s ease, box-shadow .18s ease;
+    }
+    .pill-dl:hover { background: #ffffff; transform: translateY(-1px); box-shadow: 0 6px 20px rgba(255, 255, 255, 0.16); }
+    .pill-dl .ver {
+      font-family: var(--mono); font-size: 11.5px; font-weight: 500;
+      color: #5c5e66; padding-left: 8px; border-left: 1px solid rgba(0, 0, 0, 0.14);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Containers & Section Rhythm ── */
+    .wrap { width: min(1120px, 92%); margin: 0 auto; }
+    section { padding: clamp(64px, 8vw, 108px) 0; position: relative; scroll-margin-top: 84px; }
+    .sec-head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+    .sec-head.left { text-align: left; max-width: 680px; margin: 0 0 36px; }
+    .sec-head h2 {
+      margin: 0 0 12px;
+      font-size: clamp(32px, 4.3vw, 52px);
+      font-weight: 700; letter-spacing: -0.044em; line-height: 1.05; text-wrap: balance;
+    }
+    .sec-head p { margin: 0; font-size: clamp(15.5px, 1.5vw, 18px); color: var(--muted); }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 16px;
+      font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--mint);
+      background: rgba(131, 245, 214, 0.08); border: 1px solid rgba(131, 245, 214, 0.2);
+    }
+
+    /* ── Hero ── */
+    .hero-sec {
+      padding: clamp(46px, 6.2vw, 76px) 0 clamp(44px, 5vw, 72px);
+      background: radial-gradient(ellipse 66% 38% at 50% 0%, rgba(131, 245, 214, 0.075), transparent 70%);
+      overflow-x: clip;
+    }
+    .hero-copy { text-align: center; max-width: 780px; margin: 0 auto; }
+    .hero-copy h1 {
+      margin: 0 0 18px;
+      font-size: clamp(42px, 6.2vw, 76px);
+      font-weight: 700; letter-spacing: -0.048em; line-height: 1.02;
+      color: #f7f7f9;
+      text-wrap: balance;
+    }
+    .hero-copy .sub {
+      margin: 0 auto; max-width: 590px;
+      font-size: clamp(16.5px, 1.8vw, 19px);
+      line-height: 1.5; color: var(--muted);
+      text-wrap: balance;
+    }
+    .hero-ctas {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px;
+      margin-top: 28px;
+    }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 13px 22px; border-radius: 999px;
+      background: #f5f5f7; color: #09090b; font-size: 15px; font-weight: 650;
+      letter-spacing: -0.01em;
+      box-shadow: 0 10px 30px rgba(255, 255, 255, 0.09);
+      transition: transform .18s var(--ease), background .18s ease, box-shadow .18s ease;
+    }
+    .btn-primary:hover { background: #fff; transform: translateY(-1px); box-shadow: 0 14px 36px rgba(255, 255, 255, 0.16); }
+    .btn-primary .ver {
+      font-family: var(--mono); font-size: 12.5px; color: #5c5e66; font-weight: 500;
+      padding-left: 10px; border-left: 1px solid rgba(0, 0, 0, 0.14);
+      font-variant-numeric: tabular-nums;
+    }
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 20px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.045); color: #e9e9ee;
+      border: 1px solid rgba(255, 255, 255, 0.12); font-size: 15px; font-weight: 550;
+      transition: background .18s ease, border-color .18s ease, transform .18s var(--ease);
+    }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.24); transform: translateY(-1px); }
+    .hero-meta {
+      margin-top: 15px; font-size: 13px; color: var(--subtle);
+      display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 14px;
+    }
+    .hero-meta a { color: #b7bac4; text-decoration: underline; text-underline-offset: 3px; }
+    .hero-meta a:hover { color: #fff; }
+
+    /* ── REAL-LIFE ANIMATED MACBOOK PRO DESKTOP STAGE ── */
+    .stage-wrap {
+      margin: clamp(32px, 4.4vw, 48px) auto 0;
+      max-width: 980px;
+      position: relative;
+      scroll-margin-top: 24px;
+    }
+    .stage-glow {
+      position: absolute; inset: -32px 0 auto; height: 380px; pointer-events: none; z-index: 0;
+      background: radial-gradient(ellipse 65% 55% at 50% 18%, var(--stage-glow, rgba(131, 245, 214, 0.13)), transparent 72%);
+      transition: background .6s ease;
+    }
+    .mac-frame {
+      position: relative; z-index: 1;
+      border-radius: 26px;
+      padding: 11px 11px 13px;
+      background: linear-gradient(180deg, #27282d 0%, #141418 40%, #0d0d10 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow:
+        0 40px 100px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(0, 0, 0, 0.9),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    }
+    /* Proportional 960×580 logical macOS desktop canvas scaled cleanly to any viewport */
+    .mac-viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 960 / 580;
+      border-radius: 17px;
+      overflow: hidden;
+      background: #0b0c10;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+      user-select: none;
+    }
+    .mac-screen {
+      position: absolute; top: 0; left: 0;
+      width: 960px; height: 580px;
+      transform-origin: top left;
+      transform: scale(var(--mac-scale, 1));
+      overflow: hidden;
+      background: #0a0b0e;
+      --notch-bg-1: #0e2426;
+      --notch-bg-2: #0a1218;
+      --notch-accent: #83f5d6;
+      --notch-curve: rgba(131, 245, 214, 0.65);
+      --notch-pill: rgba(131, 245, 214, 0.13);
+      --wp-tint: rgba(131, 245, 214, 0.10);
+    }
+    .mac-screen[data-palette="iris"] {
+      --notch-bg-1: #1c1333;
+      --notch-bg-2: #100d1e;
+      --notch-accent: #dac0ff;
+      --notch-curve: rgba(218, 192, 255, 0.68);
+      --notch-pill: rgba(218, 192, 255, 0.14);
+      --wp-tint: rgba(192, 148, 255, 0.13);
+    }
+    .mac-screen[data-palette="daybreak"] {
+      --notch-bg-1: #2b151c;
+      --notch-bg-2: #170e14;
+      --notch-accent: #ffbd7e;
+      --notch-curve: rgba(255, 189, 126, 0.72);
+      --notch-pill: rgba(255, 189, 126, 0.14);
+      --wp-tint: rgba(255, 175, 115, 0.12);
+    }
+
+    /* High-contrast monochrome architectural light-shaft studio wallpaper (openbar.run vibe) */
+    .wallpaper {
+      position: absolute; inset: 0;
+      background:
+        linear-gradient(126deg, transparent 8%, rgba(255, 255, 255, 0.19) 24%, rgba(255, 255, 255, 0.05) 35%, transparent 45%),
+        linear-gradient(126deg, transparent 42%, rgba(255, 255, 255, 0.09) 54%, transparent 64%),
+        radial-gradient(ellipse 68% 58% at 78% 12%, var(--wp-tint), transparent 68%),
+        radial-gradient(ellipse 55% 55% at 15% 88%, rgba(255, 255, 255, 0.07), transparent 62%),
+        linear-gradient(180deg, #1d1f25 0%, #0d0e12 58%, #08090c 100%);
+      transition: background .6s ease;
+    }
+
+    /* Authentic macOS Menu Bar (100% vector SVG icons — zero emojis or PUA chars) */
+    .mac-menubar {
+      position: absolute; top: 0; left: 0; right: 0; height: 28px; z-index: 15;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px;
+      background: rgba(12, 13, 16, 0.62);
+      backdrop-filter: blur(18px);
+      font-size: 11.5px; font-weight: 500; color: rgba(255, 255, 255, 0.88);
+    }
+    .mb-left, .mb-right { display: flex; align-items: center; gap: 11px; }
+    .mb-app { font-weight: 700; color: #fff; }
+    .mb-item, .mb-hide-open { color: rgba(255, 255, 255, 0.74); transition: opacity .22s ease; }
+    .mac-screen.notch-open .mb-item,
+    .mac-screen.notch-open .mb-hide-open { opacity: 0; pointer-events: none; }
+    .mb-ic { width: 13px; height: 13px; color: rgba(255, 255, 255, 0.86); display: block; }
+    .mb-focus-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 7px; border-radius: 999px;
+      background: rgba(131, 245, 214, 0.18); color: #a7fae2;
+      font-size: 10px; font-weight: 600;
+      opacity: 0; transform: scale(0.88);
+      transition: opacity .3s ease, transform .3s var(--spring);
+    }
+    .mb-focus-pill::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #83f5d6; }
+    .mb-focus-pill.on { opacity: 1; transform: scale(1); }
+
+    /* ── REAL ANIMATED BRIM NOTCH INSIDE MACBOOK SCREEN ── */
+    .sim-notch-anchor {
+      position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+      z-index: 30;
+    }
+    .sim-notch-shell {
+      position: relative;
+      width: 148px;
+      height: 28px;
+      border-radius: 0 0 14px 14px;
+      background: #020203;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      cursor: pointer;
+      transition:
+        width .45s var(--spring),
+        height .45s var(--spring),
+        border-radius .4s var(--ease),
+        box-shadow .4s ease,
+        background .4s ease;
+    }
+    .sim-notch-shell.open {
+      width: 704px;
+      height: 82px;
+      border-radius: 0 0 22px 22px;
+      background: linear-gradient(180deg, var(--notch-bg-1) 0%, var(--notch-bg-2) 100%);
+      box-shadow:
+        0 26px 64px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(255, 255, 255, 0.13),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .sim-camera-cutout {
+      position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+      width: 132px; height: 28px; z-index: 5;
+      background: #020203;
+      border-radius: 0 0 12px 12px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .sim-camera-lens {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #2b3f54 0%, #0d131a 60%, #050608 100%);
+      box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.07);
+    }
+    .sim-curves {
+      position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+      width: 286px; height: 34px; pointer-events: none; z-index: 2;
+      opacity: 0; transition: opacity .3s ease;
+    }
+    .sim-notch-shell.open .sim-curves { opacity: 1; }
+    .sim-curves path { stroke: var(--notch-curve); transition: stroke .4s ease; }
+
+    /* Symmetrically centered expanded content matching real brim-tide.png */
+    .sim-notch-content {
+      position: absolute; top: 0; left: 50%; transform: translateX(-50%) scale(0.94);
+      z-index: 4;
+      width: 704px; height: 82px;
+      padding: 5px 12px 7px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      opacity: 0; pointer-events: none;
+      transition: opacity .24s ease, transform .38s var(--spring);
+    }
+    .sim-notch-shell.open .sim-notch-content {
+      opacity: 1; transform: translateX(-50%) scale(1);
+      pointer-events: auto;
+    }
+    .sim-wings-row {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 28px;
+    }
+    .sim-wing { display: flex; align-items: center; gap: 6px; }
+    .sim-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 24px; padding: 0 9px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 10.5px; font-weight: 550; color: #eef2f5; white-space: nowrap;
+      transition: background .2s ease, border-color .2s ease, transform .2s var(--spring), box-shadow .2s ease;
+    }
+    .sim-pill svg.ic { width: 12px; height: 12px; }
+    .sim-pill.active, .sim-pill:hover {
+      background: var(--notch-pill);
+      border-color: var(--notch-accent);
+    }
+    .sim-pill.shelf {
+      border-style: dashed; border-color: rgba(131, 245, 214, 0.45);
+      background: rgba(131, 245, 214, 0.08);
+    }
+    .sim-pill.shelf.hot {
+      background: rgba(131, 245, 214, 0.25);
+      border-color: #83f5d6;
+      box-shadow: 0 0 18px rgba(131, 245, 214, 0.35);
+      transform: scale(1.04);
+    }
+    .sim-pill.airdrop.hot {
+      background: rgba(96, 165, 250, 0.26);
+      border-color: #60a5fa;
+      box-shadow: 0 0 18px rgba(96, 165, 250, 0.35);
+    }
+    .sim-ally { width: 13px; height: 13px; color: #f4f7f8; }
+    .sim-notch-shell.open .sim-ally { animation: ally-hello .65s var(--spring) .1s; }
+    @keyframes ally-hello {
+      0%, 100% { transform: rotate(0deg); }
+      35% { transform: rotate(12deg); }
+      70% { transform: rotate(-4deg); }
+    }
+
+    .sim-main-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      height: 32px;
+    }
+    .sim-main-group { display: flex; align-items: center; gap: 5px; }
+    .sim-key {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 28px; padding: 0 10px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.085);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 11px; font-weight: 550; color: #f2f5f8;
+      font-variant-numeric: tabular-nums;
+      transition: background .2s ease, border-color .2s ease, transform .2s var(--spring);
+    }
+    .sim-key svg.ic { width: 12px; height: 12px; }
+    .sim-key.study.pressed {
+      background: rgba(131, 245, 214, 0.26);
+      border-color: var(--notch-accent);
+      transform: scale(0.95);
+    }
+    .sim-key.weather-new {
+      background: rgba(131, 245, 214, 0.16);
+      border-color: var(--notch-accent);
+      color: #d7fff3;
+      max-width: 0; padding: 0; opacity: 0; overflow: hidden; border-width: 0;
+      transition: max-width .35s var(--spring), padding .35s ease, opacity .25s ease, border-width .2s ease;
+    }
+    .sim-key.weather-new.inserted {
+      max-width: 88px; padding: 0 10px; opacity: 1; border-width: 1px;
+    }
+    .sim-drop-marker {
+      width: 3px; height: 24px; border-radius: 99px;
+      background: var(--notch-accent);
+      box-shadow: 0 0 12px var(--notch-accent);
+      opacity: 0; transform: scaleY(0.4);
+      transition: opacity .22s ease, transform .25s var(--spring);
+    }
+    .sim-drop-marker.on { opacity: 1; transform: scaleY(1); }
+
+    /* Clipboard Popover beneath Right Wing */
+    .sim-popover {
+      position: absolute; top: 88px; right: 94px; width: 242px; z-index: 35;
+      padding: 8px; border-radius: 13px;
+      background: rgba(16, 18, 23, 0.96);
+      backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.78);
+      opacity: 0; transform: translateY(-8px) scale(0.95); pointer-events: none;
+      transition: opacity .22s ease, transform .28s var(--spring);
+    }
+    .sim-popover.open { opacity: 1; transform: translateY(0) scale(1); }
+    .pop-hdr {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 10px; font-weight: 650; color: #8c909c; padding: 2px 6px 6px;
+      text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    .pop-safe {
+      font-size: 9.5px; color: var(--mint); background: rgba(131, 245, 214, 0.1);
+      padding: 1px 6px; border-radius: 99px; text-transform: none; letter-spacing: 0;
+    }
+    .pop-row {
+      padding: 6px 8px; border-radius: 8px; font-size: 11px; color: #e4e7ee;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      transition: background .18s ease;
+    }
+    .pop-row.hi { background: rgba(131, 245, 214, 0.16); color: #fff; }
+    .pop-row code { font-family: var(--mono); font-size: 10px; color: #a7fae2; }
+    .pop-row small { font-size: 9.5px; color: #7e828f; }
+
+    /* Live Desktop Status Toast */
+    .sim-toast {
+      position: absolute; bottom: 68px; left: 50%; transform: translateX(-50%) translateY(8px);
+      z-index: 36; padding: 6px 14px; border-radius: 999px;
+      background: rgba(12, 13, 16, 0.90);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 11.5px; font-weight: 550; color: #eef1f6;
+      display: inline-flex; align-items: center; gap: 7px;
+      opacity: 0; transition: opacity .25s ease, transform .3s var(--spring);
+      pointer-events: none; white-space: nowrap;
+    }
+    .sim-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .sim-toast .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--notch-accent); }
+
+    /* ── Simulated macOS Desktop Windows ── */
+    .sim-desktop { position: absolute; inset: 28px 0 0 0; overflow: hidden; }
+    .sim-space {
+      position: absolute; inset: 0;
+      transition: transform .55s var(--ease), opacity .4s ease;
+    }
+    .sim-space.space-1.shifted { transform: translateX(-100%); opacity: 0.15; }
+    .sim-space.space-2 { transform: translateX(100%); opacity: 0; }
+    .sim-space.space-2.active { transform: translateX(0); opacity: 1; }
+
+    .win {
+      position: absolute; border-radius: 12px;
+      background: rgba(18, 19, 24, 0.90);
+      backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62);
+      overflow: hidden;
+      transition: opacity .32s ease, transform .4s var(--ease);
+    }
+    .win-bar {
+      height: 26px; padding: 0 10px;
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(255, 255, 255, 0.035);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 10.5px; color: #9fa3b0; font-weight: 550;
+    }
+    .tl { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .tl.r { background: #ff5f57; } .tl.y { background: #febc2e; } .tl.g { background: #28c840; }
+    .win-title { margin-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .win-body { padding: 12px 14px; font-size: 11px; color: #c7cbd4; }
+
+    .win-finder { left: 48px; top: 104px; width: 340px; height: 244px; }
+    .file-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 9px; border-radius: 8px; margin-bottom: 4px;
+      font-size: 11.5px; color: #dde1ea;
+      transition: background .2s ease;
+    }
+    .file-row.selected { background: rgba(131, 245, 214, 0.16); color: #fff; }
+    .file-row span { display: inline-flex; align-items: center; gap: 8px; }
+    .file-row svg.ic { width: 14px; height: 14px; color: #94a3b8; }
+    .file-row.selected svg.ic { color: var(--mint); }
+    .file-row small { color: #7e8390; font-size: 10px; font-variant-numeric: tabular-nums; }
+
+    .win-code { right: 48px; top: 122px; width: 424px; height: 256px; }
+    .code-line { font-family: var(--mono); font-size: 10.5px; line-height: 1.78; color: #a7adb9; }
+    .code-line b { color: #83f5d6; font-weight: 500; }
+    .code-line i { color: #dac0ff; font-style: normal; }
+
+    /* Mini Brim Studio window (opaque, auto-sized, zero dead void, hides bg windows) */
+    .sim-space.space-1.studio-active .win-finder,
+    .sim-space.space-1.studio-active .win-code { opacity: 0; pointer-events: none; }
+    .win-studio {
+      left: 50%; top: 108px; width: 688px; height: auto;
+      transform: translateX(-50%) translateY(14px) scale(0.97);
+      opacity: 0; pointer-events: none;
+      background: #0e1318;
+      backdrop-filter: none;
+    }
+    .win-studio.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    .studio-top {
+      height: 40px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between;
+      background: linear-gradient(90deg, rgba(131, 245, 214, 0.22), rgba(131, 245, 214, 0.05) 36%, rgba(131, 245, 214, 0.05) 64%, rgba(131, 245, 214, 0.22));
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      transition: background .45s ease;
+    }
+    .mac-screen[data-palette="iris"] .studio-top {
+      background: linear-gradient(90deg, rgba(218, 192, 255, 0.24), rgba(218, 192, 255, 0.05) 36%, rgba(218, 192, 255, 0.05) 64%, rgba(218, 192, 255, 0.24));
+    }
+    .mac-screen[data-palette="daybreak"] .studio-top {
+      background: linear-gradient(90deg, rgba(255, 189, 126, 0.24), rgba(255, 189, 126, 0.05) 36%, rgba(255, 189, 126, 0.05) 64%, rgba(255, 189, 126, 0.24));
+    }
+    .studio-notch-tabs {
+      background: #050608; padding: 4px 12px; border-radius: 0 0 11px 11px;
+      display: flex; gap: 12px; font-size: 10.5px; color: #9ea4b2; margin-top: -4px;
+    }
+    .studio-notch-tabs .on { color: #091512; background: var(--notch-accent); padding: 1px 8px; border-radius: 6px; font-weight: 650; }
+    .studio-subbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 14px 0; font-size: 10px; color: #8c929f;
+    }
+    .studio-subbar strong { color: #dfe4ee; font-weight: 600; }
+    .studio-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; padding: 10px 14px 12px; }
+    .st-tile {
+      height: 62px; border-radius: 10px; padding: 8px;
+      background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.075);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+      font-size: 9.5px; color: #c7ccd6;
+      transition: border-color .2s ease, background .2s ease, opacity .2s ease;
+    }
+    .st-tile svg.ic { width: 15px; height: 15px; color: var(--notch-accent); }
+    .st-tile.picked { border-color: var(--notch-accent); background: var(--notch-pill); opacity: 0.45; }
+    .st-palettes { display: flex; gap: 10px; padding: 0 14px 14px; }
+    .st-pal {
+      flex: 1; padding: 10px 12px; border-radius: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.09); background: rgba(255, 255, 255, 0.03);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; font-weight: 600;
+      transition: border-color .3s ease, background .3s ease;
+    }
+    .st-pal.active { border-color: var(--notch-accent); background: var(--notch-pill); }
+    .swatches { display: inline-flex; gap: 4px; }
+    .sw { width: 10px; height: 10px; border-radius: 50%; }
+    .studio-foot {
+      padding: 9px 14px; border-top: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(255, 255, 255, 0.02);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 10px; color: #8c929f;
+    }
+    .studio-foot span:last-child { color: var(--notch-accent); font-weight: 600; }
+
+    /* Space 2: Study Desktop (generous gap below 82px notch so badge never collides) */
+    .win-notes { left: 42px; top: 106px; width: 276px; height: 288px; }
+    .win-browser { left: 334px; top: 106px; width: 382px; height: 288px; }
+    .win-cal { right: 42px; top: 106px; width: 192px; height: 288px; }
+    .space-badge {
+      position: absolute; top: 68px; right: 42px; z-index: 20;
+      padding: 4px 11px; border-radius: 999px;
+      background: rgba(14, 16, 21, 0.85); border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 10.5px; color: #e2e6f0; font-weight: 600;
+    }
+
+    /* Clean Vector macOS Dock */
+    .sim-dock {
+      position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 22;
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 10px; border-radius: 15px;
+      background: rgba(24, 26, 32, 0.62);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .dock-ic {
+      width: 28px; height: 28px; border-radius: 7px;
+      display: grid; place-items: center; color: #fff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+    .dock-ic svg.ic { width: 15px; height: 15px; }
+
+    /* Animated macOS Pointer + Drag Ghost */
+    .sim-cursor {
+      position: absolute; left: 50%; top: 50%; z-index: 50; pointer-events: none;
+      transition: left .65s var(--ease), top .65s var(--ease), opacity .25s ease;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
+    }
+    .sim-cursor .click-ring {
+      position: absolute; left: -10px; top: -10px; width: 22px; height: 22px;
+      border-radius: 50%; border: 2px solid var(--notch-accent);
+      opacity: 0; transform: scale(0.3);
+    }
+    .sim-cursor.click .click-ring { animation: cursor-tap .45s ease-out; }
+    @keyframes cursor-tap {
+      0% { opacity: 0.95; transform: scale(0.35); }
+      100% { opacity: 0; transform: scale(1.7); }
+    }
+    .drag-ghost {
+      position: absolute; left: 16px; top: 12px;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 8px;
+      background: rgba(14, 22, 26, 0.95);
+      border: 1px solid var(--notch-accent);
+      color: #e9fff8; font-size: 10.5px; font-weight: 600; white-space: nowrap;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+      opacity: 0; transform: scale(0.88);
+      transition: opacity .2s ease, transform .22s var(--spring);
+    }
+    .drag-ghost.on { opacity: 1; transform: scale(1); }
+    .drag-ghost.left-offset { left: -66px; top: 18px; }
+    .mac-glare {
+      position: absolute; inset: 0; pointer-events: none; z-index: 45;
+      background: linear-gradient(125deg, rgba(255, 255, 255, 0.04) 0%, transparent 36%);
+    }
+
+    /* ── Stage Chapter Controls (always visible, zero opacity-0 traps) ── */
+    .stage-controls {
+      margin-top: 22px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 14px;
+    }
+    .chapter-bar {
+      display: inline-flex; flex-wrap: nowrap; justify-content: center; gap: 4px;
+      padding: 4px; border-radius: 999px;
+      background: #121215; border: 1px solid var(--border);
+      max-width: 100%; overflow-x: auto; scrollbar-width: none;
+    }
+    .chapter-bar::-webkit-scrollbar { display: none; }
+    .ch-btn {
+      position: relative; overflow: hidden; flex: 0 0 auto;
+      padding: 8px 15px; border-radius: 999px;
+      font-size: 13.5px; font-weight: 550; color: #9a9da7; white-space: nowrap;
+      transition: color .2s ease, background .2s ease;
+    }
+    .ch-btn:hover { color: #e8e9ef; }
+    .ch-btn.active { background: #23242a; color: #fff; }
+    .ch-btn .ch-prog {
+      position: absolute; left: 12px; right: 12px; bottom: 3px; height: 2px;
+      border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden;
+      opacity: 0;
+    }
+    .ch-btn.active .ch-prog { opacity: 1; }
+    .ch-btn.active .ch-prog i {
+      display: block; height: 100%; width: 0%;
+      background: var(--mint); border-radius: 99px;
+    }
+    .ch-caption { max-width: 600px; min-height: 74px; }
+    .ch-caption h2 {
+      margin: 0 0 6px; font-size: clamp(22px, 2.6vw, 30px);
+      font-weight: 700; letter-spacing: -0.035em; line-height: 1.15; color: #f6f6f8;
+    }
+    .ch-caption p { margin: 0; font-size: 15.5px; color: var(--muted); }
+    .stage-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; }
+    .pause-btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 550;
+      color: #b5b7c0; background: #141417; border: 1px solid var(--border);
+      transition: border-color .18s ease, color .18s ease;
+    }
+    .pause-btn:hover { border-color: var(--border-hi); color: #fff; }
+    .try-hint { font-size: 12.5px; color: var(--subtle); }
+
+    /* ── 53-Widget Filterable Grid (Single-row pills + uniform monochrome SF SVGs) ── */
+    .filter-pills {
+      display: inline-flex; flex-wrap: nowrap; justify-content: center; gap: 4px;
+      padding: 5px; border-radius: 999px;
+      background: #121215; border: 1px solid var(--border);
+      margin-top: 24px; max-width: 100%; overflow-x: auto; scrollbar-width: none;
+    }
+    .filter-pills::-webkit-scrollbar { display: none; }
+    .fp-btn {
+      flex: 0 0 auto; white-space: nowrap;
+      padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 550; color: #9a9da7;
+      transition: background .18s ease, color .18s ease;
+    }
+    .fp-btn:hover { color: #fff; }
+    .fp-btn.active { background: #f3f3f5; color: #09090b; }
+    .widget-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+    }
+    .w-card {
+      padding: 15px 16px; border-radius: 14px;
+      background: var(--surface); border: 1px solid var(--border);
+      display: flex; align-items: flex-start; gap: 12px;
+      transition: border-color .2s ease, background .2s ease, transform .2s var(--ease);
+    }
+    .w-card:hover { border-color: var(--border-hi); background: #161619; transform: translateY(-1px); }
+    .w-card.hidden { display: none; }
+    .w-ic {
+      width: 34px; height: 34px; flex: 0 0 34px; border-radius: 9px;
+      display: grid; place-items: center;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .w-card[data-pack="notch"] .w-ic { color: #83f5d6; background: rgba(131, 245, 214, 0.09); border-color: rgba(131, 245, 214, 0.22); }
+    .w-card[data-pack="sound"] .w-ic { color: #d8c2ff; background: rgba(216, 194, 255, 0.09); border-color: rgba(216, 194, 255, 0.22); }
+    .w-card[data-pack="display"] .w-ic { color: #fdba74; background: rgba(253, 186, 116, 0.09); border-color: rgba(253, 186, 116, 0.22); }
+    .w-card[data-pack="status"] .w-ic { color: #6ee7b7; background: rgba(110, 231, 183, 0.09); border-color: rgba(110, 231, 183, 0.22); }
+    .w-card[data-pack="nav"] .w-ic { color: #93c5fd; background: rgba(147, 197, 253, 0.09); border-color: rgba(147, 197, 253, 0.22); }
+    .w-name { font-size: 14px; font-weight: 600; color: #f2f2f5; line-height: 1.25; }
+    .w-desc { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+    .show-all-wrap { text-align: center; margin-top: 24px; }
+    .show-all-btn {
+      padding: 10px 18px; border-radius: 999px; font-size: 13.5px; font-weight: 550;
+      color: #d6d8e0; background: var(--surface); border: 1px solid var(--border);
+      transition: border-color .18s ease, background .18s ease;
+    }
+    .show-all-btn:hover { border-color: var(--border-hi); background: var(--surface-2); color: #fff; }
+
+    /* ── Three Coordinated Palettes (Dark Obsidian Bezel Stage + Equal-Height Trio) ── */
+    .pal-box {
+      border-radius: 24px; padding: clamp(20px, 3.2vw, 34px);
+      background: var(--surface); border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .pal-switcher {
+      display: flex; justify-content: center; gap: 8px; margin-bottom: 22px; flex-wrap: wrap;
+    }
+    .pal-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 9px 18px; border-radius: 999px; font-size: 14px; font-weight: 600;
+      color: #a7aab4; background: #18181c; border: 1px solid var(--border);
+      transition: all .2s ease;
+    }
+    .pal-pill .p-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .pal-pill.active { color: #fff; border-color: rgba(255, 255, 255, 0.3); background: #23232a; }
+    .pal-stage {
+      border-radius: 16px; overflow: hidden; padding: 0 2.5% 24px;
+      background:
+        radial-gradient(ellipse 70% 90% at 50% 0%, var(--pal-stage-glow, rgba(131, 245, 214, 0.14)), transparent 75%),
+        linear-gradient(180deg, #1b1e25 0%, #101217 100%);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: background .4s ease;
+    }
+    .pal-stage[data-pal="iris"] { --pal-stage-glow: rgba(218, 192, 255, 0.18); }
+    .pal-stage[data-pal="daybreak"] { --pal-stage-glow: rgba(255, 189, 126, 0.18); }
+    .pal-stage img { width: 100%; height: auto; display: none; }
+    .pal-stage img.active { display: block; }
+    .shot-trio {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 16px;
+    }
+    .shot-card {
+      border-radius: 16px; overflow: hidden; background: #0c0d10;
+      border: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      transition: border-color .2s ease, transform .2s var(--ease);
+    }
+    .shot-card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+    .shot-card img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+    .shot-cap { padding: 13px 15px; flex: 1; }
+    .shot-cap strong { display: block; font-size: 13.5px; color: #f2f2f5; margin-bottom: 3px; }
+    .shot-cap span { font-size: 12.5px; color: var(--muted); line-height: 1.4; display: block; }
+
+    /* ── How Brim Compares (Left-aligned editorial header + crisp vector marks) ── */
+    .cmp-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
+    }
+    .cmp-card {
+      border-radius: 22px; padding: 18px;
+      background: var(--surface); border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 18px;
+      transition: border-color .2s ease;
+    }
+    .cmp-card:hover { border-color: var(--border-hi); }
+    .cmp-banner {
+      height: 172px; border-radius: 14px;
+      display: flex; align-items: center; justify-content: center; gap: 18px;
+      background:
+        radial-gradient(ellipse 60% 75% at 62% 35%, rgba(255, 189, 126, 0.14), transparent 70%),
+        radial-gradient(ellipse 60% 75% at 38% 65%, rgba(131, 245, 214, 0.14), transparent 70%),
+        #0c0c0e;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .cmp-card.alt .cmp-banner {
+      background:
+        radial-gradient(ellipse 60% 75% at 64% 35%, rgba(218, 192, 255, 0.16), transparent 70%),
+        radial-gradient(ellipse 60% 75% at 36% 65%, rgba(131, 245, 214, 0.14), transparent 70%),
+        #0c0c0e;
+    }
+    .cmp-icon {
+      width: 56px; height: 56px; border-radius: 15px;
+      display: grid; place-items: center;
+      background: #17181d; border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+    }
+    .cmp-icon.brim-ic { background: #0f1f1b; border-color: rgba(131, 245, 214, 0.35); }
+    .cmp-icon.other-ic { background: #e8eaef; border-color: rgba(255, 255, 255, 0.4); color: #141519; }
+    .cmp-vs { font-size: 12.5px; color: var(--subtle); font-weight: 600; }
+    .cmp-body { padding: 0 8px 6px; }
+    .cmp-body h3 { margin: 0 0 6px; font-size: 21px; font-weight: 700; letter-spacing: -0.03em; }
+    .cmp-body .cmp-sub { margin: 0 0 18px; font-size: 14px; color: var(--muted); }
+    .cmp-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 11px; }
+    .cmp-list li {
+      display: flex; align-items: center; gap: 11px; font-size: 14px; color: #dcdee6;
+    }
+    .cmp-badge {
+      width: 26px; height: 26px; flex: 0 0 26px; border-radius: 8px;
+      display: grid; place-items: center;
+      background: rgba(131, 245, 214, 0.1); border: 1px solid rgba(131, 245, 214, 0.24); color: var(--mint);
+    }
+    .cmp-badge svg.ic { width: 13.5px; height: 13.5px; }
+
+    .cmp-full-toggle { margin-top: 22px; text-align: center; }
+    .cmp-table-wrap {
+      margin-top: 18px; border-radius: 16px; overflow-x: auto;
+      background: var(--surface); border: 1px solid var(--border);
+      display: none;
+    }
+    .cmp-table-wrap.open { display: block; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+    th, td { padding: 13px 18px; border-bottom: 1px solid var(--border); }
+    th { color: #fff; font-weight: 650; background: #151518; }
+    td:nth-child(2) { color: var(--mint); font-weight: 600; }
+    td:nth-child(3) { color: var(--muted); }
+    tr:last-child td { border-bottom: 0; }
+
+    /* ── Private & Lightweight Trust Grid ── */
+    .trust-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 32px;
+      border-top: 1px solid var(--border); padding-top: 40px;
+    }
+    .trust-item h3 { margin: 0 0 8px; font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
+    .trust-item p { margin: 0; font-size: 14.5px; color: var(--muted); line-height: 1.55; }
+
+    /* ── Install + Homebrew Copy Box (zero mobile overflow!) ── */
+    .install-card {
+      border-radius: 24px; padding: clamp(22px, 4vw, 44px);
+      background: linear-gradient(180deg, #131418 0%, #0e0e11 100%);
+      border: 1px solid var(--border);
+      display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 32px; align-items: center;
+    }
+    .install-card > * { min-width: 0; }
+    .install-card h2 { margin: 0 0 10px; font-size: clamp(28px, 3.6vw, 40px); letter-spacing: -0.04em; line-height: 1.08; }
+    .install-card p { margin: 0 0 18px; color: var(--muted); font-size: 15.5px; }
+    .install-ver-line { font-size: 13px; color: var(--subtle); margin: -6px 0 18px !important; }
+    .brew-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 14px; border-radius: 13px;
+      background: #08080a; border: 1px solid var(--border);
+      font-family: var(--mono); font-size: 12.5px; color: #d8f8ee;
+      min-width: 0; max-width: 100%;
+    }
+    .brew-box code {
+      min-width: 0; flex: 1; overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+    }
+    .brew-box code::-webkit-scrollbar { display: none; }
+    .copy-btn {
+      flex: 0 0 auto; padding: 6px 12px; border-radius: 8px; font-family: var(--font);
+      font-size: 12px; font-weight: 600; color: #0a0a0b; background: #f3f3f5;
+      transition: background .15s ease;
+    }
+    .copy-btn:hover { background: #fff; }
+    .install-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+    .install-steps li {
+      display: flex; gap: 14px; align-items: flex-start;
+      padding: 14px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+    }
+    .step-num {
+      font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--mint);
+      background: rgba(131, 245, 214, 0.1); padding: 3px 8px; border-radius: 7px;
+    }
+    .install-steps strong { display: block; font-size: 14.5px; margin-bottom: 2px; }
+    .install-steps span { font-size: 13.5px; color: var(--muted); }
+
+    /* ── FAQ Accordion ── */
+    .faq-list { max-width: 780px; margin: 0 auto; display: grid; gap: 10px; }
+    details.faq-item {
+      border-radius: 16px; background: #0f0f11; border: 1px solid var(--border);
+      transition: border-color .2s ease, background .2s ease;
+    }
+    details.faq-item[open] { border-color: var(--border-hi); background: #131316; }
+    details.faq-item summary {
+      list-style: none; cursor: pointer; padding: 18px 22px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      font-size: 16px; font-weight: 600; color: #f1f1f4;
+    }
+    details.faq-item summary::-webkit-details-marker { display: none; }
+    details.faq-item summary::after {
+      content: "+"; font-size: 20px; font-weight: 400; color: var(--muted);
+      transition: transform .2s ease;
+    }
+    details.faq-item[open] summary::after { transform: rotate(45deg); color: #fff; }
+    .faq-ans { padding: 0 22px 20px; font-size: 14.5px; color: var(--muted); line-height: 1.62; }
+    .faq-ans ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+    .faq-ans a { color: var(--mint); text-decoration: underline; text-underline-offset: 3px; }
+
+    /* ── Footer ── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: clamp(56px, 8vw, 96px) 0 48px;
+      background: radial-gradient(ellipse 60% 50% at 50% 0%, rgba(131, 245, 214, 0.055), transparent 72%);
+    }
+    .foot-cta { text-align: center; margin-bottom: 64px; }
+    .foot-cta h2 {
+      margin: 0 0 24px; font-size: clamp(32px, 4.5vw, 52px);
+      font-weight: 700; letter-spacing: -0.045em; line-height: 1.06;
+    }
+    .foot-cols {
+      display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 28px;
+      padding-top: 36px; border-top: 1px solid var(--border); font-size: 14px;
+    }
+    .foot-cols h4 { margin: 0 0 12px; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--subtle); }
+    .foot-cols ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
+    .foot-cols a { color: var(--muted); transition: color .15s ease; }
+    .foot-cols a:hover { color: #fff; }
+    .foot-note { color: var(--subtle); font-size: 13px; margin-top: 10px; max-width: 300px; }
+
+    /* ── Responsive ── */
+    @media (max-width: 960px) {
+      .nav-links { display: none; }
+      .widget-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .shot-trio { grid-template-columns: 1fr; }
+      .cmp-grid { grid-template-columns: 1fr; }
+      .trust-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .install-card { grid-template-columns: minmax(0, 1fr); }
+      .foot-cols { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 620px) {
+      .hdr-wrap { top: 10px; }
+      .pill-gh { display: none; }
+      .pill-dl .ver { display: none; }
+      .widget-grid { grid-template-columns: 1fr; }
+      .trust-grid { grid-template-columns: 1fr; }
+      .foot-cols { grid-template-columns: 1fr; }
+      .mac-frame { padding: 6px; border-radius: 16px; }
+      .mac-viewport { border-radius: 11px; }
+      .chapter-bar { justify-content: flex-start; border-radius: 16px; padding-right: 22px; -webkit-mask-image: linear-gradient(90deg, #000 84%, transparent 100%); mask-image: linear-gradient(90deg, #000 84%, transparent 100%); }
+      .filter-pills { justify-content: flex-start; border-radius: 16px; padding-right: 22px; -webkit-mask-image: linear-gradient(90deg, #000 84%, transparent 100%); mask-image: linear-gradient(90deg, #000 84%, transparent 100%); }
+      .install-ctas { flex-direction: column; align-items: stretch; }
+      .install-ctas a { width: 100%; justify-content: center; }
+      .brew-box { flex-direction: column; align-items: stretch; gap: 10px; }
+      .brew-box code { white-space: pre-wrap; word-break: break-word; overflow-x: visible; }
+      .copy-btn { align-self: flex-end; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
       }
     }
   </style>
 </head>
 <body>
-  <header>
-    <span class="brand"><img src="assets/studio.svg" alt="" width="36" height="36">Brim</span>
-    <nav><a href="#palettes">How it works</a><a href="#preview">53 Widgets</a><a href="#sessions">Sessions</a><a href="#install">Install</a><a href="tips.html">Tips</a><a href="https://github.com/Caylum-Hudson/brim" class="nav-star">★ Star on GitHub</a></nav>
+  <!-- Uniform 1.65px-stroke SF-Symbol-style SVG Icon Sprite (Zero Emojis!) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="ic-apple" viewBox="0 0 14 17"><path fill="currentColor" stroke="none" d="M11.65 8.95c-.02-1.93 1.58-2.86 1.65-2.9-.9-1.32-2.3-1.5-2.8-1.52-1.18-.12-2.32.7-2.92.7-.61 0-1.54-.68-2.53-.66-1.3.02-2.5.76-3.17 1.92-1.36 2.36-.35 5.85.97 7.77.65.94 1.42 1.99 2.43 1.95.98-.04 1.35-.63 2.54-.63 1.18 0 1.52.63 2.55.61 1.06-.02 1.72-.96 2.36-1.9.75-1.09 1.05-2.15 1.07-2.21-.02-.01-2.13-.82-2.15-3.13ZM9.74 3.24c.54-.66.91-1.57.81-2.49-.78.03-1.74.52-2.3 1.18-.5.57-.94 1.5-.82 2.4.87.07 1.77-.44 2.31-1.09Z"/></symbol>
+    <symbol id="ic-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.92.58.11.79-.25.79-.56 0-.27-.01-1.18-.02-2.14-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></symbol>
+    <symbol id="ic-ally" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 4.5c-3.1 0-5.4 2.1-6 5.2-2.4.6-4 1.6-4 2.7 0 1.8 4.5 3.1 10 3.1s10-1.3 10-3.1c0-1.1-1.6-2.1-4-2.7-.6-3.1-2.9-5.2-6-5.2Zm0 4.2a1.7 1.7 0 1 1 0 3.4 1.7 1.7 0 0 1 0-3.4Z"/></symbol>
+    <symbol id="ic-wifi" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></symbol>
+    <symbol id="ic-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 10.5v3"/><rect x="4.5" y="9.5" width="12" height="5" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="ic-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+    <symbol id="ic-tray" viewBox="0 0 24 24"><path d="M4 14.899V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3.101"/><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/></symbol>
+    <symbol id="ic-airdrop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></symbol>
+    <symbol id="ic-clip" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h4"/></symbol>
+    <symbol id="ic-mirror" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="2.8"/><path d="M7.5 18a5.5 5.5 0 0 1 9 0"/></symbol>
+    <symbol id="ic-book" viewBox="0 0 24 24"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H9a3 3 0 0 1 3 3v14.5a2 2 0 0 0-2-2H4.5A2.5 2.5 0 0 1 2 16V5.5Z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H15a3 3 0 0 0-3 3v14.5a2 2 0 0 1 2-2h5.5a2.5 2.5 0 0 0 2.5-2.5V5.5Z"/></symbol>
+    <symbol id="ic-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
+    <symbol id="ic-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="ic-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="ic-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><path d="M12 19v3"/><path d="m3 3 18 18"/></symbol>
+    <symbol id="ic-headphones" viewBox="0 0 24 24"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol>
+    <symbol id="ic-vol" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+    <symbol id="ic-prev" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8v16Z" fill="currentColor" stroke="none"/><path d="M5 5v14"/></symbol>
+    <symbol id="ic-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8V4Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-next" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4Z" fill="currentColor" stroke="none"/><path d="M19 5v14"/></symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></symbol>
+    <symbol id="ic-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+    <symbol id="ic-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="ic-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></symbol>
+    <symbol id="ic-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    <symbol id="ic-layout" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/></symbol>
+    <symbol id="ic-bolt" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></symbol>
+    <symbol id="ic-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="ic-folder" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="ic-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></symbol>
+    <symbol id="ic-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+    <symbol id="ic-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+    <symbol id="ic-dollar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c0-1.1-1.1-2-2.5-2s-2.5.9-2.5 2 1 1.7 2.5 2.1 2.5 1 2.5 2.1-1.1 2-2.5 2-2.5-.9-2.5-2"/><path d="M12 6v1.5M12 16.5V18"/></symbol>
+    <symbol id="ic-arrow-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+    <symbol id="ic-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+    <symbol id="ic-laptop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></symbol>
+    <symbol id="ic-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></symbol>
+    <symbol id="ic-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+    <symbol id="ic-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></symbol>
+    <symbol id="ic-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></symbol>
+  </svg>
+
+  <a class="skip" href="#main">Skip to content</a>
+
+  <!-- Floating Pill Navigation -->
+  <header class="hdr-wrap" id="siteHeader">
+    <nav class="nav-pill" aria-label="Main">
+      <a class="brand" href="#top"><img src="assets/studio.svg" alt="" width="24" height="24">Brim</a>
+      <div class="nav-links">
+        <a href="#demo">Demo</a>
+        <a href="#widgets">Widgets</a>
+        <a href="#palettes">Palettes</a>
+        <a href="#compare">Compare</a>
+        <a href="#install">Install</a>
+        <a href="tips.html">Tips</a>
+      </div>
+      <div class="nav-right">
+        <a class="pill-gh" href="https://github.com/Caylum-Hudson/brim" aria-label="Star Brim on GitHub">
+          <svg class="ic" style="width:15px;height:15px"><use href="#ic-github"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="pill-dl" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">
+          <svg class="ic" style="width:13px;height:15px"><use href="#ic-apple"/></svg>
+          <span>Download for Mac</span>
+          <span class="ver">0.21.0</span>
+        </a>
+      </div>
+    </nav>
   </header>
-  <main>
-    <div class="hero">
-      <a href="#palettes" class="notch-demo"><img src="screenshots/brim-tide.png" alt="Brim notch with a file shelf, AirDrop, clipboard and media controls"></a>
-      <div class="eyebrow">100% Free &amp; Open Source (MIT License) · macOS 13+</div>
-      <h1>One bar for <span>your Mac.</span></h1>
-      <p>Drag a file to the notch. Grab a recent clip. Open your study setup in one tap. Build your own bar with 53 widgets, even on a Mac without a notch.</p>
-      <div class="actions">
-        <a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">Download Brim v0.21.0 ↓</a>
-        <a href="https://github.com/Caylum-Hudson/brim">View on GitHub ↗</a>
+
+  <main id="main">
+    <!-- Hero + Real-Life Animated MacBook Pro Desktop Stage -->
+    <section id="top" class="hero-sec">
+      <div class="wrap">
+        <div class="hero-copy">
+          <h1>Your Mac notch,<br>finally useful.</h1>
+          <p class="sub">Drop a file beside the camera, grab a recent clip, or open your study setup in one tap. 53 native widgets, 0% idle CPU, free under MIT.</p>
+          <div class="hero-ctas">
+            <a class="btn-primary" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">
+              <svg class="ic" style="width:14px;height:16px"><use href="#ic-apple"/></svg>
+              <span>Download for Mac</span>
+              <span class="ver">0.21.0</span>
+            </a>
+            <a class="btn-secondary" href="https://github.com/Caylum-Hudson/brim">
+              <svg class="ic" style="width:16px;height:16px"><use href="#ic-github"/></svg>
+              <span>Star on GitHub · MIT</span>
+            </a>
+          </div>
+          <p class="hero-meta">
+            <span>macOS 13 or later · Apple Silicon &amp; Intel · Universal DMG</span>
+            <a href="#install">Homebrew &amp; first-open steps</a>
+          </p>
+        </div>
+
+        <!-- LIVE ANIMATED REAL-LIFE MACBOOK PRO STAGE -->
+        <div id="demo" class="stage-wrap">
+          <div class="stage-glow" id="stageGlow"></div>
+          <div class="mac-frame">
+            <div class="mac-viewport" id="macViewport">
+              <div class="mac-screen notch-open" id="macScreen" data-palette="tide" aria-label="Interactive live demonstration of Brim running on a MacBook Pro">
+                <div class="wallpaper"></div>
+                <div class="mac-glare"></div>
+
+                <!-- macOS Menu Bar (100% crisp SVG icons, fades inner items cleanly under open notch) -->
+                <div class="mac-menubar">
+                  <div class="mb-left">
+                    <svg class="mb-ic" style="width:12px;height:14px"><use href="#ic-apple"/></svg>
+                    <span class="mb-app" id="mbApp">Finder</span>
+                    <span class="mb-item">File</span>
+                    <span class="mb-item">Edit</span>
+                    <span class="mb-item">View</span>
+                    <span class="mb-item">Window</span>
+                  </div>
+                  <div class="mb-right">
+                    <svg class="mb-ic mb-hide-open" style="width:15px;height:15px"><use href="#ic-ally"/></svg>
+                    <svg class="mb-ic ic mb-hide-open"><use href="#ic-wifi"/></svg>
+                    <svg class="mb-ic ic mb-hide-open" style="width:17px;height:13px"><use href="#ic-battery"/></svg>
+                    <span class="mb-focus-pill" id="mbFocus">Focus</span>
+                    <span style="font-variant-numeric:tabular-nums">9:41 AM</span>
+                  </div>
+                </div>
+
+                <!-- REAL ANIMATED BRIM NOTCH (starts open so Hero immediately showcases Brim!) -->
+                <div class="sim-notch-anchor">
+                  <div class="sim-notch-shell open" id="simNotch" role="button" tabindex="0" aria-label="Toggle live Brim notch preview">
+                    <div class="sim-camera-cutout"><span class="sim-camera-lens"></span></div>
+                    <svg class="sim-curves" viewBox="0 0 310 34" fill="none" aria-hidden="true">
+                      <path d="M10 0 C32 22, 54 28, 82 28" stroke-width="1.2" opacity="0.28"/>
+                      <path d="M22 0 C40 20, 58 28, 84 28" stroke-width="1.2" opacity="0.45"/>
+                      <path d="M34 0 C49 18, 63 28, 86 28" stroke-width="1.2" opacity="0.65"/>
+                      <path d="M46 0 C58 17, 68 28, 88 28" stroke-width="1.3" opacity="0.92"/>
+                      <path d="M300 0 C278 22, 256 28, 228 28" stroke-width="1.2" opacity="0.28"/>
+                      <path d="M288 0 C270 20, 252 28, 226 28" stroke-width="1.2" opacity="0.45"/>
+                      <path d="M276 0 C261 18, 247 28, 224 28" stroke-width="1.2" opacity="0.65"/>
+                      <path d="M264 0 C252 17, 242 28, 222 28" stroke-width="1.3" opacity="0.92"/>
+                    </svg>
+
+                    <div class="sim-notch-content">
+                      <div class="sim-wings-row">
+                        <div class="sim-wing">
+                          <span class="sim-pill"><svg class="sim-ally"><use href="#ic-ally"/></svg> Default bar</span>
+                          <span class="sim-pill" aria-label="Pin"><svg class="ic"><use href="#ic-pin"/></svg></span>
+                          <span class="sim-pill shelf" id="simShelf"><svg class="ic"><use href="#ic-tray"/></svg> <span id="simShelfLabel">Drop files</span></span>
+                        </div>
+                        <div class="sim-wing">
+                          <span class="sim-pill airdrop" id="simAirDrop"><svg class="ic"><use href="#ic-airdrop"/></svg> AirDrop</span>
+                          <span class="sim-pill" aria-label="Camera Mirror"><svg class="ic"><use href="#ic-mirror"/></svg></span>
+                          <span class="sim-pill" id="simClips"><svg class="ic"><use href="#ic-clip"/></svg> Clips</span>
+                        </div>
+                      </div>
+                      <div class="sim-main-row">
+                        <div class="sim-main-group">
+                          <span class="sim-key study" id="simStudyBtn">Study</span>
+                          <span class="sim-key">09:41</span>
+                        </div>
+                        <div class="sim-main-group">
+                          <span class="sim-key"><svg class="ic"><use href="#ic-prev"/></svg></span>
+                          <span class="sim-key"><svg class="ic"><use href="#ic-play"/></svg></span>
+                          <span class="sim-key"><svg class="ic"><use href="#ic-next"/></svg></span>
+                          <span class="sim-drop-marker" id="simDropMarker"></span>
+                          <span class="sim-key weather-new" id="simWeatherNew"><svg class="ic"><use href="#ic-cloud"/></svg> 19°</span>
+                        </div>
+                        <div class="sim-main-group">
+                          <span class="sim-key">CPU 14%</span>
+                          <span class="sim-key">RAM 62%</span>
+                          <span class="sim-key"><svg class="ic"><use href="#ic-sun"/></svg></span>
+                          <span class="sim-key"><svg class="ic"><use href="#ic-vol"/></svg></span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Clipboard Popover -->
+                <div class="sim-popover" id="simPopover" aria-hidden="true">
+                  <div class="pop-hdr">
+                    <span>Clipboard</span>
+                    <span class="pop-safe">Passwords skipped</span>
+                  </div>
+                  <div class="pop-row" id="clipRow0"><code>brew install --cask brim</code><small>2s</small></div>
+                  <div class="pop-row" id="clipRow1"><span>Lecture 04 summary notes</span><small>4m</small></div>
+                  <div class="pop-row" id="clipRow2"><code>github.com/Caylum-Hudson/brim</code><small>11m</small></div>
+                </div>
+
+                <!-- Simulated Desktop Spaces -->
+                <div class="sim-desktop">
+                  <div class="sim-space space-1" id="simSpace1">
+                    <div class="win win-finder" id="winFinder">
+                      <div class="win-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="win-title">Finder — Desktop</span></div>
+                      <div class="win-body">
+                        <div class="file-row" id="fileRowPdf"><span><svg class="ic"><use href="#ic-file"/></svg> Lecture-04.pdf</span><small>2.4 MB</small></div>
+                        <div class="file-row"><span><svg class="ic"><use href="#ic-image"/></svg> studio-mockup.png</span><small>840 KB</small></div>
+                        <div class="file-row"><span><svg class="ic"><use href="#ic-activity"/></svg> lab-results.csv</span><small>112 KB</small></div>
+                        <div class="file-row"><span><svg class="ic"><use href="#ic-folder"/></svg> Course Notes</span><small>14 items</small></div>
+                      </div>
+                    </div>
+
+                    <div class="win win-code" id="winCode">
+                      <div class="win-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="win-title">notes.md — Workspace</span></div>
+                      <div class="win-body">
+                        <div class="code-line"><b># Brim v0.21.0</b></div>
+                        <div class="code-line">- [x] Drag files straight to top-edge File Shelf</div>
+                        <div class="code-line">- [x] <i>Upward-only</i> hover (sideways passes stay closed)</div>
+                        <div class="code-line">- [x] Suppress hover while dragging windows to tile</div>
+                        <div class="code-line">- [x] 53 widgets + Tide, Iris &amp; Daybreak palettes</div>
+                        <div class="code-line">- [x] <b>0% idle CPU/GPU</b> when collapsed</div>
+                      </div>
+                    </div>
+
+                    <!-- Mini Brim Studio window -->
+                    <div class="win win-studio" id="winStudio">
+                      <div class="studio-top">
+                        <span style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;"><img src="assets/studio.svg" alt="" width="16" height="16">Brim</span>
+                        <div class="studio-notch-tabs">
+                          <span class="on">Studio</span><span>Browse</span><span>Tips</span><span>Settings</span>
+                        </div>
+                        <span style="font-size:10px;padding:3px 8px;border-radius:6px;background:#08090c;color:#fff;font-weight:600;">Apply &amp; Save</span>
+                      </div>
+                      <div class="studio-subbar">
+                        <span><strong>53 widgets</strong> · Drag straight up into your live Mac notch</span>
+                        <span>Default bar</span>
+                      </div>
+                      <div class="studio-grid">
+                        <div class="st-tile"><svg class="ic"><use href="#ic-clock"/></svg><span>Focus</span></div>
+                        <div class="st-tile"><svg class="ic"><use href="#ic-mic"/></svg><span>Mic Mute</span></div>
+                        <div class="st-tile"><svg class="ic"><use href="#ic-headphones"/></svg><span>Audio Out</span></div>
+                        <div class="st-tile" id="stTileWeather"><svg class="ic"><use href="#ic-cloud"/></svg><span>Weather</span></div>
+                        <div class="st-tile"><svg class="ic"><use href="#ic-layout"/></svg><span>Window Snap</span></div>
+                        <div class="st-tile"><svg class="ic"><use href="#ic-moon"/></svg><span>Dark Mode</span></div>
+                      </div>
+                      <div class="st-palettes">
+                        <div class="st-pal active" id="stPalTide"><span>Tide</span><span class="swatches"><i class="sw" style="background:#83f5d6"></i><i class="sw" style="background:#10393b"></i></span></div>
+                        <div class="st-pal" id="stPalIris"><span>Iris</span><span class="swatches"><i class="sw" style="background:#dac0ff"></i><i class="sw" style="background:#372163"></i></span></div>
+                        <div class="st-pal" id="stPalDaybreak"><span>Daybreak</span><span class="swatches"><i class="sw" style="background:#ffbd7e"></i><i class="sw" style="background:#5c2032"></i></span></div>
+                      </div>
+                      <div class="studio-foot">
+                        <span>Notch Wings: File Shelf · AirDrop · Mirror · Clips</span>
+                        <span>Live Preview Ready</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Desktop 2 (Study Mode) -->
+                  <div class="sim-space space-2" id="simSpace2">
+                    <div class="space-badge">Desktop 2 · Study Session</div>
+                    <div class="win win-notes">
+                      <div class="win-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="win-title">Notes</span></div>
+                      <div class="win-body">
+                        <div style="font-weight:700;color:#fff;margin-bottom:6px;">COSC 363 · Lecture 04</div>
+                        <div style="color:#a9aebc;line-height:1.65;">• Matrix transforms &amp; projection<br>• GPU rasterization pipeline<br>• Lab due Friday 5:00 PM</div>
+                      </div>
+                    </div>
+                    <div class="win win-browser">
+                      <div class="win-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="win-title">Safari — Course Portal &amp; Inbox</span></div>
+                      <div class="win-body">
+                        <div style="display:flex;gap:6px;margin-bottom:10px;">
+                          <span style="padding:3px 9px;border-radius:6px;background:rgba(131,245,214,0.16);color:#a7fae2;font-size:10px;font-weight:600;">Course Portal</span>
+                          <span style="padding:3px 9px;border-radius:6px;background:rgba(255,255,255,0.06);color:#9ea4b2;font-size:10px;">University Inbox</span>
+                        </div>
+                        <div style="padding:10px;border-radius:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);color:#cfd4df;">
+                          Fresh browser window opened automatically on Desktop 2. Study Focus active until class ends.
+                        </div>
+                      </div>
+                    </div>
+                    <div class="win win-cal">
+                      <div class="win-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="win-title">Calendar</span></div>
+                      <div class="win-body">
+                        <div style="font-size:10px;color:#83f5d6;font-weight:700;">NEXT UP · 10:00</div>
+                        <div style="color:#fff;font-weight:600;margin:4px 0 8px;">Graphics Lecture</div>
+                        <div style="font-size:10px;color:#8c919e;">Jack Erskine 031</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Crisp Vector macOS Dock -->
+                <div class="sim-dock" aria-hidden="true">
+                  <span class="dock-ic" style="background:linear-gradient(180deg,#52a8ff,#1e6ee5);"><svg class="ic"><use href="#ic-folder"/></svg></span>
+                  <span class="dock-ic" style="background:linear-gradient(180deg,#4fd1ff,#1978df);"><svg class="ic"><use href="#ic-globe"/></svg></span>
+                  <span class="dock-ic" style="background:linear-gradient(180deg,#f6c84c,#d99214);"><svg class="ic"><use href="#ic-edit"/></svg></span>
+                  <span class="dock-ic" style="background:linear-gradient(180deg,#f86767,#cf3232);"><svg class="ic"><use href="#ic-calendar"/></svg></span>
+                  <span class="dock-ic" style="background:linear-gradient(180deg,#2e3039,#14151a);"><svg class="ic"><use href="#ic-terminal"/></svg></span>
+                  <span class="dock-ic" style="background:#0f201c;"><img src="assets/studio.svg" alt="" width="20" height="20"></span>
+                </div>
+
+                <!-- Live Status Toast -->
+                <div class="sim-toast" id="simToast"><span class="dot"></span><span id="simToastText"></span></div>
+
+                <!-- Animated macOS Pointer Cursor -->
+                <div class="sim-cursor" id="simCursor" style="left:50%;top:12%;" aria-hidden="true">
+                  <span class="click-ring"></span>
+                  <svg width="18" height="22" viewBox="0 0 18 22" fill="none">
+                    <path d="M2 1.5L15.5 13.5L9.5 14L12.5 20L9.8 21.2L6.8 15.2L2 19V1.5Z" fill="#09090b" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>
+                  </svg>
+                  <div class="drag-ghost" id="dragGhost"><svg class="ic" style="width:12px;height:12px"><use href="#ic-file"/></svg><span>Lecture-04.pdf</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Chapter Controls -->
+          <div class="stage-controls">
+            <div class="chapter-bar" role="tablist" aria-label="Brim live demo chapters">
+              <button class="ch-btn active" role="tab" aria-selected="true" data-ch="0">Hover<span class="ch-prog"><i></i></span></button>
+              <button class="ch-btn" role="tab" aria-selected="false" data-ch="1">File Shelf<span class="ch-prog"><i></i></span></button>
+              <button class="ch-btn" role="tab" aria-selected="false" data-ch="2">Clipboard<span class="ch-prog"><i></i></span></button>
+              <button class="ch-btn" role="tab" aria-selected="false" data-ch="3">Study Mode<span class="ch-prog"><i></i></span></button>
+              <button class="ch-btn" role="tab" aria-selected="false" data-ch="4">Drag to Notch<span class="ch-prog"><i></i></span></button>
+              <button class="ch-btn" role="tab" aria-selected="false" data-ch="5">Palettes<span class="ch-prog"><i></i></span></button>
+            </div>
+            <div class="ch-caption" id="chCaption" aria-live="polite">
+              <h2 id="chTitle">Go up to open. Go across to pass.</h2>
+              <p id="chDesc">Move your pointer up into the notch from below to open Brim. Cross sideways across menu bar icons — or drag a window to tile it — and Brim stays tucked away.</p>
+            </div>
+            <div class="stage-actions">
+              <button class="pause-btn" id="pauseBtn" type="button"><svg class="ic" style="width:12px;height:12px"><use href="#ic-pause"/></svg><span>Pause demo</span></button>
+              <span class="try-hint">Click any chapter or tap the notch above</span>
+            </div>
+          </div>
+        </div>
       </div>
-      <p class="requirements">Free download · v0.21.0 · Universal (Apple Silicon &amp; Intel) · MIT License · <a href="#first-open">First-open instructions</a></p>
-    </div>
-
-    <a href="screenshots/brim-studio.jpg"><img class="preview" src="screenshots/brim-studio.jpg" alt="Brim editor with a layout above the full-width widget library" width="2560" height="1600" fetchpriority="high"></a>
-
-    <section id="palettes" class="glass">
-      <div class="eyebrow">New in Brim</div>
-      <h2>Drag a widget straight to your notch.</h2>
-      <p>Drop a widget beside the camera or in the row below. Try the layout for three seconds, then choose <strong>Apply &amp; Save</strong> to keep it. On a Touch Bar Mac, drag to the preview at the bottom of Studio.</p>
-      <h3>Try a colour on the drop-down</h3>
-      <p>Pick a palette here to preview it. In Brim, choose <strong>Settings → Appearance</strong> to match the editor and notch.</p>
-      <fieldset class="palettes">
-        <legend>Preview a Brim palette</legend>
-        <label><input type="radio" name="palette" value="tide" checked>Tide</label>
-        <label><input type="radio" name="palette" value="iris">Iris</label>
-        <label><input type="radio" name="palette" value="daybreak">Daybreak</label>
-        <div class="samples">
-          <img src="screenshots/brim-tide.png" alt="Tide in mint and deep blue">
-          <img src="screenshots/brim-iris.png" alt="Iris in lavender and indigo">
-          <img src="screenshots/brim-daybreak.png" alt="Daybreak in apricot and rose">
-        </div>
-      </fieldset>
     </section>
 
-    <aside class="strip">
-      <h2>Go up to open. Go across to pass.</h2>
-      <p>Move your pointer <strong>up into the notch</strong> from below to open Brim. Cross sideways across your menu bar icons at any speed — even pausing over the camera — and Brim stays tucked away.</p>
-      <p>You can still click the notch, drag a file straight to the top edge for <strong>File Shelf</strong> or <strong>AirDrop</strong>, or press <strong>⌥⇧T</strong> (works without Accessibility access). No camera notch? Use the top-edge drop-down or a floating bar above the Dock.</p>
-      <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#test-without-a-physical-touch-bar">Set up Notch Drop-Down →</a>
-    </aside>
-
-    <section id="preview" class="glass">
-      <div class="eyebrow">53 Built-In Widgets · Customizable Notch Wings</div>
-      <h2>Keep your everyday tools close.</h2>
-      <p>Park a PDF on the file shelf while you find the right email. Switch from speakers to headphones, mute your mic or snap a window into place. Search for a widget in Studio or explore the five packs in Browse.</p>
-      <a href="screenshots/brim-browse.jpg"><img class="preview" src="screenshots/brim-browse.jpg" width="2400" height="1580" loading="lazy" alt="Five widget packs in Browse"></a>
-      <h3>First-run tutorial &amp; per-app native Touch Bar fallback</h3>
-      <p>Choose Liquid Glass or Solid on first launch. In Settings, pick which apps keep Apple’s native Touch Bar, or press ⌘B from the menu bar anytime.</p>
-      <div class="glass-links">
-        <a href="screenshots/brim-tutorial.jpg">See first-run tutorial</a>
-        <a href="screenshots/brim-settings.jpg">See appearance settings</a>
-        <a href="tips.html">Read tips &amp; hidden settings →</a>
+    <!-- 53 Built-In Widgets Explorer -->
+    <section id="widgets">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="eyebrow">53 native widgets · 5 packs</div>
+          <h2>Build the bar you actually use.</h2>
+          <p>Place everyday controls in the main row and stash File Shelf, AirDrop, and Clipboard beside the camera. Everything is native Swift &amp; AppKit.</p>
+          <div class="filter-pills" role="tablist" aria-label="Filter widget packs">
+            <button class="fp-btn active" role="tab" aria-selected="true" data-filter="all">All · 53</button>
+            <button class="fp-btn" role="tab" aria-selected="false" data-filter="notch">Notch · 10</button>
+            <button class="fp-btn" role="tab" aria-selected="false" data-filter="sound">Media · 10</button>
+            <button class="fp-btn" role="tab" aria-selected="false" data-filter="display">Display · 9</button>
+            <button class="fp-btn" role="tab" aria-selected="false" data-filter="status">Status · 13</button>
+            <button class="fp-btn" role="tab" aria-selected="false" data-filter="nav">Navigation · 11</button>
+          </div>
+        </div>
+        <div class="widget-grid" id="widgetGrid"></div>
+        <div class="show-all-wrap">
+          <button class="show-all-btn" id="showAllWidgets" type="button">Show all 53 widgets</button>
+        </div>
       </div>
     </section>
 
-    <section id="sessions">
-      <div class="eyebrow">Study mode &amp; Work mode</div>
-      <h2>Launch your whole setup in one tap.</h2>
-      <fieldset class="examples">
-        <legend>Pick a sample session to see what opens in one tap</legend>
-        <div class="example-bar">
-          <label><input type="radio" name="session" id="study" checked>Study</label>
-          <label><input type="radio" name="session" id="class">Lecture</label>
-          <label><input type="radio" name="session" id="work">Work</label>
+    <!-- Three Coordinated Palettes + Real Native AppKit Renders -->
+    <section id="palettes">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2>One palette across editor and notch.</h2>
+          <p>Switch between Tide, Iris, and Daybreak in Settings → Appearance. The editor, notch curves, and drop-down pills theme together — and individual widgets stay customizable.</p>
         </div>
-        <div aria-live="polite">
-          <p class="example-study">Create a fresh Desktop, open Notes and Calendar, load your course site and inbox in a new browser window, and switch on Study Focus.</p>
-          <p class="example-class">Join the course site, open your lecture slides, and start a 50-minute Focus timer.</p>
-          <p class="example-work">Open your editor and Terminal, load your project board and GitHub, and silence notifications with Work Focus.</p>
+        <div class="pal-box">
+          <div class="pal-switcher" role="tablist" aria-label="Preview Brim palettes">
+            <button class="pal-pill active" role="tab" aria-selected="true" data-pal="tide"><span class="p-dot" style="background:#83f5d6;"></span>Tide</button>
+            <button class="pal-pill" role="tab" aria-selected="false" data-pal="iris"><span class="p-dot" style="background:#dac0ff;"></span>Iris</button>
+            <button class="pal-pill" role="tab" aria-selected="false" data-pal="daybreak"><span class="p-dot" style="background:#ffbd7e;"></span>Daybreak</button>
+          </div>
+          <div class="pal-stage" id="palStage" data-pal="tide">
+            <img src="screenshots/brim-tide.png" data-pal-img="tide" class="active" width="2370" height="228" alt="Brim live macOS notch rendered in Tide palette (mint and deep teal)">
+            <img src="screenshots/brim-iris.png" data-pal-img="iris" width="2370" height="228" alt="Brim live macOS notch rendered in Iris palette (lavender and indigo)">
+            <img src="screenshots/brim-daybreak.png" data-pal-img="daybreak" width="2370" height="228" alt="Brim live macOS notch rendered in Daybreak palette (apricot and burgundy)">
+          </div>
+          <div class="shot-trio">
+            <a class="shot-card" href="screenshots/brim-studio.jpg">
+              <img src="screenshots/brim-studio.jpg" loading="lazy" alt="Brim Studio editor in Tide with Notch wings and full-width widget keys">
+              <div class="shot-cap"><strong>Visual Studio &amp; Live Notch Drag</strong><span>Drag any widget straight out of Studio into the real Mac notch.</span></div>
+            </a>
+            <a class="shot-card" href="screenshots/brim-study.jpg">
+              <img src="screenshots/brim-study.jpg" loading="lazy" alt="Study mode session editor in Iris with apps, websites, and Focus Shortcut">
+              <div class="shot-cap"><strong>One-Tap Study &amp; Work Sessions</strong><span>Open up to 12 apps, 20 links, a fresh Desktop, and Focus in one tap.</span></div>
+            </a>
+            <a class="shot-card" href="screenshots/brim-settings.jpg">
+              <img src="screenshots/brim-settings.jpg" loading="lazy" alt="Brim Appearance settings with Tide, Iris, and Daybreak palettes">
+              <div class="shot-cap"><strong>Settings &amp; Per-App Native Bar</strong><span>Keep Apple's native Touch Bar in specific apps anytime with <kbd>⌘B</kbd>.</span></div>
+            </a>
+          </div>
         </div>
-      </fieldset>
-
-      <ol>
-        <li><b>01</b><h3>Choose your apps and links</h3><p>Pick up to 12 apps and 20 websites per button. A single course link works just as well.</p></li>
-        <li><b>02</b><h3>Give them their own Space</h3><p>Enable <strong>Open on a new Desktop</strong> to start in Mission Control with a fresh browser window.</p></li>
-        <li><b>03</b><h3>Set your Focus</h3><p>Attach an Apple Shortcut for Do Not Disturb, a playlist, or a timer. Review once, then launch in one tap.</p></li>
-      </ol>
-      <a href="screenshots/brim-study.jpg"><img class="preview" src="screenshots/brim-study.jpg" width="2560" height="1600" loading="lazy" alt="The Study button editor in Iris"></a>
-      <div class="glass-links"><a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#start-a-study-or-work-session">Set up your first session →</a></div>
+      </div>
     </section>
 
+    <!-- How Brim Compares (Left-aligned editorial header like openbar.run) -->
+    <section id="compare">
+      <div class="wrap">
+        <div class="sec-head left">
+          <h2>How Brim compares</h2>
+          <p>Everything paid notch utilities lock behind a $15–$25 paywall or subscription — built natively in Swift/AppKit, free forever under MIT.</p>
+        </div>
+        <div class="cmp-grid">
+          <article class="cmp-card">
+            <div class="cmp-banner">
+              <div class="cmp-icon brim-ic"><img src="assets/studio.svg" alt="Brim" width="32" height="32"></div>
+              <span class="cmp-vs">vs</span>
+              <!-- Minimalist geometric notch-drawer mark -->
+              <div class="cmp-icon other-ic" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                  <rect x="4" y="5" width="20" height="10" rx="5" fill="#141519"/>
+                  <circle cx="10.5" cy="10" r="2" fill="#e8eaef"/>
+                  <rect x="15" y="8.5" width="5.5" height="3" rx="1.5" fill="#8b8e99"/>
+                  <rect x="7" y="18" width="14" height="4" rx="2" fill="#141519" opacity="0.24"/>
+                </svg>
+              </div>
+            </div>
+            <div class="cmp-body">
+              <h3>Brim vs NotchNook</h3>
+              <p class="cmp-sub">Full customization and open source — without the $25 price tag.</p>
+              <ul class="cmp-list">
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-dollar"/></svg></span>Free forever under MIT, not $25+ or subscription</li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-grid"/></svg></span>Drag any of 53 widgets into Left Wing, Right Wing, or Main Bar</li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-arrow-up"/></svg></span>Upward-only hover &amp; window-drag safe — zero accidental triggers</li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-sparkles"/></svg></span>One-tap Study &amp; Work Sessions on a fresh macOS Desktop</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="cmp-card alt">
+            <div class="cmp-banner">
+              <div class="cmp-icon brim-ic"><img src="assets/studio.svg" alt="Brim" width="32" height="32"></div>
+              <span class="cmp-vs">vs</span>
+              <!-- Minimalist dynamic-pill media mark -->
+              <div class="cmp-icon other-ic" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                  <rect x="3" y="9" width="22" height="10" rx="5" fill="#141519"/>
+                  <circle cx="9.5" cy="14" r="2.2" fill="#f59e0b"/>
+                  <circle cx="18.5" cy="14" r="2.2" fill="#94a3b8"/>
+                </svg>
+              </div>
+            </div>
+            <div class="cmp-body">
+              <h3>Brim vs Alcove &amp; DynamicLake</h3>
+              <p class="cmp-sub">More than media pills — a complete shelf &amp; control bar for every Mac.</p>
+              <ul class="cmp-list">
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-code"/></svg></span>100% open source Swift/AppKit with zero telemetry or accounts</li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-tray"/></svg></span>Built-in File Shelf, AirDrop Zone, Clipboard History &amp; Scratchpad</li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-bolt"/></svg></span>0% idle CPU &amp; GPU — collapsed wings and timers pause completely</li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-laptop"/></svg></span>Works on Notch Macs, non-notch Macs, and physical Touch Bars</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+
+        <div class="cmp-full-toggle">
+          <button class="show-all-btn" id="toggleCmpTable" type="button">See full feature breakdown →</button>
+        </div>
+        <div class="cmp-table-wrap" id="cmpTableWrap">
+          <table>
+            <thead>
+              <tr><th>Feature</th><th>Brim (MIT)</th><th>Paid Notch Apps (NotchNook, Alcove, DynamicLake)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Price &amp; License</td><td>Free forever · MIT Open Source</td><td>$15–$25+ one-time or subscription · Closed source</td></tr>
+              <tr><td>File Shelf &amp; AirDrop Zone</td><td>Included (drag files to top edge)</td><td>Paid</td></tr>
+              <tr><td>Clipboard History &amp; Scratchpad</td><td>Included (skips password managers)</td><td>Paid or unavailable</td></tr>
+              <tr><td>Customizable Notch Wings</td><td>Drag any of 53 widgets live onto your Mac notch</td><td>Fixed presets</td></tr>
+              <tr><td>Upward-only &amp; Window-Drag Safe</td><td>Cross menu bar or tile windows without triggering</td><td>Often opens accidentally</td></tr>
+              <tr><td>One-tap Study &amp; Work Sessions</td><td>Apps + links + Focus Shortcut on a new Desktop</td><td>Not included</td></tr>
+              <tr><td>Idle CPU / GPU</td><td>0% at rest</td><td>Varies</td></tr>
+              <tr><td>Non-Notch &amp; Physical Touch Bar</td><td>Full support on all macOS 13+ Macs</td><td>Notch only</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Private & Lightweight by Default -->
+    <section id="trust">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2>Quiet, private, and 0% idle.</h2>
+          <p>Built like a native macOS utility — no Electron wrapper, no accounts, no cloud sync you didn't ask for.</p>
+        </div>
+        <div class="trust-grid">
+          <div class="trust-item">
+            <h3>0% idle CPU &amp; GPU</h3>
+            <p>When Brim tucks back into the camera housing, all animations, polling timers, and Core Image layers pause completely.</p>
+          </div>
+          <div class="trust-item">
+            <h3>Zero accounts or telemetry</h3>
+            <p>Install it and it works. Layouts, clipboard history, and scratchpad notes stay strictly on your Mac.</p>
+          </div>
+          <div class="trust-item">
+            <h3>Skips password managers</h3>
+            <p>Clipboard History automatically ignores concealed pasteboard entries from 1Password, Bitwarden, and macOS Passwords.</p>
+          </div>
+          <div class="trust-item">
+            <h3>On-demand Camera Mirror</h3>
+            <p>The camera session only starts the moment you open Mirror and tears down immediately on close — zero background indicator light.</p>
+          </div>
+          <div class="trust-item">
+            <h3>Works on every Mac 13+</h3>
+            <p>Apple Silicon Notch MacBooks, non-notch displays (top drop-down or floating above the Dock), and Intel or Apple Silicon Touch Bar Macs.</p>
+          </div>
+          <div class="trust-item">
+            <h3>MIT Open Source</h3>
+            <p>Inspect every line of Swift and React on GitHub, compile it yourself with <code>./build-local.sh</code>, or open a PR for your favorite widget.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & Homebrew -->
     <section id="install">
-      <h2>Install Brim on your Mac</h2>
-      <p>Works on <strong>any Mac running macOS 13 or later</strong> — Apple Silicon Notch Macs, non-notch Macs, and MacBook Pros with a physical Touch Bar. Install via Homebrew: <code>brew tap caylum-hudson/tap &amp;&amp; brew install --cask brim</code>. <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Follow the tutorial →</a></p>
-      <ol>
-        <li><b>01</b><h3>Open the disk image</h3><p><a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">Download Brim.dmg</a> and double-click it in Finder. Everything you need is included.</p></li>
-        <li><b>02</b><h3>Drag into Applications</h3><p>Drop <strong>Brim</strong> onto the Applications folder. Eject the disk image and open Brim from Applications.</p></li>
-        <li><b>03</b><h3>Start customizing</h3><p>Hover up into your notch or press ⌥⇧T straight away. Enable Accessibility when you’re ready for keyboard and Window snap shortcuts.</p></li>
-      </ol>
-      <aside id="first-open" class="first-open">
-        <h3>Apple could not verify Brim?</h3>
-        <p>This free open-source build is ad-hoc signed and hasn’t been notarized by Apple. If you see “Brim” Not Opened, continue only if you trust the download and got it from <a href="https://github.com/Caylum-Hudson/brim/releases/latest">our GitHub release</a>.</p>
-        <ol>
-          <li>Click <strong>Done</strong>. Leave <strong>Move to Bin</strong> alone.</li>
-          <li>Open <strong>System Settings → Privacy &amp; Security</strong>.</li>
-          <li>Scroll down to <strong>Security</strong>.</li>
-          <li>Find <strong>Brim</strong> and click <strong>Open Anyway</strong>.</li>
-          <li>Authenticate with Touch ID or your password and confirm <strong>Open</strong>.</li>
-        </ol>
-        <p>If macOS reports damage or malware, stop. <a href="https://support.apple.com/en-us/102445">Read Apple’s guidance on opening apps safely ↗</a></p>
-      </aside>
-    </section>
-
-    <section class="strip">
-      <h2>Keep Apple’s controls &amp; app defaults.</h2>
-      <p>Select macOS Control Strip in the layout toolbar to keep Apple’s expandable controls on the right—or tell Brim to step aside automatically for specific apps from the menu bar (<strong>Use native bar in current app</strong>, ⌘B) or <strong>Settings</strong>.</p>
-      <a href="screenshots/brim-settings.jpg"><img class="preview" src="screenshots/brim-settings.jpg" width="2400" height="1580" loading="lazy" alt="Brim appearance and on-screen bar settings"></a>
-      <div class="glass-links">
-        <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#5-keep-an-apps-native-touch-bar">Keep an app’s native bar →</a>
+      <div class="wrap">
+        <div class="install-card">
+          <div>
+            <div class="eyebrow">Universal DMG · Apple Silicon &amp; Intel</div>
+            <h2>Install Brim in ten seconds.</h2>
+            <p>Works on any Mac running macOS 13 Ventura or newer. Download the universal disk image or install with Homebrew.</p>
+            <p class="install-ver-line">Free download · v0.21.0 · MIT License · SHA-256 verified</p>
+            <div class="install-ctas" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px;">
+              <a class="btn-primary" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">
+                <svg class="ic" style="width:14px;height:16px"><use href="#ic-apple"/></svg>
+                <span>Download Brim.dmg</span>
+                <span class="ver">0.21.0</span>
+              </a>
+              <a class="btn-secondary" href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Setup guide ↗</a>
+            </div>
+            <div class="brew-box">
+              <code id="brewCmd">brew tap caylum-hudson/tap &amp;&amp; brew install --cask brim</code>
+              <button class="copy-btn" id="copyBrew" type="button">Copy</button>
+            </div>
+          </div>
+          <ol class="install-steps">
+            <li><span class="step-num">01</span><div><strong>Open Brim.dmg</strong><span>Double-click the universal disk image and drag Brim onto Applications.</span></div></li>
+            <li><span class="step-num">02</span><div><strong>Open Anyway on first launch</strong><span>Because Brim is a free ad-hoc signed open-source build, confirm once in System Settings → Privacy &amp; Security.</span></div></li>
+            <li><span class="step-num">03</span><div><strong>Hover up or press <kbd>⌥⇧T</kbd></strong><span>Start dragging files and widgets immediately. Grant Accessibility only when you want Window Snap or keyboard shortcuts.</span></div></li>
+          </ol>
+        </div>
       </div>
     </section>
 
-    <p class="star-note">100% Free &amp; Open Source (MIT License). If Brim makes your Mac notch or Touch Bar genuinely useful, a <a href="https://github.com/Caylum-Hudson/brim">★ star on GitHub</a> helps more Mac users find it.</p>
+    <!-- FAQ Accordion -->
+    <section id="faq">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2>Questions</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Is Brim really free?</summary>
+            <div class="faq-ans">Yes. Brim is 100% free forever with nothing held back behind a paid tier or subscription. The entire codebase is open source under the <a href="https://github.com/Caylum-Hudson/brim/blob/main/LICENSE">MIT License</a>.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Why does macOS ask before opening Brim the first time?</summary>
+            <div class="faq-ans">
+              Brim is an ad-hoc signed open-source release and isn't notarized through a paid Apple Developer account yet. Only continue if you downloaded it directly from <a href="https://github.com/Caylum-Hudson/brim/releases/latest">our GitHub Releases</a>:
+              <ol>
+                <li>Click <strong>Done</strong> on the macOS prompt (leave Move to Bin alone).</li>
+                <li>Open <strong>System Settings → Privacy &amp; Security</strong> and scroll to <strong>Security</strong>.</li>
+                <li>Click <strong>Open Anyway</strong> beside Brim and confirm with Touch ID or your password.</li>
+              </ol>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Will it pop open when I move across the menu bar or drag a window to tile?</summary>
+            <div class="faq-ans">No. Brim uses upward-only hover: moving sideways across menu bar icons (even pausing over the camera) or dragging a window titlebar up to snap to full screen leaves Brim completely closed. Dragging actual files to the top edge still opens File Shelf &amp; AirDrop automatically.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Does Brim work on a Mac without a notch or Touch Bar?</summary>
+            <div class="faq-ans">Yes. On displays without a notch, Brim drops smoothly from the top center of the screen — or you can switch to a floating bar above the Dock in Settings. On MacBook Pros with a physical Touch Bar, Brim powers the hardware bar directly and lets you keep Apple's native bar per app with <kbd>⌘B</kbd>.</div>
+          </details>
+          <details class="faq-item">
+            <summary>How much battery or CPU does Brim use?</summary>
+            <div class="faq-ans">Effectively zero at rest. Collapsed notch wings pause all polling timers and GPU layers completely, and Camera Mirror only opens the webcam while you're actively looking at it.</div>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
+
   <footer>
-    <span>Brim · MIT License · Built on MTMR Designer and MTMR</span>
-    <span class="footer-links">
-      <a href="tips.html">Tips &amp; hidden settings</a>
-      <a href="https://github.com/Caylum-Hudson/brim">★ Star on GitHub</a>
-      <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#troubleshooting">Troubleshooting</a>
-    </span>
+    <div class="wrap">
+      <div class="foot-cta">
+        <h2>Free and open source<br>for every Mac.</h2>
+        <div class="hero-ctas">
+          <a class="btn-primary" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">
+            <svg class="ic" style="width:14px;height:16px"><use href="#ic-apple"/></svg>
+            <span>Download for Mac</span>
+            <span class="ver">0.21.0</span>
+          </a>
+          <a class="btn-secondary" href="https://github.com/Caylum-Hudson/brim">
+            <svg class="ic" style="width:16px;height:16px"><use href="#ic-github"/></svg>
+            <span>Star on GitHub</span>
+          </a>
+        </div>
+      </div>
+      <div class="foot-cols">
+        <div>
+          <a class="brand" href="#top"><img src="assets/studio.svg" alt="" width="24" height="24">Brim</a>
+          <p class="foot-note">MIT-licensed notch shelf &amp; 53-widget shortcut bar for macOS 13+. Built on MTMR Designer and MTMR.</p>
+        </div>
+        <div>
+          <h4>Explore</h4>
+          <ul>
+            <li><a href="#demo">Live demo</a></li>
+            <li><a href="#widgets">53 widgets</a></li>
+            <li><a href="#palettes">Palettes</a></li>
+            <li><a href="#compare">Compare</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Guides</h4>
+          <ul>
+            <li><a href="tips.html">Tips &amp; hidden settings</a></li>
+            <li><a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">First-run walkthrough</a></li>
+            <li><a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#start-a-study-or-work-session">Study &amp; Work sessions</a></li>
+            <li><a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#troubleshooting">Troubleshooting</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Project</h4>
+          <ul>
+            <li><a href="https://github.com/Caylum-Hudson/brim">GitHub repository</a></li>
+            <li><a href="https://github.com/Caylum-Hudson/brim/releases/latest">Releases &amp; checksums</a></li>
+            <li><a href="https://github.com/Caylum-Hudson/brim/blob/main/CHANGELOG.md">Changelog</a></li>
+            <li><a href="https://github.com/Caylum-Hudson/brim/issues">Report an issue</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
   </footer>
+
+  <script>
+    (() => {
+      // ── 0. Proportional MacBook Stage Scaling + Header Auto-Tuck over #demo ──
+      const macViewport = document.getElementById('macViewport');
+      const screen = document.getElementById('macScreen');
+      const siteHeader = document.getElementById('siteHeader');
+      const demoWrap = document.getElementById('demo');
+
+      function updateMacScale() {
+        if (!macViewport) return;
+        const scale = macViewport.clientWidth / 960;
+        screen.style.setProperty('--mac-scale', String(scale));
+      }
+      updateMacScale();
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(updateMacScale).observe(macViewport);
+      } else {
+        window.addEventListener('resize', updateMacScale);
+      }
+
+      // Auto-tuck sticky floating header whenever #demo MacBook bezel enters the top header zone
+      function syncHeaderTuck() {
+        const r = demoWrap.getBoundingClientRect();
+        const overDemo = r.top < 110 && r.bottom > 220;
+        siteHeader.classList.toggle('tucked', overDemo);
+      }
+      window.addEventListener('scroll', syncHeaderTuck, { passive: true });
+      syncHeaderTuck();
+
+      // ── 1. Real-Life Animated MacBook Pro Desktop Stage ──
+      const stageGlow = document.getElementById('stageGlow');
+      const notch = document.getElementById('simNotch');
+      const cursor = document.getElementById('simCursor');
+      const dragGhost = document.getElementById('dragGhost');
+      const toast = document.getElementById('simToast');
+      const toastText = document.getElementById('simToastText');
+      const mbApp = document.getElementById('mbApp');
+      const mbFocus = document.getElementById('mbFocus');
+      const shelf = document.getElementById('simShelf');
+      const shelfLabel = document.getElementById('simShelfLabel');
+      const airDrop = document.getElementById('simAirDrop');
+      const clips = document.getElementById('simClips');
+      const popover = document.getElementById('simPopover');
+      const studyBtn = document.getElementById('simStudyBtn');
+      const dropMarker = document.getElementById('simDropMarker');
+      const weatherNew = document.getElementById('simWeatherNew');
+      const space1 = document.getElementById('simSpace1');
+      const space2 = document.getElementById('simSpace2');
+      const winStudio = document.getElementById('winStudio');
+      const stTileWeather = document.getElementById('stTileWeather');
+      const fileRowPdf = document.getElementById('fileRowPdf');
+      const chTitle = document.getElementById('chTitle');
+      const chDesc = document.getElementById('chDesc');
+      const chBtns = [...document.querySelectorAll('.ch-btn')];
+      const pauseBtn = document.getElementById('pauseBtn');
+
+      function setGhost(iconId, label) {
+        dragGhost.innerHTML = `<svg class="ic" style="width:12px;height:12px"><use href="#${iconId}"/></svg><span>${label}</span>`;
+      }
+
+      function setNotchOpen(isOpen) {
+        notch.classList.toggle('open', isOpen);
+        screen.classList.toggle('notch-open', isOpen);
+      }
+
+      const CHAPTERS = [
+        {
+          title: 'Go up to open. Go across to pass.',
+          desc: 'Move your pointer up into the notch from below to open Brim. Cross sideways across menu bar icons — or drag a window to tile it — and Brim stays tucked away.',
+          duration: 6400,
+          run: (at) => {
+            resetStage();
+            // Start open so hero above-the-fold immediately showcases Brim's real curved notch!
+            setNotchOpen(true);
+            moveCursor(34, 5.8);
+            showToast('Entered from below — Ally tips hello');
+            at(1900, () => { setNotchOpen(false); moveCursor(20, 2.4); showToast('Crossing menu bar sideways — stays closed'); });
+            at(2700, () => { moveCursor(78, 2.4); });
+            at(3900, () => { hideToast(); moveCursor(50, 26); });
+            at(4650, () => { moveCursor(50, 3.2); });
+            at(5150, () => { setNotchOpen(true); showToast('Upward hover — Brim springs open'); });
+          }
+        },
+        {
+          title: 'Drop a file beside the camera.',
+          desc: 'Drag any file straight to the top edge to park it on File Shelf while you switch apps, or flick it straight onto AirDrop.',
+          duration: 6400,
+          run: (at) => {
+            resetStage();
+            setNotchOpen(true);
+            fileRowPdf.classList.add('selected');
+            setGhost('ic-file', 'Lecture-04.pdf');
+            dragGhost.classList.add('on', 'left-offset');
+            shelf.classList.add('hot');
+            moveCursor(35, 5.4);
+            showToast('Dragging Lecture-04.pdf onto File Shelf…');
+            at(1500, () => { dragGhost.classList.remove('on', 'left-offset'); shelf.classList.remove('hot'); shelfLabel.textContent = '1 file'; showToast('Staged Lecture-04.pdf on File Shelf'); });
+            at(2900, () => { dragGhost.classList.add('on'); moveCursor(67, 5.4); });
+            at(3700, () => { airDrop.classList.add('hot'); });
+            at(4450, () => { dragGhost.classList.remove('on'); airDrop.classList.remove('hot'); showToast('AirDrop → Sending Lecture-04.pdf to iPhone'); });
+          }
+        },
+        {
+          title: 'Pull up recent clips without switching apps.',
+          desc: 'Keep your last 5 clipboard items right beside the camera. Concealed entries from password managers are skipped automatically.',
+          duration: 5800,
+          run: (at) => {
+            resetStage();
+            setNotchOpen(true);
+            clips.classList.add('active');
+            popover.classList.add('open');
+            document.getElementById('clipRow0').classList.add('hi');
+            moveCursor(80, 22.5);
+            showToast('Recent clips ready — password managers skipped');
+            at(1900, () => { clickPulse(); showToast('Copied: brew install --cask brim'); });
+            at(3600, () => { document.getElementById('clipRow0').classList.remove('hi'); document.getElementById('clipRow1').classList.add('hi'); moveCursor(80, 28); });
+          }
+        },
+        {
+          title: 'Open your whole setup in one tap.',
+          desc: 'Tap Study before a lecture. Brim spins up a fresh Desktop, opens Notes, Calendar, and your course links in a clean browser window, and enables Study Focus.',
+          duration: 6200,
+          run: (at) => {
+            resetStage();
+            setNotchOpen(true);
+            studyBtn.classList.add('pressed');
+            space1.classList.add('shifted');
+            space2.classList.add('active');
+            mbApp.textContent = 'Notes';
+            mbFocus.classList.add('on');
+            moveCursor(19, 11.2);
+            showToast('Desktop 2 ready · Notes, Calendar, Safari & Study Focus');
+            at(1100, () => { studyBtn.classList.remove('pressed'); });
+            at(3600, () => { moveCursor(48, 42); });
+          }
+        },
+        {
+          title: 'Drag any widget straight into your notch.',
+          desc: 'While Brim is open, drag a widget out of Studio right onto the top of your screen. A live marker shows where it lands with a 3-second preview before saving.',
+          duration: 6400,
+          run: (at) => {
+            resetStage();
+            mbApp.textContent = 'Brim';
+            space1.classList.add('studio-active');
+            winStudio.classList.add('show');
+            setNotchOpen(true);
+            stTileWeather.classList.add('picked');
+            setGhost('ic-cloud', 'Weather');
+            dragGhost.classList.add('on');
+            dropMarker.classList.add('on');
+            moveCursor(51.2, 11.5);
+            showToast('Drop to insert Weather into Main Bar');
+            at(1800, () => {
+              dragGhost.classList.remove('on');
+              dropMarker.classList.remove('on');
+              weatherNew.classList.add('inserted');
+              stTileWeather.classList.remove('picked');
+              showToast('3-second live preview — click Apply & Save to keep');
+            });
+            at(4200, () => { moveCursor(76, 25); });
+          }
+        },
+        {
+          title: 'Match your editor and notch in one click.',
+          desc: 'Switch between Tide, Iris, and Daybreak in Appearance. Both Brim Studio and the live macOS drop-down shift colourways together.',
+          duration: 6400,
+          run: (at) => {
+            resetStage();
+            mbApp.textContent = 'Brim';
+            space1.classList.add('studio-active');
+            winStudio.classList.add('show');
+            setNotchOpen(true);
+            setSimPalette('iris');
+            moveCursor(50, 58);
+            showToast('Palette → Iris (lavender & indigo)');
+            at(2100, () => { moveCursor(72, 58); });
+            at(2750, () => { clickPulse(); setSimPalette('daybreak'); showToast('Palette → Daybreak (apricot & burgundy)'); });
+            at(4600, () => { moveCursor(29, 58); });
+            at(5150, () => { clickPulse(); setSimPalette('tide'); showToast('Palette → Tide (mint & deep teal)'); });
+          }
+        }
+      ];
+
+      let currentCh = 0;
+      let paused = false;
+      let timers = [];
+      let progRaf = null;
+      let chStart = 0;
+
+      function clearTimers() {
+        timers.forEach(clearTimeout);
+        timers = [];
+        if (progRaf) { cancelAnimationFrame(progRaf); progRaf = null; }
+      }
+      function moveCursor(xPct, yPct) {
+        cursor.style.left = xPct + '%';
+        cursor.style.top = yPct + '%';
+      }
+      function clickPulse() {
+        cursor.classList.remove('click');
+        void cursor.offsetWidth;
+        cursor.classList.add('click');
+      }
+      function showToast(msg) { toastText.textContent = msg; toast.classList.add('show'); }
+      function hideToast() { toast.classList.remove('show'); }
+      function setSimPalette(pal) {
+        screen.dataset.palette = pal;
+        const glowMap = {
+          tide: 'rgba(131, 245, 214, 0.14)',
+          iris: 'rgba(218, 192, 255, 0.16)',
+          daybreak: 'rgba(255, 189, 126, 0.15)'
+        };
+        stageGlow.style.setProperty('--stage-glow', glowMap[pal] || glowMap.tide);
+        ['Tide', 'Iris', 'Daybreak'].forEach(name => {
+          document.getElementById('stPal' + name).classList.toggle('active', name.toLowerCase() === pal);
+        });
+      }
+      function resetStage() {
+        setNotchOpen(false);
+        dragGhost.classList.remove('on', 'left-offset');
+        hideToast();
+        mbApp.textContent = 'Finder';
+        mbFocus.classList.remove('on');
+        shelf.classList.remove('hot');
+        shelfLabel.textContent = 'Drop files';
+        airDrop.classList.remove('hot');
+        clips.classList.remove('active');
+        popover.classList.remove('open');
+        ['clipRow0','clipRow1','clipRow2'].forEach(id => document.getElementById(id).classList.remove('hi'));
+        studyBtn.classList.remove('pressed');
+        dropMarker.classList.remove('on');
+        weatherNew.classList.remove('inserted');
+        space1.classList.remove('shifted', 'studio-active');
+        space2.classList.remove('active');
+        winStudio.classList.remove('show');
+        stTileWeather.classList.remove('picked');
+        fileRowPdf.classList.remove('selected');
+        setSimPalette('tide');
+      }
+
+      function playChapter(idx) {
+        clearTimers();
+        currentCh = idx;
+        const ch = CHAPTERS[idx];
+        chBtns.forEach((b, i) => {
+          const active = i === idx;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+          const bar = b.querySelector('.ch-prog i');
+          if (bar) bar.style.width = active ? '18%' : '0%';
+        });
+        chTitle.textContent = ch.title;
+        chDesc.textContent = ch.desc;
+
+        const at = (ms, fn) => { timers.push(setTimeout(fn, ms)); };
+        ch.run(at);
+
+        if (!paused) {
+          chStart = performance.now();
+          const bar = chBtns[idx].querySelector('.ch-prog i');
+          const tick = (now) => {
+            if (paused) return;
+            const pct = Math.min(100, ((now - chStart) / ch.duration) * 100);
+            if (bar) bar.style.width = pct + '%';
+            if (pct < 100) {
+              progRaf = requestAnimationFrame(tick);
+            } else {
+              playChapter((idx + 1) % CHAPTERS.length);
+            }
+          };
+          progRaf = requestAnimationFrame(tick);
+        }
+      }
+
+      function setPauseLabel(isPaused) {
+        pauseBtn.innerHTML = `<svg class="ic" style="width:12px;height:12px"><use href="#${isPaused ? 'ic-play' : 'ic-pause'}"/></svg><span>${isPaused ? 'Play demo' : 'Pause demo'}</span>`;
+      }
+
+      chBtns.forEach(btn => {
+        btn.addEventListener('click', () => playChapter(Number(btn.dataset.ch)));
+      });
+      pauseBtn.addEventListener('click', () => {
+        paused = !paused;
+        setPauseLabel(paused);
+        if (paused) { clearTimers(); } else { playChapter(currentCh); }
+      });
+      notch.addEventListener('click', () => {
+        paused = true;
+        setPauseLabel(true);
+        clearTimers();
+        setNotchOpen(!notch.classList.contains('open'));
+      });
+      notch.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); notch.click(); }
+      });
+
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotion) {
+        paused = true;
+        setPauseLabel(true);
+        resetStage();
+        setNotchOpen(true);
+      } else {
+        playChapter(0);
+      }
+
+      // ── 2. Filterable 53-Widget Explorer (100% crisp SVG icons, consistent Title Case) ──
+      const WIDGETS = [
+        // Notch & Sessions (10)
+        ['notch', 'ic-book', 'Study Mode', 'Open apps, course links, Focus & a new Desktop in one tap.'],
+        ['notch', 'ic-briefcase', 'Work Mode', 'Launch your editor, Terminal, project board & Work Focus.'],
+        ['notch', 'ic-tray', 'File Shelf', 'Drag files beside the camera and drop them into any app.'],
+        ['notch', 'ic-airdrop', 'AirDrop Zone', 'Drop staged or dragged files straight into AirDrop.'],
+        ['notch', 'ic-clip', 'Clipboard History', 'Browse your last 5 clips; password managers are skipped.'],
+        ['notch', 'ic-edit', 'Quick Scratchpad', 'Jot temporary notes right inside the notch drop-down.'],
+        ['notch', 'ic-mirror', 'Camera Mirror', 'Instant webcam check; 0% camera/CPU usage when closed.'],
+        ['notch', 'ic-pin', 'Pin Open', 'Keep the notch drop-down open while you work.'],
+        ['notch', 'ic-ally', 'Profile Pill', 'Switch layouts or per-app bars from the left wing.'],
+        ['notch', 'ic-music', 'Mini Media', 'Compact play/pause & track controls for either wing.'],
+        // Sound & Media (10)
+        ['sound', 'ic-music', 'Now Playing', '120fps GPU marquee for Spotify and Apple Music.'],
+        ['sound', 'ic-mic', 'Mic Mute', 'CoreAudio input mute with a live red status indicator.'],
+        ['sound', 'ic-headphones', 'Audio Output', 'See and cycle AirPods, Speakers, and HDMI in one tap.'],
+        ['sound', 'ic-vol', 'Volume Slider', 'Smooth native volume scrubber on your bar.'],
+        ['sound', 'ic-vol', 'Mute Output', 'Toggle system audio output immediately.'],
+        ['sound', 'ic-vol', 'Volume Down', 'Step volume down one increment.'],
+        ['sound', 'ic-vol', 'Volume Up', 'Step volume up one increment.'],
+        ['sound', 'ic-prev', 'Previous Track', 'Jump back to the previous track.'],
+        ['sound', 'ic-play', 'Play / Pause', 'Control playback across Spotify, Music, and browsers.'],
+        ['sound', 'ic-next', 'Next Track', 'Skip forward to the next track.'],
+        // Display & Keyboard (9)
+        ['display', 'ic-sun', 'Brightness Slider', 'Smooth display brightness control.'],
+        ['display', 'ic-moon', 'Dark Mode', 'Switch macOS Light and Dark appearance in one tap.'],
+        ['display', 'ic-sun', 'Night Shift', 'Toggle warmer display colour temperature.'],
+        ['display', 'ic-moon', 'Do Not Disturb', 'Silence notifications immediately.'],
+        ['display', 'ic-laptop', 'Sleep Display', 'Put your Mac display to sleep via native IOKit.'],
+        ['display', 'ic-sun', 'Dim Screen', 'Step display brightness down.'],
+        ['display', 'ic-sun', 'Brighten Screen', 'Step display brightness up.'],
+        ['display', 'ic-keyboard', 'Dim Keyboard', 'Lower MacBook keyboard backlight.'],
+        ['display', 'ic-keyboard', 'Brighten Keyboard', 'Raise MacBook keyboard backlight.'],
+        // Time & Status (13)
+        ['status', 'ic-cloud', 'Weather', 'Zero-API-key local or city weather via Open-Meteo.'],
+        ['status', 'ic-calendar', 'Up Next', 'Glance at your next macOS Calendar event.'],
+        ['status', 'ic-clock', 'Focus Timer', 'Pomodoro work/rest countdown that persists through sleep.'],
+        ['status', 'ic-activity', 'Network Speed', 'Live upload and download throughput readout.'],
+        ['status', 'ic-cpu', 'System Monitor', 'Combined CPU, Memory, GPU, and Temperature readout.'],
+        ['status', 'ic-cpu', 'CPU Meter', 'Standalone live CPU usage tile.'],
+        ['status', 'ic-cpu', 'Memory Meter', 'Standalone RAM pressure & usage tile.'],
+        ['status', 'ic-cpu', 'GPU Meter', 'Standalone Apple Silicon / discrete GPU meter.'],
+        ['status', 'ic-activity', 'Temperature', 'Live thermal sensor reading.'],
+        ['status', 'ic-battery', 'Battery', 'Charge percentage and power adapter indicator.'],
+        ['status', 'ic-clock', 'Clock', 'Clean digital clock with custom date/time format.'],
+        ['status', 'ic-calendar', 'Date', 'Compact current weekday and date.'],
+        ['status', 'ic-globe', 'Input Source', 'See and switch active keyboard layouts.'],
+        // Navigation (11)
+        ['nav', 'ic-layout', 'Window Snap', 'Snap windows Left, Right, Maximize, or Center.'],
+        ['nav', 'ic-bolt', 'Quick Shortcut', 'Trigger any Apple Shortcut with local SHA-256 approval.'],
+        ['nav', 'ic-sparkles', 'Pinned App', 'Launch any Mac app with live unread Dock badges.'],
+        ['nav', 'ic-grid', 'App Block', 'Compact strip of up to 12 pinned Mac apps.'],
+        ['nav', 'ic-laptop', 'Dock Strip', 'Live running apps strip with unread notification badges.'],
+        ['nav', 'ic-search', 'Spotlight', 'Open macOS Spotlight search in one tap.'],
+        ['nav', 'ic-scissors', 'Capture Area', 'Trigger interactive macOS screenshot selection.'],
+        ['nav', 'ic-grid', 'Mission Control', 'View all Desktops and open windows.'],
+        ['nav', 'ic-layout', 'App Windows', 'Expose all windows of the frontmost app.'],
+        ['nav', 'ic-folder', 'Group Submenu', 'Nest related widgets inside a collapsible submenu.'],
+        ['nav', 'ic-keyboard', 'Escape & Delete', 'Hardware Escape, Forward Delete, and Dismiss bar keys.']
+      ];
+
+      const grid = document.getElementById('widgetGrid');
+      const showAllBtn = document.getElementById('showAllWidgets');
+      const fpBtns = [...document.querySelectorAll('.fp-btn')];
+      let activeFilter = 'all';
+      let expandedAll = false;
+
+      WIDGETS.forEach(([pack, iconId, name, desc]) => {
+        const el = document.createElement('div');
+        el.className = 'w-card';
+        el.dataset.pack = pack;
+        el.innerHTML = `<span class="w-ic" aria-hidden="true"><svg class="ic"><use href="#${iconId}"/></svg></span><div><div class="w-name">${name}</div><div class="w-desc">${desc}</div></div>`;
+        grid.appendChild(el);
+      });
+
+      function renderWidgets() {
+        const cards = [...grid.children];
+        let shown = 0, matching = 0;
+        const limit = (activeFilter === 'all' && !expandedAll) ? 12 : 999;
+        cards.forEach(c => {
+          const match = activeFilter === 'all' || c.dataset.pack === activeFilter;
+          if (match) matching++;
+          const visible = match && shown < limit;
+          c.classList.toggle('hidden', !visible);
+          if (visible) shown++;
+        });
+        showAllBtn.style.display = (activeFilter === 'all' && matching > 12) ? 'inline-block' : 'none';
+        showAllBtn.textContent = expandedAll ? 'Show fewer widgets' : `Show all ${WIDGETS.length} widgets`;
+      }
+      fpBtns.forEach(b => b.addEventListener('click', () => {
+        activeFilter = b.dataset.filter;
+        fpBtns.forEach(x => {
+          const on = x === b;
+          x.classList.toggle('active', on);
+          x.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        renderWidgets();
+      }));
+      showAllBtn.addEventListener('click', () => { expandedAll = !expandedAll; renderWidgets(); });
+      renderWidgets();
+
+      // ── 3. Palette Switcher (Real AppKit Renders) ──
+      const palStage = document.getElementById('palStage');
+      const palBtns = [...document.querySelectorAll('.pal-pill')];
+      const palImgs = [...document.querySelectorAll('[data-pal-img]')];
+      palBtns.forEach(btn => btn.addEventListener('click', () => {
+        const pal = btn.dataset.pal;
+        palStage.dataset.pal = pal;
+        palBtns.forEach(b => {
+          const on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        palImgs.forEach(img => img.classList.toggle('active', img.dataset.palImg === pal));
+      }));
+
+      // ── 4. Compare Full Breakdown Toggle ──
+      const toggleCmp = document.getElementById('toggleCmpTable');
+      const cmpWrap = document.getElementById('cmpTableWrap');
+      toggleCmp.addEventListener('click', () => {
+        const open = cmpWrap.classList.toggle('open');
+        toggleCmp.textContent = open ? 'Hide feature breakdown' : 'See full feature breakdown →';
+      });
+
+      // ── 5. Copy Homebrew Command ──
+      const copyBtn = document.getElementById('copyBrew');
+      const brewCmd = document.getElementById('brewCmd').textContent;
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(brewCmd);
+          copyBtn.textContent = 'Copied!';
+          setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1800);
+        } catch {
+          copyBtn.textContent = 'Select & Copy';
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
