@@ -1222,15 +1222,15 @@
           </div>
           <div class="shot-trio">
             <figure class="shot-card" style="margin:0">
-              <img src="screenshots/brim-studio.jpg" alt="Brim Studio editor" loading="lazy">
+              <img data-pal-shot="studio" src="screenshots/brim-studio.jpg" alt="Brim Studio editor in Tide palette" loading="lazy">
               <figcaption class="shot-cap"><strong>Brim Studio</strong><span>Drag any of 57 colour-coded widget keys straight out of the window into your live Mac notch or onto your Touch Bar.</span></figcaption>
             </figure>
             <figure class="shot-card" style="margin:0">
-              <img src="screenshots/brim-browse.jpg" alt="Brim Browse starter setups" loading="lazy">
+              <img data-pal-shot="browse" src="screenshots/brim-browse.jpg" alt="Brim Browse starter setups in Tide palette" loading="lazy">
               <figcaption class="shot-cap"><strong>Starter Setups</strong><span>Install Study, Everyday, Media, or Focus bars in one click — then tweak any tile.</span></figcaption>
             </figure>
             <figure class="shot-card" style="margin:0">
-              <img src="screenshots/brim-tutorial.jpg" alt="Brim interactive drag-to-notch walkthrough" loading="lazy">
+              <img data-pal-shot="tutorial" src="screenshots/brim-tutorial.jpg" alt="Brim interactive drag-to-notch walkthrough in Tide palette" loading="lazy">
               <figcaption class="shot-cap"><strong>Built-In Walkthrough</strong><span>First-run guide shows how to drag widgets beside the camera and switch Liquid Glass or Solid styles.</span></figcaption>
             </figure>
           </div>
@@ -2254,10 +2254,28 @@
       showAllBtn.addEventListener('click', () => { expandedAll = !expandedAll; renderWidgets(); });
       renderWidgets();
 
-      // ── 6. Palette Switcher (Real AppKit Renders) ──
+      // ── 6. Palette Switcher (Real AppKit Notch + Real Studio App Renders) ──
       const palStage = document.getElementById('palStage');
       const palBtns = [...document.querySelectorAll('.pal-pill')];
       const palImgs = [...document.querySelectorAll('[data-pal-img]')];
+      const palShots = [...document.querySelectorAll('[data-pal-shot]')];
+      const PAL_SHOTS = {
+        tide: {
+          studio: ['screenshots/brim-studio.jpg', 'Brim Studio editor in Tide palette'],
+          browse: ['screenshots/brim-browse.jpg', 'Brim Browse starter setups in Tide palette'],
+          tutorial: ['screenshots/brim-tutorial.jpg', 'Brim walkthrough in Tide palette']
+        },
+        iris: {
+          studio: ['screenshots/brim-studio-iris.jpg', 'Brim Studio editor in Iris palette'],
+          browse: ['screenshots/brim-browse-iris.jpg', 'Brim Browse starter setups in Iris palette'],
+          tutorial: ['screenshots/brim-tutorial-iris.jpg', 'Brim walkthrough in Iris palette']
+        },
+        daybreak: {
+          studio: ['screenshots/brim-studio-daybreak.jpg', 'Brim Studio editor in Daybreak palette'],
+          browse: ['screenshots/brim-browse-daybreak.jpg', 'Brim Browse starter setups in Daybreak palette'],
+          tutorial: ['screenshots/brim-tutorial-daybreak.jpg', 'Brim walkthrough in Daybreak palette']
+        }
+      };
       palBtns.forEach(btn => btn.addEventListener('click', () => {
         const pal = btn.dataset.pal;
         palStage.dataset.pal = pal;
@@ -2267,6 +2285,14 @@
           b.setAttribute('aria-selected', on ? 'true' : 'false');
         });
         palImgs.forEach(img => img.classList.toggle('active', img.dataset.palImg === pal));
+        const map = PAL_SHOTS[pal] || PAL_SHOTS.tide;
+        palShots.forEach(img => {
+          const entry = map[img.dataset.palShot];
+          if (entry) {
+            img.src = entry[0];
+            img.alt = entry[1];
+          }
+        });
       }));
 
       // ── 7. Interactive Physical Touch Bar Hardware Strip ──
