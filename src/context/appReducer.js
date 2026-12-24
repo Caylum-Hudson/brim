@@ -1,3 +1,4 @@
+import {conflictsWithRestoredRow} from '../data/controlAvailability.js';
 import {createElement} from '../data/elementDefinitions.js';
 import {restoreWorkspaceProfiles} from '../utils/workspaceValidation.js';
 const findItem = (items, id) => {
@@ -100,6 +101,7 @@ function appReducer(state, action) {
     }
     if (action.type === 'ADD_ITEM') items = p.parentId ? mapTree(items, i => i.id === p.parentId ? {...i, items:[...(i.items || []),p.item]} : i) : [...items,p.item];
     if (action.type === 'REMOVE_ITEM') items = mapTree(items, i => i.id === p ? null : i);
+    if (action.type === 'UPDATE_ITEM' && conflictsWithRestoredRow(items, p.id, p.updates, p.layoutOptions)) return state;
     if (action.type === 'UPDATE_ITEM') items = mapTree(items, i => i.id === p.id ? {...i,...p.updates} : i);
     if (action.type === 'ADD_ITEM_TO_GROUP') items = mapTree(items, i => i.id === p.groupId ? {...i,items:[...(i.items || []),p.item]} : i);
     if (action.type === 'REORDER_GROUP_ITEMS') items = mapTree(items, i => i.id === p.groupId ? {...i,items:p.items} : i);

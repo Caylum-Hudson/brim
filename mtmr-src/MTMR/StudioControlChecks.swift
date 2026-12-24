@@ -218,7 +218,7 @@ enum StudioControlChecks {
             await wait();
             tabs[0].click();
             await wait();
-            if (document.querySelector('.notch-wings-toggle') || document.querySelector('[aria-label="Add File shelf"]') || !document.querySelector('.touchbar-frame')) return false;
+            if (document.querySelector('.notch-zones-strip') || document.querySelector('[aria-label="Add File shelf"]') || !document.querySelector('.touchbar-frame')) return false;
             tabs[3].click();
             await wait();
             document.querySelectorAll('.settings-device-grid .device-card')[0].click();
@@ -226,7 +226,7 @@ enum StudioControlChecks {
             await wait();
             tabs[0].click();
             await wait();
-            if (!document.querySelector('.notch-wings-toggle') || !document.querySelector('[aria-label="Add File shelf"]') || document.querySelector('.touchbar-frame') || document.querySelector('.notch-preview-container')) return false;
+            if (!document.querySelector('.notch-zones-strip') || !document.querySelector('[aria-label="Add File shelf"]') || document.querySelector('.touchbar-frame') || document.querySelector('.notch-preview-container')) return false;
             const key = document.querySelector('[aria-label="Add Study mode"]').closest('article').querySelector('.widget-face');
             const rect = key.getBoundingClientRect();
             function pointer(type, x, y) {
@@ -240,7 +240,7 @@ enum StudioControlChecks {
             await wait();
             pointer('pointerup',640,-70);
             for (let i = 0; i < 20 && !document.querySelector('.session-editor'); i++) await wait();
-            if (document.querySelector('.notch-wings-toggle').getAttribute('aria-pressed') !== 'true') return false;
+            if (!document.querySelector('.notch-zones-strip .notch-item-chip')) return false;
             const editor = document.querySelector('.session-editor');
             if (!editor || !editor.querySelector('.session-test').disabled) return false;
             const addAppBtn = Array.from(editor.querySelectorAll('button')).find(b => b.textContent.trim() === '+ Add app');
@@ -444,7 +444,259 @@ enum StudioControlChecks {
         let deadline=Date(timeIntervalSince1970:10_000)
         precondition(PomodoroBarItem.remainingSeconds(deadline:deadline,now:Date(timeIntervalSince1970:9_997.2))==3)
         precondition(PomodoroBarItem.remainingSeconds(deadline:deadline,now:Date(timeIntervalSince1970:10_000))==0)
-        print("PASS: status-only polling omits workspace data; Pomodoro deadline math tolerates delayed timer ticks.")
+        // Cluster-preserving minimum-width & out-of-bounds protected icon clamp checks
+        do {
+            let narrowCluster: [StudioPositionedView.MinimumWidthEntry] = [
+                .init(frame: NSRect(x: 0, y: 0, width: 24, height: 30), minimumWidth: 30, isProtectedIcon: true),
+                .init(frame: NSRect(x: 26, y: 0, width: 24, height: 30), minimumWidth: 30, isProtectedIcon: true),
+                .init(frame: NSRect(x: 52, y: 0, width: 24, height: 30), minimumWidth: 30, isProtectedIcon: true),
+                .init(frame: NSRect(x: 82, y: 0, width: 160, height: 30), minimumWidth: 64, isProtectedIcon: false),
+                .init(frame: NSRect(x: 777, y: 0, width: 84, height: 30), minimumWidth: 40, isProtectedIcon: false),
+            ]
+            guard let resolvedNarrow = StudioPositionedView.resolveClusterFrames(narrowCluster, availableWidth: 861) else {
+                preconditionFailure("Narrow transport cluster must trigger resolution")
+            }
+            for idx in 0..<3 {
+                precondition(resolvedNarrow[idx].width >= 30, "Transport button \(idx) must widen to >= 30pt")
+            }
+            precondition(resolvedNarrow[1].minX >= resolvedNarrow[0].maxX - 0.5 && resolvedNarrow[2].minX >= resolvedNarrow[1].maxX - 0.5,
+                         "Widened transport buttons must not overlap")
+            precondition(resolvedNarrow[4].minX == 777 && resolvedNarrow[4].maxX == 861,
+                         "Right-aligned clock must remain anchored at the right edge")
+
+            let rightOOBEntries: [StudioPositionedView.MinimumWidthEntry] = [
+                .init(frame: NSRect(x: 12, y: 0, width: 80, height: 30), minimumWidth: 40, isProtectedIcon: false),
+                .init(frame: NSRect(x: 845, y: 0, width: 30, height: 30), minimumWidth: 30, isProtectedIcon: true),
+            ]
+            guard let resolvedRightOOB = StudioPositionedView.resolveClusterFrames(rightOOBEntries, availableWidth: 861) else {
+                preconditionFailure("Right-edge out-of-bounds protected icon must trigger clamp")
+            }
+            precondition(resolvedRightOOB[0].minX == 12 && resolvedRightOOB[0].width == 80,
+                         "Unrelated alignment lane must remain undisturbed")
+            precondition(resolvedRightOOB[1].width >= 30 && resolvedRightOOB[1].minX >= 0 && resolvedRightOOB[1].maxX <= 861,
+                         "Right-edge protected icon must clamp cleanly inside [0, availableWidth]")
+
+            let rightOOBWithFlex: [StudioPositionedView.MinimumWidthEntry] = [
+                .init(frame: NSRect(x: 740, y: 0, width: 90, height: 30), minimumWidth: 40, isProtectedIcon: false),
+                .init(frame: NSRect(x: 842, y: 0, width: 30, height: 30), minimumWidth: 30, isProtectedIcon: true),
+            ]
+            guard let resolvedFlex = StudioPositionedView.resolveClusterFrames(rightOOBWithFlex, availableWidth: 861) else {
+                preconditionFailure("Right-edge out-of-bounds icon with flex neighbor must trigger clamp")
+            }
+            precondition(resolvedFlex[1].width >= 30 && resolvedFlex[1].maxX <= 861,
+                         "Right-edge protected icon must reclaim from flex neighbor and clamp inside availableWidth")
+            precondition(resolvedFlex[0].maxX <= resolvedFlex[1].minX,
+                         "Flex neighbor must not overlap clamped right-edge protected icon")
+
+            let leftOOBEntries: [StudioPositionedView.MinimumWidthEntry] = [
+                .init(frame: NSRect(x: -12, y: 0, width: 30, height: 30), minimumWidth: 30, isProtectedIcon: true),
+            ]
+            guard let resolvedLeftOOB = StudioPositionedView.resolveClusterFrames(leftOOBEntries, availableWidth: 861) else {
+                preconditionFailure("Left-edge out-of-bounds protected icon must trigger clamp")
+            }
+            precondition(resolvedLeftOOB[0].minX >= 0 && resolvedLeftOOB[0].maxX <= 861 && resolvedLeftOOB[0].width >= 30,
+                         "Left-edge protected icon must clamp cleanly inside [0, availableWidth]")
+        }
+
+        // Mixer scene checks: partial scenes must restore unmatched ducked apps with persist: false before clearing duck state
+        do {
+            let mixer = AppAudioMixerEngine.shared
+            let origRemember = mixer.rememberVolumes
+            let origDucked = mixer.isDucked
+            let origPreDuck = mixer.preDuckVolumes
+            defer {
+                mixer.rememberVolumes = origRemember
+                mixer.setDuckState(active: origDucked, preDuckVolumes: origPreDuck)
+            }
+            mixer.rememberVolumes = true
+
+            // Calls scene: Zoom kept (1.0), Spotify lowered (0.20), unmatched VLC restored from duck (0.40 -> 0.80, persist: false)
+            let callsApps = [
+                AudioAppEntry(pid: 101, name: "Zoom", bundleID: "us.zoom.xos", icon: nil, supportsVolumeSlider: true, volume: 0.45, isMuted: false, audioProcessObjectIDs: []),
+                AudioAppEntry(pid: 102, name: "Spotify", bundleID: "com.spotify.client", icon: nil, supportsVolumeSlider: true, volume: 0.30, isMuted: false, audioProcessObjectIDs: []),
+                AudioAppEntry(pid: 103, name: "VLC", bundleID: "org.videolan.vlc", icon: nil, supportsVolumeSlider: true, volume: 0.40, isMuted: false, audioProcessObjectIDs: []),
+            ]
+            mixer.setDuckState(active: true, preDuckVolumes: [
+                AppAudioMixerEngine.appKey(for: callsApps[0]): 0.90,
+                AppAudioMixerEngine.appKey(for: callsApps[1]): 0.60,
+                AppAudioMixerEngine.appKey(for: callsApps[2]): 0.80,
+            ])
+            var callsApplied: [String: (volume: Float, persist: Bool)] = [:]
+            let callsHandled = mixer.applyScene("Calls", apps: callsApps) { idx, volume, persist in
+                precondition(mixer.isDucked, "Duck state must remain active until all scene/restore writes finish")
+                callsApplied[callsApps[idx].bundleID] = (volume, persist)
+            }
+            precondition(callsHandled)
+            precondition(!mixer.isDucked && mixer.preDuckVolumes.isEmpty, "Calls scene must clear duck state after restore")
+            precondition(callsApplied["us.zoom.xos"]?.volume == 1.0 && callsApplied["us.zoom.xos"]?.persist == true)
+            precondition(callsApplied["com.spotify.client"]?.volume == 0.20 && callsApplied["com.spotify.client"]?.persist == true)
+            precondition(callsApplied["org.videolan.vlc"]?.volume == 0.80 && callsApplied["org.videolan.vlc"]?.persist == false,
+                         "Unmatched VLC must restore to 0.80 with persist: false after Calls scene while ducked")
+
+            // Focus scene: Slack quieted (0.25), Spotify set (0.70), unmatched Finder/CustomApp restored from duck (0.40 -> 0.80, persist: false)
+            let focusApps = [
+                AudioAppEntry(pid: 201, name: "Slack", bundleID: "com.tinyspeck.slackmacgap", icon: nil, supportsVolumeSlider: true, volume: 0.25, isMuted: false, audioProcessObjectIDs: []),
+                AudioAppEntry(pid: 202, name: "Spotify", bundleID: "com.spotify.client", icon: nil, supportsVolumeSlider: true, volume: 0.30, isMuted: false, audioProcessObjectIDs: []),
+                AudioAppEntry(pid: 203, name: "IINA", bundleID: "com.colliderli.iina", icon: nil, supportsVolumeSlider: true, volume: 0.40, isMuted: false, audioProcessObjectIDs: []),
+            ]
+            mixer.setDuckState(active: true, preDuckVolumes: [
+                AppAudioMixerEngine.appKey(for: focusApps[0]): 0.50,
+                AppAudioMixerEngine.appKey(for: focusApps[1]): 0.60,
+                AppAudioMixerEngine.appKey(for: focusApps[2]): 0.80,
+            ])
+            var focusApplied: [String: (volume: Float, persist: Bool)] = [:]
+            let focusHandled = mixer.applyScene("Focus", apps: focusApps) { idx, volume, persist in
+                precondition(mixer.isDucked, "Duck state must remain active until all scene/restore writes finish")
+                focusApplied[focusApps[idx].bundleID] = (volume, persist)
+            }
+            precondition(focusHandled)
+            precondition(!mixer.isDucked && mixer.preDuckVolumes.isEmpty, "Focus scene must clear duck state after restore")
+            precondition(focusApplied["com.tinyspeck.slackmacgap"]?.volume == 0.25 && focusApplied["com.tinyspeck.slackmacgap"]?.persist == true)
+            precondition(focusApplied["com.spotify.client"]?.volume == 0.70 && focusApplied["com.spotify.client"]?.persist == true)
+            precondition(focusApplied["com.colliderli.iina"]?.volume == 0.80 && focusApplied["com.colliderli.iina"]?.persist == false,
+                         "Unmatched app must restore to 0.80 with persist: false after Focus scene while ducked")
+
+            // Deterministic delayed-write race regression test:
+            // Lower all (0.80 -> 0.40) starts and is paused mid-flight AFTER being popped from pendingVolumes.
+            // While 0.40 is still in-flight, Calls scene restores unmatched VLC back to 0.80 (persist: false).
+            let savedVolumesKey = "nz.caylum.brim.mixerSavedVolumes"
+            let origSavedVolumes = UserDefaults.standard.dictionary(forKey: savedVolumesKey)
+            let origWriter = mixer.scriptableVolumeWriter
+            let vlc = AudioAppEntry(
+                pid: 303,
+                name: "VLC",
+                bundleID: "org.videolan.vlc",
+                icon: nil,
+                supportsVolumeSlider: true,
+                volume: 0.80,
+                isMuted: false,
+                audioProcessObjectIDs: []
+            )
+            let vlcKey = AppAudioMixerEngine.appKey(for: vlc)
+            let duckTarget = Int((Float(0.40) * 256).rounded())
+            let restoreTarget = Int((Float(0.80) * 256).rounded())
+            defer {
+                mixer.scriptableVolumeWriter = origWriter
+                mixer.resetWriteQueueForTesting(bundleID: vlc.bundleID, cachedVolume: nil)
+                if let origSavedVolumes {
+                    UserDefaults.standard.set(origSavedVolumes, forKey: savedVolumesKey)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: savedVolumesKey)
+                }
+            }
+
+            func runDelayedDuckRestoreRace(duckPersist: Bool, duckWriteResult: Bool, label: String) {
+                mixer.rememberVolumes = true
+                mixer.saveVolume(0.80, for: vlc.bundleID)
+                mixer.resetWriteQueueForTesting(bundleID: vlc.bundleID, cachedVolume: 0.80)
+
+                let writeLock = NSLock()
+                var recordedWrites: [(bundleID: String, scaled: Int)] = []
+                let duckWriteInFlight = DispatchSemaphore(value: 0)
+                let releaseDuckWrite = DispatchSemaphore(value: 0)
+                var pausedOnce = false
+
+                mixer.scriptableVolumeWriter = { bundleID, scaled in
+                    var shouldPause = false
+                    writeLock.lock()
+                    recordedWrites.append((bundleID, scaled))
+                    if bundleID == vlc.bundleID && scaled == duckTarget && !pausedOnce {
+                        pausedOnce = true
+                        shouldPause = true
+                    }
+                    writeLock.unlock()
+                    if shouldPause {
+                        duckWriteInFlight.signal()
+                        _ = releaseDuckWrite.wait(timeout: .now() + 5.0)
+                        return duckWriteResult
+                    }
+                    return true
+                }
+
+                // 1. Start Lower all (0.80 -> 0.40) and wait until 0.40 is mid-flight (popped from pendingVolumes).
+                mixer.setDuckState(active: true, preDuckVolumes: [vlcKey: 0.80])
+                mixer.setAppVolume(vlc, volume: 0.40, persist: duckPersist)
+                precondition(duckWriteInFlight.wait(timeout: .now() + 5.0) == .success,
+                             "\(label): duck write did not begin in time")
+                precondition(mixer.hasInFlightWrite(for: vlc.bundleID),
+                             "\(label): duck write must be tracked in inFlightWriteKeys while paused")
+                precondition(!mixer.hasPendingWrite(for: vlc.bundleID),
+                             "\(label): duck write must already be popped from pendingVolumes")
+
+                // 2. While 0.40 is still in-flight, pick Calls scene which restores unmatched VLC to 0.80 (persist: false).
+                var restoreRequest: (volume: Float, persist: Bool)?
+                let handled = mixer.applyScene("Calls", apps: [vlc]) { idx, volume, persist in
+                    precondition(mixer.isDucked, "\(label): duck state must stay active while enqueuing scene writes")
+                    restoreRequest = (volume, persist)
+                    mixer.setAppVolume([vlc][idx], volume: volume, persist: persist)
+                }
+                precondition(handled, "\(label): Calls scene must succeed")
+                precondition(restoreRequest?.volume == 0.80 && restoreRequest?.persist == false,
+                             "\(label): Calls scene must request VLC restore to 0.80 with persist: false")
+                precondition(mixer.hasPendingWrite(for: vlc.bundleID),
+                             "\(label): restoration write (0.80, persist: false) must NOT be discarded by cache deduplication")
+                precondition(!mixer.isDucked && mixer.preDuckVolumes.isEmpty,
+                             "\(label): duck state must be cleared after superseding restoration is enqueued")
+
+                // 3. Release the delayed 0.40 write and let the queue drain completely.
+                releaseDuckWrite.signal()
+                precondition(mixer.waitForWriteDrain(for: vlc.bundleID, timeout: 5.0),
+                             "\(label): write queue did not drain in time")
+
+                writeLock.lock()
+                let finalWrites = recordedWrites
+                writeLock.unlock()
+
+                precondition(finalWrites.map(\.scaled) == [duckTarget, restoreTarget],
+                             "\(label): expected [duck, restore] writes ([\(duckTarget), \(restoreTarget)]), got \(finalWrites.map(\.scaled))")
+                precondition(mixer.cachedScaledVolume(for: vlc.bundleID) == restoreTarget,
+                             "\(label): cached VLC volume must be 0.80 (\(restoreTarget)), not stale 0.40")
+                precondition(mixer.savedVolume(for: vlc.bundleID) == 0.80,
+                             "\(label): persisted Remember levels volume for VLC must remain 0.80, not be overwritten with 0.40")
+                precondition(!mixer.isDucked && mixer.preDuckVolumes.isEmpty,
+                             "\(label): final duck state must be cleared")
+            }
+
+            runDelayedDuckRestoreRace(duckPersist: false, duckWriteResult: true, label: "duck-race-ok")
+            runDelayedDuckRestoreRace(duckPersist: true, duckWriteResult: false, label: "duck-race-superseded-fail")
+
+            for duringWrite in [false, true] {
+                mixer.resetWriteQueueForTesting(bundleID: vlc.bundleID, cachedVolume: 0.80)
+                let paused = DispatchSemaphore(value: 0)
+                let resume = DispatchSemaphore(value: 0)
+                let finished = DispatchSemaphore(value: 0)
+                let lock = NSLock()
+                var writes = [Int]()
+                func pause() {
+                    paused.signal()
+                    precondition(resume.wait(timeout: .now() + 5) == .success)
+                }
+                mixer.testRetryBoundary = { if !duringWrite { pause() } }
+                mixer.testRetryFinished = { finished.signal() }
+                mixer.scriptableVolumeWriter = { _, target in
+                    lock.lock()
+                    writes.append(target)
+                    let count = writes.count
+                    lock.unlock()
+                    if count == 1 { return false }
+                    if duringWrite && count == 2 { pause() }
+                    return true
+                }
+                mixer.setAppVolume(vlc, volume: 0.40, persist: false)
+                precondition(paused.wait(timeout: .now() + 5) == .success)
+                mixer.setAppVolume(vlc, volume: 0.80, persist: false)
+                resume.signal()
+                precondition(finished.wait(timeout: .now() + 5) == .success)
+                precondition(mixer.waitForWriteDrain(for: vlc.bundleID))
+                mixer.testRetryBoundary = nil
+                mixer.testRetryFinished = nil
+                lock.lock()
+                precondition(writes == (duringWrite ? [duckTarget, duckTarget, restoreTarget] : [duckTarget, restoreTarget]))
+                lock.unlock()
+                precondition(mixer.cachedScaledVolume(for: vlc.bundleID) == restoreTarget)
+            }
+        }
+        print("PASS: status-only polling omits workspace data; Pomodoro deadline math tolerates delayed timer ticks; cluster min-width/OOB clamping and mixer scene duck-restore pass.")
         runResolveColorAndJogPolicyChecks()
         runResolveNumericPolicyChecks()
     }
@@ -1199,6 +1451,36 @@ enum StudioControlChecks {
         precondition(shelf.items.first?.displayName == "item-3" && shelf.items.last?.displayName == "item-8",
                      "NotchFileShelfView must evict oldest items past max capacity")
 
+        // Non-overlapping chip layout across narrow and wide wings with 1, 3, 4, and 6 items
+        for width in [CGFloat(140), CGFloat(168), CGFloat(220)] {
+            for count in [1, 3, 4, 6] {
+                let layoutShelf = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: width, height: 30))
+                let names = (1..<count).map { "file-\($0).png" } + ["Archive.zip"]
+                layoutShelf.addItems(names.map { .text(id: UUID(), value: $0, displayName: $0) })
+                layoutShelf.layoutSubtreeIfNeeded()
+
+                let limitX = layoutShelf.debugToolsButtonMinX - 4
+                let chips = layoutShelf.debugChipRects
+                precondition(!chips.isEmpty, "Expected visible chip(s) at width \(width) with \(count) items")
+                if let badge = layoutShelf.debugOverflowBadgeRect {
+                    precondition(badge.maxX <= limitX + 0.01,
+                                 "Overflow badge \(badge) overlaps toolsButton at \(layoutShelf.debugToolsButtonMinX) (width \(width), count \(count))")
+                    precondition(badge.maxX <= chips[0].minX + 0.01,
+                                 "Overflow badge \(badge) overlaps first chip \(chips[0]) (width \(width), count \(count))")
+                }
+                for (i, rect) in chips.enumerated() {
+                    precondition(rect.maxX <= limitX + 0.01,
+                                 "Chip \(i) \(rect) overlaps toolsButton at \(layoutShelf.debugToolsButtonMinX) (width \(width), count \(count))")
+                    if i > 0 {
+                        precondition(chips[i - 1].maxX <= rect.minX + 0.01,
+                                     "Chip \(i - 1) \(chips[i - 1]) overlaps chip \(i) \(rect) (width \(width), count \(count))")
+                    }
+                }
+                precondition(layoutShelf.debugDisplayedItemNames.last == "Archive.zip",
+                             "Newest item Archive.zip must always remain visible (width \(width), count \(count), got \(layoutShelf.debugDisplayedItemNames))")
+            }
+        }
+
         // Notch utility wing items instantiate cleanly and clipboard ignores concealed pasteboard types
         let profile = NotchProfileBarItem(identifier: .init("simulator.notchProfile"))
         let menuIcon = BrimIcon.template(size: 20)
@@ -1275,6 +1557,85 @@ enum StudioControlChecks {
         let zipURL = NotchFileUtilities.zipFiles(urls: [srcImgURL, pdf1URL])
         precondition(zipURL != nil && FileManager.default.fileExists(atPath: zipURL!.path), "zipFiles must create a valid .zip archive")
         if let zipURL { try? FileManager.default.removeItem(at: zipURL) }
+
+        // Extra Shelf Utilities: convertImageToJPG, imagesToPDF, zipFiles with nested folder
+        let convertedJPG = NotchFileUtilities.convertImageToJPG(url: srcImgURL)
+        precondition(convertedJPG != nil && convertedJPG!.pathExtension == "jpg" && FileManager.default.fileExists(atPath: convertedJPG!.path),
+                     "convertImageToJPG must write a valid .jpg file")
+        if let convertedJPG { try? FileManager.default.removeItem(at: convertedJPG) }
+        let imgPDF = NotchFileUtilities.imagesToPDF(urls: [srcImgURL, srcImgURL])
+        precondition(imgPDF != nil && PDFDocument(url: imgPDF!)?.pageCount == 2,
+                     "imagesToPDF must combine 2 images into a 2-page PDF")
+        if let imgPDF { try? FileManager.default.removeItem(at: imgPDF) }
+        let nestedFolder = utilDir.appendingPathComponent("outer-folder", isDirectory: true)
+        let innerFolder = nestedFolder.appendingPathComponent("inner", isDirectory: true)
+        try? FileManager.default.createDirectory(at: innerFolder, withIntermediateDirectories: true)
+        try? Data("hello".utf8).write(to: innerFolder.appendingPathComponent("note.txt"))
+        let nestedZip = NotchFileUtilities.zipFiles(urls: [nestedFolder])
+        precondition(nestedZip != nil && FileManager.default.fileExists(atPath: nestedZip!.path),
+                     "zipFiles must archive nested folders cleanly")
+        if let nestedZip { try? FileManager.default.removeItem(at: nestedZip) }
+
+        // Color Picker & Quick Convert helpers, decoding, and clean deallocation
+        let pureRed = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        precondition(BrimColorFormat.format(pureRed, as: "HEX") == "#FF0000", "HEX format mismatch")
+        precondition(BrimColorFormat.format(pureRed, as: "RGB") == "rgb(255, 0, 0)", "RGB format mismatch")
+        precondition(BrimColorFormat.format(pureRed, as: "HSL") == "hsl(0, 100%, 50%)", "HSL format mismatch")
+        if let parsedColor = BrimColorFormat.color(fromHex: "#83F5D6") {
+            precondition(BrimColorFormat.format(parsedColor, as: "HEX") == "#83F5D6")
+        } else {
+            preconditionFailure("BrimColorFormat.color(fromHex:) must parse 6-digit hex")
+        }
+        let mathRes = BrimQuickConverter.evaluate("149 * 1.15")
+        precondition(mathRes?.result.contains("171.35") == true, "QuickConverter math mismatch: \(String(describing: mathRes))")
+        let tempRes = BrimQuickConverter.evaluate("72F to C")
+        precondition(tempRes?.result.contains("22.2") == true, "QuickConverter temperature mismatch: \(String(describing: tempRes))")
+        let lenRes = BrimQuickConverter.evaluate("180cm to ft")
+        precondition(lenRes?.result.contains("5.9") == true, "QuickConverter length mismatch: \(String(describing: lenRes))")
+        let tzRes = BrimQuickConverter.evaluate("12:00 UTC to NZST")
+        precondition(tzRes != nil && tzRes!.result.contains(":"), "QuickConverter timezone mismatch: \(String(describing: tzRes))")
+        let fxRes = BrimQuickConverter.evaluate("100 USD to EUR", rates: ["USD": 1.0, "EUR": 0.92])
+        precondition(fxRes?.result.contains("92") == true, "QuickConverter currency mismatch: \(String(describing: fxRes))")
+        precondition(BrimQuickConverter.evaluate("10 / 0") == nil, "QuickConverter division by zero must return nil")
+
+        // Round 1 review regressions: full-screen rect matching, stale drag pasteboard guard, math/unit edge cases
+        let mbpScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        precondition(StudioSimulator.matchesFullScreenWindowRect(CGRect(x: 0, y: 37, width: 1512, height: 945),
+                     screenFrame: mbpScreen, safeAreaTop: 37, primaryHeight: 982),
+                     "Below-notch full-screen window (1512x945) must count as full-screen on notched MBP")
+        precondition(StudioSimulator.matchesFullScreenWindowRect(CGRect(x: 0, y: 0, width: 1512, height: 982),
+                     screenFrame: mbpScreen, safeAreaTop: 37, primaryHeight: 982),
+                     "Full-screen window covering the notch (1512x982) must count as full-screen")
+        precondition(!StudioSimulator.matchesFullScreenWindowRect(CGRect(x: 0, y: 37, width: 1512, height: 900),
+                     screenFrame: mbpScreen, safeAreaTop: 37, primaryHeight: 982),
+                     "Normal maximized window below menu bar (1512x900) must not count as full-screen")
+        precondition(!StudioSimulator.isNewFileDrag(pasteboardChangeCount: 10, lastObservedChangeCount: 10, hasFileTypes: true, pressedMouseButtons: 1),
+                     "Stale drag pasteboard must never trigger file-drag auto-open")
+        precondition(StudioSimulator.isNewFileDrag(pasteboardChangeCount: 11, lastObservedChangeCount: 10, hasFileTypes: true, pressedMouseButtons: 1),
+                     "Fresh file drag must trigger file-drag auto-open")
+        precondition(!StudioSimulator.isNewFileDrag(pasteboardChangeCount: 11, lastObservedChangeCount: 10, hasFileTypes: false, pressedMouseButtons: 1),
+                     "Non-file drag must not trigger file-drag auto-open")
+        precondition(BrimQuickConverter.evaluate("-2^2")?.result == "-4", "Unary minus must bind looser than exponentiation (-2^2 == -4)")
+        precondition(BrimQuickConverter.evaluate("(-2)^2")?.result == "4", "Parenthesized (-2)^2 must equal 4")
+        precondition(BrimQuickConverter.evaluate("72F->C")?.result.contains("22.2") == true, "72F->C arrow syntax must convert to Celsius")
+        let hugeLen = BrimQuickConverter.evaluate("99999999999999999999 m to ft")
+        precondition(hugeLen == nil || hugeLen!.result.allSatisfy { !$0.isNewline }, "Huge m-to-ft conversion must not crash")
+        let deepPower = BrimQuickConverter.evaluate(String(repeating: "1^", count: 120) + "1")
+        precondition(deepPower == nil || (deepPower!.result != "nan" && deepPower!.result != "inf"), "Deep exponentiation must not crash or return NaN/Inf")
+
+        let extraDefsRaw: [[String: Any]] = [["type": "notchColorPicker"], ["type": "notchConvert"]]
+        precondition(StudioStore.shared.validates(extraDefsRaw), "StudioStore must validate notchColorPicker and notchConvert")
+        let extraDefs = try! JSONSerialization.data(withJSONObject: extraDefsRaw).barItemDefinitions()
+        precondition(extraDefs?.count == 2, "notchColorPicker and notchConvert must decode cleanly")
+        precondition(extraDefs?.map(\.type.identifierBase) == [
+            "com.toxblh.mtmr.notchColorPicker.", "com.toxblh.mtmr.notchConvert."
+        ])
+        precondition(extraDefs?.allSatisfy { !$0.type.isNotchWidget } == true,
+                     "notchColorPicker and notchConvert must work on both Notch and physical Touch Bar")
+        precondition(objectReleasesAfterScope { NotchColorPickerBarItem(identifier: .init("simulator.notchColorPicker")) },
+                     "NotchColorPickerBarItem must deallocate cleanly")
+        precondition(objectReleasesAfterScope { NotchConvertBarItem(identifier: .init("simulator.notchConvert")) },
+                     "NotchConvertBarItem must deallocate cleanly")
 
         // New Power Widgets: Recent Tray scanner, Keep Awake assertion, App Volume Mixer, Runaway App Monitor
         let partialURL = utilDir.appendingPathComponent("pending.crdownload")
@@ -1441,7 +1802,297 @@ enum StudioControlChecks {
         precondition(!SessionDesktop.isNewWindowMenuItemTitle("New Tab"))
         precondition(LaunchSession.parse(["apps":[],"websites":[],"shortcut":"","newDesktop":true]) != nil)
         precondition(LaunchSession.parse(["apps":[],"websites":[],"shortcut":"","newDesktop":1]) == nil)
-        print("PASS: simulator placement, width presets (1004/861), strip clamping, expanded slider, submenu isolation, pending click cancellation, and new Space detection.")
+
+        // NotchApprovalHold ref-counting (nested begin/end and underflow safety)
+        precondition(!NotchApprovalHold.isActive, "NotchApprovalHold must start inactive")
+        NotchApprovalHold.begin()
+        precondition(NotchApprovalHold.isActive, "NotchApprovalHold must be active after first begin()")
+        NotchApprovalHold.begin()
+        precondition(NotchApprovalHold.isActive, "NotchApprovalHold must stay active after nested begin()")
+        NotchApprovalHold.end()
+        precondition(NotchApprovalHold.isActive, "NotchApprovalHold must stay active until all holds end")
+        NotchApprovalHold.end()
+        precondition(!NotchApprovalHold.isActive, "NotchApprovalHold must become inactive after matching end()")
+        NotchApprovalHold.end()
+        precondition(!NotchApprovalHold.isActive, "Extra NotchApprovalHold.end() must not underflow")
+        NotchApprovalHold.begin()
+        precondition(NotchApprovalHold.isActive, "NotchApprovalHold must activate immediately after extra end()")
+        NotchApprovalHold.end()
+        precondition(!NotchApprovalHold.isActive)
+
+        // NotchCollapsePolicy deterministic resolution & activity tier ordering
+        precondition(NotchActivityKind.idleBar < .quickPopover &&
+                     NotchActivityKind.quickPopover < .clipboardAndFiles &&
+                     NotchActivityKind.clipboardAndFiles < .textInput &&
+                     NotchActivityKind.textInput < .cameraPreview,
+                     "NotchActivityKind Comparable order must match increasing collapseDelay")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext()) == .collapseAfter(0.85),
+                     "Bare idle notch outside pointer must collapse after 0.85s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(activePopoverActivity: .quickPopover)) == .collapseAfter(1.6),
+                     "Quick popover outside pointer must collapse after 1.6s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(activePopoverActivity: .clipboardAndFiles)) == .collapseAfter(3.2),
+                     "Clipboard / File Shelf popover outside pointer must collapse after 3.2s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(activePopoverActivity: .textInput)) == .collapseAfter(5.0),
+                     "Text input popover outside pointer must collapse after 5.0s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(activePopoverActivity: .cameraPreview)) == .collapseAfter(8.0),
+                     "Camera preview popover outside pointer must collapse after 8.0s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(hasRecentFileActivity: true)) == .collapseAfter(3.2),
+                     "Recent file activity on bare bar must extend collapse delay to 3.2s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(wasSummonedByHotkeyRecently: true)) == .collapseAfter(2.5),
+                     "Recent hotkey summon on bare bar must give at least 2.5s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(activePopoverActivity: .textInput, wasSummonedByHotkeyRecently: true)) == .collapseAfter(5.0),
+                     "Recent hotkey summon must not shorten a longer popover activity delay")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(activePopoverActivity: .quickPopover, hasRecentFileActivity: true)) == .collapseAfter(3.2),
+                     "Recent file activity must extend a quick popover delay to 3.2s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(explicitRevealRemaining: 3.0)) == .collapseAfter(3.0),
+                     "Explicit reveal remaining time must raise bare collapse delay to 3.0s")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(activePopoverActivity: .cameraPreview, explicitRevealRemaining: 3.0)) == .collapseAfter(8.0),
+                     "Explicit reveal remaining time must not shorten a longer camera preview delay")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isPinned: true, activePopoverActivity: .cameraPreview)) == .hold,
+                     "Hold conditions must override camera preview collapse delay")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isPointerInsideInteractiveSurface: true, activePopoverActivity: .cameraPreview)) == .hold,
+                     "Pointer inside interactive surface must override camera preview collapse delay")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isPointerInsideInteractiveSurface: true, activePopoverActivity: .idleBar)) == .hold,
+                     "Pointer inside interactive surface must hold notch open")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isPinned: true)) == .hold,
+                     "Pinned notch must hold open")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(heldOpenForStudio: true)) == .hold,
+                     "Studio keep-open hold must prevent collapse")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isHoldingForApproval: true)) == .hold,
+                     "Approval hold must prevent collapse")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isTrackingControl: true)) == .hold,
+                     "Tracking a control must hold notch open")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isExpandedSlider: true)) == .hold,
+                     "Expanded slider must hold notch open")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isActivelyTyping: true)) == .hold,
+                     "Active typing must hold notch open")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isFileDragActive: true)) == .hold,
+                     "Active file drag must hold notch open")
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(activePopoverActivity: .quickPopover, hasPendingPopover: true, explicitRevealRemaining: 3.0)) == .hold,
+                     "Pending async popover must hold notch open")
+        precondition(NotchCollapsePolicy.resolveBaseDelay(NotchCollapseContext(explicitRevealRemaining: 3.0)) == .collapseAfter(0.85),
+                     "resolveBaseDelay must ignore explicitRevealRemaining so timer planning tracks categorical tiers")
+
+        // NotchCollapsePolicy.nextTimerPlan deterministic state-machine checks
+        // 1. Repeated mouse moves outside the notch never postpone a running 0.85s or 8.0s deadline
+        precondition(NotchCollapsePolicy.nextTimerPlan(now: 0.0, baseDelay: 0.85, minimumDeadline: 0, existingDeadline: nil, existingBaseDelay: nil) == .arm(deadline: 0.85, baseDelay: 0.85),
+                     "Initial idle arm must target now + 0.85s")
+        for t in [0.2, 0.4, 0.6, 0.8] {
+            precondition(NotchCollapsePolicy.nextTimerPlan(now: t, baseDelay: 0.85, minimumDeadline: 0, existingDeadline: 0.85, existingBaseDelay: 0.85) == .keepExisting(baseDelay: 0.85),
+                         "Repeated mouse move at t=\(t) must keep existing 0.85s deadline")
+            precondition(NotchCollapsePolicy.nextTimerPlan(now: t, baseDelay: 8.0, minimumDeadline: 0, existingDeadline: 8.0, existingBaseDelay: 8.0) == .keepExisting(baseDelay: 8.0),
+                         "Repeated mouse move at t=\(t) must keep existing 8.0s deadline")
+        }
+        // 2. Explicit 3.0s reveal is never shortened by mouse moves, and extends when minimumDeadline increases to 5.0s
+        precondition(NotchCollapsePolicy.nextTimerPlan(now: 0.2, baseDelay: 0.85, minimumDeadline: 3.0, existingDeadline: 3.0, existingBaseDelay: 0.85) == .keepExisting(baseDelay: 0.85),
+                     "Mouse move at t=0.2 must not shorten or postpone an explicit 3.0s reveal")
+        precondition(NotchCollapsePolicy.nextTimerPlan(now: 0.2, baseDelay: 0.85, minimumDeadline: 5.0, existingDeadline: 3.0, existingBaseDelay: 0.85) == .arm(deadline: 5.0, baseDelay: 0.85),
+                     "New reveal pushing minimumDeadline to 5.0s must extend existing 3.0s deadline")
+        // 3. Opening a .quickPopover (1.6s) at t=2.0 during a 3.0s reveal arms deadline 3.6s
+        precondition(NotchCollapsePolicy.nextTimerPlan(now: 2.0, baseDelay: 1.6, minimumDeadline: 3.0, existingDeadline: 3.0, existingBaseDelay: 0.85) == .arm(deadline: 3.6, baseDelay: 1.6),
+                     "Opening .quickPopover at t=2.0 during a 3.0s reveal must arm deadline 3.6s with baseDelay 1.6s")
+        // 4. Closing a .cameraPreview (8.0s) popover at t=1.0 tightens to 1.85s, then mouse moves keep it
+        precondition(NotchCollapsePolicy.nextTimerPlan(now: 1.0, baseDelay: 0.85, minimumDeadline: 0, existingDeadline: 8.0, existingBaseDelay: 8.0) == .arm(deadline: 1.85, baseDelay: 0.85),
+                     "Closing .cameraPreview at t=1.0 must tighten deadline from 8.0s to 1.85s")
+        for t in [1.2, 1.4] {
+            precondition(NotchCollapsePolicy.nextTimerPlan(now: t, baseDelay: 0.85, minimumDeadline: 0, existingDeadline: 1.85, existingBaseDelay: 0.85) == .keepExisting(baseDelay: 0.85),
+                         "Mouse move at t=\(t) after tightening must keep existing 1.85s deadline")
+        }
+
+        // NotchPopoverRegistry unit tests on an isolated instance (shared singleton remains clean)
+        final class MockShownPopover: NSPopover {
+            var mockShown: Bool
+            var didClose = false
+            init(isShown: Bool = true) {
+                self.mockShown = isShown
+                super.init()
+            }
+            required init?(coder: NSCoder) { fatalError("unused") }
+            override var isShown: Bool { mockShown }
+            override func close() {
+                mockShown = false
+                didClose = true
+            }
+        }
+        let registry = NotchPopoverRegistry()
+        precondition(!registry.hasPendingPopover, "Fresh registry must have no pending popovers")
+        registry.beginPendingPopover()
+        precondition(registry.hasPendingPopover, "beginPendingPopover must activate pending hold")
+        registry.beginPendingPopover()
+        registry.endPendingPopover()
+        precondition(registry.hasPendingPopover, "Nested pending popover hold must stay active until balanced")
+        registry.endPendingPopover()
+        precondition(!registry.hasPendingPopover, "Balanced endPendingPopover must clear pending hold")
+        registry.endPendingPopover()
+        precondition(!registry.hasPendingPopover, "Extra endPendingPopover must not underflow")
+        registry.beginPendingPopover()
+        precondition(registry.hasPendingPopover, "beginPendingPopover must activate immediately after extra end")
+        registry.endPendingPopover()
+        precondition(!registry.hasPendingPopover)
+
+        // Typing grace requires a shown popover and expires at 2.5s
+        registry.recordTypingActivity()
+        let typingAfterNone = CFAbsoluteTimeGetCurrent()
+        precondition(!registry.isActivelyTyping(now: typingAfterNone),
+                     "isActivelyTyping must be false when no popover is shown")
+        precondition(registry.remainingTypingHold(now: typingAfterNone) == nil,
+                     "remainingTypingHold must be nil when no popover is shown")
+
+        let scratchpadPopover = MockShownPopover(isShown: true)
+        registry.register(scratchpadPopover, activity: .textInput)
+        let typingStart = CFAbsoluteTimeGetCurrent()
+        registry.recordTypingActivity()
+        let typingEnd = CFAbsoluteTimeGetCurrent()
+        precondition(registry.isActivelyTyping(now: typingEnd),
+                     "isActivelyTyping must be true immediately after typing with a shown popover")
+        precondition(registry.isActivelyTyping(now: typingStart + 2.4),
+                     "isActivelyTyping must remain true before 2.5s boundary")
+        precondition(!registry.isActivelyTyping(now: typingEnd + 2.5),
+                     "isActivelyTyping must expire at 2.5s boundary")
+        precondition(registry.remainingTypingHold(now: typingEnd + 2.5) == nil,
+                     "remainingTypingHold must be nil at or past 2.5s boundary")
+
+        // Unregistering the last shown popover clears lastTypingAt so typing does not leak
+        registry.unregister(scratchpadPopover)
+        let quickPopover = MockShownPopover(isShown: true)
+        registry.register(quickPopover, activity: .quickPopover)
+        precondition(!registry.isActivelyTyping(now: typingEnd),
+                     "Unregistering the last shown popover must clear lastTypingAt")
+
+        // Read-only getters must not delete live popovers that temporarily report isShown == false
+        quickPopover.mockShown = false
+        precondition(!registry.hasShownPopover && registry.longestActiveActivity == nil,
+                     "Hidden popover must not count as shown")
+        quickPopover.mockShown = true
+        precondition(registry.hasShownPopover && registry.longestActiveActivity == .quickPopover,
+                     "Read-only getters must not evict live non-nil popovers")
+        registry.unregister(quickPopover)
+        precondition(!registry.hasShownPopover)
+
+        // closeAllPopovers() must clear hasShownPopover & isActivelyTyping and invoke close() on shown popovers
+        let closeTarget = MockShownPopover(isShown: true)
+        registry.register(closeTarget, activity: .textInput)
+        registry.recordTypingActivity()
+        let closeTypingAt = CFAbsoluteTimeGetCurrent()
+        precondition(registry.hasShownPopover && registry.isActivelyTyping(now: closeTypingAt),
+                     "Registered shown popover with recent typing must report shown and actively typing")
+        registry.closeAllPopovers()
+        precondition(closeTarget.didClose && !closeTarget.isShown,
+                     "closeAllPopovers() must invoke close() on shown popovers")
+        precondition(!registry.hasShownPopover,
+                     "closeAllPopovers() must clear hasShownPopover")
+        precondition(!registry.isActivelyTyping(now: closeTypingAt),
+                     "closeAllPopovers() must clear isActivelyTyping")
+
+        // File activity grace expires at 6.0s
+        let fileStart = CFAbsoluteTimeGetCurrent()
+        registry.recordFileActivity()
+        let fileEnd = CFAbsoluteTimeGetCurrent()
+        precondition(registry.hasRecentFileActivity(now: fileEnd),
+                     "hasRecentFileActivity must be true immediately after file activity")
+        precondition(registry.hasRecentFileActivity(now: fileStart + 5.9),
+                     "hasRecentFileActivity must remain true before 6.0s boundary")
+        precondition(!registry.hasRecentFileActivity(now: fileEnd + 6.0),
+                     "hasRecentFileActivity must expire at 6.0s boundary")
+
+        // 1. NotchPopoverRegistry single-popover exclusivity & re-entrant unregister safety
+        final class ReentrantMockPopover: NSPopover {
+            var mockShown = true
+            var didClose = false
+            var onClose: (() -> Void)?
+            override var isShown: Bool { mockShown }
+            override func close() {
+                mockShown = false
+                didClose = true
+                onClose?()
+            }
+        }
+        let firstPop = ReentrantMockPopover()
+        let secondPop = ReentrantMockPopover()
+        firstPop.onClose = { [weak registry, weak firstPop] in
+            if let firstPop { registry?.unregister(firstPop) }
+        }
+        registry.register(firstPop, activity: .textInput)
+        precondition(registry.hasShownPopover && registry.longestActiveActivity == .textInput)
+        registry.register(secondPop, activity: .quickPopover)
+        precondition(firstPop.didClose && !firstPop.isShown,
+                     "Registering a second popover must close the previously shown popover")
+        precondition(secondPop.isShown && registry.hasShownPopover && registry.longestActiveActivity == .quickPopover,
+                     "Re-entrant unregister from closing the first popover must preserve the newly registered popover")
+        registry.unregister(secondPop)
+
+        // 2. BrimColorFormat WCAG 2.1 contrast ratio & badge thresholds
+        let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        let black = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+        let maxContrast = BrimColorFormat.contrastRatio(white, black)
+        precondition(abs(maxContrast - 21.0) < 0.05, "White on black contrast must be 21:1, got \(maxContrast)")
+        precondition(BrimColorFormat.wcagBadge(for: maxContrast).label == "AAA")
+        precondition(BrimColorFormat.wcagBadge(for: 4.6).label == "AA")
+        precondition(BrimColorFormat.wcagBadge(for: 3.2).label == "AA Large")
+        precondition(BrimColorFormat.wcagBadge(for: 2.1).label == "Fail")
+        // Verify WCAG 2.1 0.04045 sRGB threshold (channel = 0.04 stays linear: 0.04 / 12.92)
+        let darkGray = NSColor(srgbRed: 0.04, green: 0.04, blue: 0.04, alpha: 1)
+        let expectedLum = 0.04 / 12.92
+        precondition(abs(BrimColorFormat.relativeLuminance(of: darkGray) - expectedLum) < 1e-6,
+                     "relativeLuminance must use WCAG 2.1 0.04045 linear threshold")
+
+        // 3. BrimQuickConverter CSS px <-> rem / em (default 16px and custom 10px root)
+        let savedRootPx = BrimQuickConverter.cssRootPx
+        defer { BrimQuickConverter.cssRootPx = savedRootPx }
+        BrimQuickConverter.cssRootPx = 16
+        let pxToRem16 = BrimQuickConverter.evaluate("24px to rem")
+        precondition(pxToRem16?.result.contains("1.5") == true, "24px at 16px root must be 1.5 rem, got \(pxToRem16?.result ?? "nil")")
+        let remToPx16 = BrimQuickConverter.evaluate("2rem to px")
+        precondition(remToPx16?.result.contains("32") == true, "2rem at 16px root must be 32 px, got \(remToPx16?.result ?? "nil")")
+        BrimQuickConverter.cssRootPx = 10
+        let pxToRem10 = BrimQuickConverter.evaluate("25px to rem")
+        precondition(pxToRem10?.result.contains("2.5") == true, "25px at 10px root must be 2.5 rem, got \(pxToRem10?.result ?? "nil")")
+
+        // 4. NotchClipSmartActions URL tracking parameter stripping
+        let dirtyURL = "https://example.com/post?id=42&utm_source=twitter&utm_medium=social&fbclid=abc123&gclid=xyz&keep=yes#section"
+        let cleanedURL = NotchClipSmartActions.strippingTrackingParams(from: dirtyURL)
+        precondition(cleanedURL == "https://example.com/post?id=42&keep=yes#section",
+                     "Tracking params must be stripped while preserving non-tracking query & fragment, got \(cleanedURL ?? "nil")")
+        precondition(NotchClipSmartActions.strippingTrackingParams(from: "https://example.com/clean?id=7") == nil,
+                     "Clean URL without tracking params should return nil")
+
+        // 5. RunawayAppSampler sustained CPU threshold & gap continuity reset
+        let s0 = RunawayAppSampler.updateSustainedStart(previousStart: nil, lastSampleAt: nil, now: 100.0, isOverThreshold: true)
+        precondition(s0 == 100.0 && !RunawayAppSampler.isSustained(since: s0, now: 105.0),
+                     "Single spike at 5s must not be marked sustained before 12s")
+        let s1 = RunawayAppSampler.updateSustainedStart(previousStart: s0, lastSampleAt: 105.0, now: 113.0, isOverThreshold: true)
+        precondition(s1 == 100.0 && RunawayAppSampler.isSustained(since: s1, now: 113.0),
+                     "Continuous spike across 13s must be marked sustained")
+        let sAfterGap = RunawayAppSampler.updateSustainedStart(previousStart: s1, lastSampleAt: 113.0, now: 200.0, isOverThreshold: true)
+        precondition(sAfterGap == 200.0 && !RunawayAppSampler.isSustained(since: sAfterGap, now: 200.0),
+                     "Spike after >30s idle gap must reset sustained start timestamp")
+        let sDropped = RunawayAppSampler.updateSustainedStart(previousStart: s1, lastSampleAt: 113.0, now: 115.0, isOverThreshold: false)
+        precondition(sDropped == nil, "Dropping below threshold must clear sustained start")
+
+        // 6. WindowSnapBarItem thirds (zero-gap at width=1001), two-thirds, and nextDisplay
+        let oddVisible = CGRect(x: 0, y: 25, width: 1001, height: 900)
+        let left3 = WindowSnapBarItem.computeTargetFrame(action: .leftThird, currentSize: .zero, visibleFrame: oddVisible)
+        let mid3 = WindowSnapBarItem.computeTargetFrame(action: .centerThird, currentSize: .zero, visibleFrame: oddVisible)
+        let right3 = WindowSnapBarItem.computeTargetFrame(action: .rightThird, currentSize: .zero, visibleFrame: oddVisible)
+        precondition(left3.maxX == mid3.minX && mid3.maxX == right3.minX && right3.maxX == oddVisible.maxX,
+                     "Thirds must tile visible frame with zero gaps: \(left3), \(mid3), \(right3)")
+        let left23 = WindowSnapBarItem.computeTargetFrame(action: .leftTwoThirds, currentSize: .zero, visibleFrame: oddVisible)
+        let right23 = WindowSnapBarItem.computeTargetFrame(action: .rightTwoThirds, currentSize: .zero, visibleFrame: oddVisible)
+        precondition(left23.maxX == right3.minX && right23.minX == left3.maxX && right23.maxX == oddVisible.maxX,
+                     "Two-thirds presets must align cleanly with third boundaries")
+        let srcDisplay = CGRect(x: 0, y: 25, width: 1440, height: 875)
+        let dstDisplay = CGRect(x: 1440, y: 0, width: 2560, height: 1415)
+        let moved = WindowSnapBarItem.computeNextDisplayFrame(
+            currentFrame: CGRect(x: 144, y: 125, width: 720, height: 437.5),
+            sourceVisible: srcDisplay,
+            destinationVisible: dstDisplay
+        )
+        precondition(moved.minX >= dstDisplay.minX && moved.maxX <= dstDisplay.maxX &&
+                     moved.minY >= dstDisplay.minY && moved.maxY <= dstDisplay.maxY &&
+                     abs(moved.width - 1280) <= 1,
+                     "nextDisplay must move and proportionally scale window inside destination visible frame: \(moved)")
+
+        print("PASS: simulator placement, width presets (1004/861), strip clamping, expanded slider, submenu isolation, pending click cancellation, approval hold ref-counting, collapse policy engine, popover registry, widget unit checks (WCAG, CSS convert, URL strip, CPU guard, WindowSnap), and new Space detection.")
     }
 
     static func runNativeSliderChecks() {
@@ -1629,6 +2280,418 @@ enum StudioControlChecks {
         precondition(SystemMetrics.ramUsedBytes(internalPages: 10, purgeablePages: 11, wiredPages: 0, compressedPages: 0, pageSize: 4096) == nil)
         precondition(SystemMetrics.ramUsedBytes(internalPages: 1, purgeablePages: 0, wiredPages: 0, compressedPages: 0, pageSize: 0) == nil)
         print("PASS: system metric calculations clamp invalid data and show explicit unavailable sensor values.")
+    }
+
+    static func renderNativeAudit(to outputPath: String) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let outputURL = URL(fileURLWithPath: outputPath, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: outputURL, withIntermediateDirectories: true)
+        } catch {
+            print("FAIL: could not create native audit directory \(outputPath): \(error.localizedDescription)")
+            return
+        }
+
+        let darkAqua = NSAppearance(named: .darkAqua)
+        let originalPalette = NotchPalette.current
+        let originalNotchStyle = AppSettings.simulatorNotchStyle
+        let originalSimWidth = UserDefaults.standard.object(forKey: "studio.simulatorWidth")
+        defer {
+            NotchPalette.current = originalPalette
+            AppSettings.simulatorNotchStyle = originalNotchStyle
+            if let originalSimWidth {
+                UserDefaults.standard.set(originalSimWidth, forKey: "studio.simulatorWidth")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "studio.simulatorWidth")
+            }
+            AppSettings.clearSessionOverrides()
+        }
+
+        let hostWindow = NSWindow(
+            contentRect: NSRect(x: -4000, y: -4000, width: 1000, height: 600),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        hostWindow.appearance = darkAqua
+        hostWindow.isOpaque = false
+        hostWindow.backgroundColor = .clear
+        hostWindow.hasShadow = false
+        hostWindow.ignoresMouseEvents = true
+        hostWindow.orderBack(nil)
+        defer { hostWindow.close() }
+
+        func makeSymbol(_ name: String, pointSize: CGFloat = 13, weight: NSFont.Weight = .medium) -> NSImage? {
+            let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: name)?.withSymbolConfiguration(config)
+            image?.isTemplate = true
+            return image
+        }
+
+        func writeBitmapPNG(_ rep: NSBitmapImageRep, to url: URL, wallpaper: NSColor? = nil) -> Bool {
+            let finalRep: NSBitmapImageRep
+            if let wallpaper {
+                let width = rep.pixelsWide
+                let height = rep.pixelsHigh
+                guard let composited = NSBitmapImageRep(
+                    bitmapDataPlanes: nil,
+                    pixelsWide: width,
+                    pixelsHigh: height,
+                    bitsPerSample: 8,
+                    samplesPerPixel: 4,
+                    hasAlpha: true,
+                    isPlanar: false,
+                    colorSpaceName: .deviceRGB,
+                    bytesPerRow: 0,
+                    bitsPerPixel: 0
+                ), let ctx = NSGraphicsContext(bitmapImageRep: composited) else {
+                    print("FAIL: could not allocate composited bitmap for \(url.lastPathComponent)")
+                    return false
+                }
+                composited.size = rep.size
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = ctx
+                wallpaper.setFill()
+                NSRect(origin: .zero, size: rep.size).fill()
+                if let cgImage = rep.cgImage {
+                    ctx.cgContext.draw(cgImage, in: NSRect(origin: .zero, size: rep.size))
+                }
+                NSGraphicsContext.restoreGraphicsState()
+                finalRep = composited
+            } else {
+                finalRep = rep
+            }
+            guard let pngData = finalRep.representation(using: .png, properties: [:]) else {
+                print("FAIL: PNG encoding failed for \(url.lastPathComponent)")
+                return false
+            }
+            do {
+                try pngData.write(to: url)
+                return true
+            } catch {
+                print("FAIL: could not write \(url.lastPathComponent): \(error.localizedDescription)")
+                return false
+            }
+        }
+
+        func saveViewPNG(_ view: NSView, to url: URL, background: NSColor? = nil) -> Bool {
+            let renderView: NSView
+            if let background {
+                let padding: CGFloat = 14
+                let targetSize = view.bounds.size
+                let containerSize = NSSize(
+                    width: ceil(targetSize.width) + padding * 2,
+                    height: ceil(targetSize.height) + padding * 2
+                )
+                let backing = NSView(frame: NSRect(origin: .zero, size: containerSize))
+                backing.wantsLayer = true
+                backing.layer?.backgroundColor = NSColor.clear.cgColor
+
+                let card = NSView(frame: NSRect(x: padding, y: padding, width: ceil(targetSize.width), height: ceil(targetSize.height)))
+                card.wantsLayer = true
+                card.layer?.backgroundColor = background.cgColor
+                card.layer?.cornerRadius = NotchPopoverStyle.containerRadius
+                card.layer?.masksToBounds = true
+                card.layer?.borderWidth = 0.5
+                card.layer?.borderColor = NSColor(white: 1.0, alpha: 0.14).cgColor
+
+                view.translatesAutoresizingMaskIntoConstraints = true
+                view.frame = NSRect(origin: .zero, size: targetSize)
+                card.addSubview(view)
+                backing.addSubview(card)
+                renderView = backing
+            } else {
+                renderView = view
+            }
+
+            let canvasSize = NSSize(width: max(1, ceil(renderView.bounds.width)), height: max(1, ceil(renderView.bounds.height)))
+            renderView.frame = NSRect(origin: .zero, size: canvasSize)
+            renderView.appearance = darkAqua
+            renderView.wantsLayer = true
+
+            hostWindow.setContentSize(canvasSize)
+            hostWindow.contentView = renderView
+            renderView.needsLayout = true
+            renderView.layoutSubtreeIfNeeded()
+            CATransaction.flush()
+            renderView.displayIfNeeded()
+            hostWindow.displayIfNeeded()
+
+            guard let rep = renderView.bitmapImageRepForCachingDisplay(in: renderView.bounds) else {
+                print("FAIL: bitmapImageRepForCachingDisplay returned nil for \(url.lastPathComponent)")
+                return false
+            }
+            renderView.cacheDisplay(in: renderView.bounds, to: rep)
+            return writeBitmapPNG(rep, to: url)
+        }
+
+        func captureNotchWithProductionSimulator(
+            paletteID: String,
+            notchStyleRaw: String,
+            selectWingClipboard: Bool,
+            to url: URL
+        ) -> Bool {
+            NotchPalette.current = NotchPalette.resolve(["palette": paletteID])
+            AppSettings.enableSimulatorForSessionOnly()
+            AppSettings.setSimulatorModeForSessionOnly("notch")
+            AppSettings.simulatorNotchStyle = notchStyleRaw
+            // Use the default 1085 logical width so scale == 1.0 and requested widths match 1:1.
+            UserDefaults.standard.set(Int(StudioLayout.width), forKey: "studio.simulatorWidth")
+
+            let simulator = StudioSimulator()
+            simulator.appearance = darkAqua
+            defer {
+                simulator.clear()
+                simulator.close()
+            }
+
+            var retainedItems: [NSTouchBarItem] = []
+            var selectedClipboardItem: NotchClipboardBarItem?
+
+            if notchStyleRaw == "notch" {
+                let profileItem = NotchProfileBarItem(identifier: .init("audit.wing.profile.\(paletteID)"))
+                let fileShelfItem = NotchFileShelfBarItem(identifier: .init("audit.wing.shelf.\(paletteID)"))
+                let airDropItem = NotchAirDropBarItem(identifier: .init("audit.wing.airdrop.\(paletteID)"))
+                let clipboardItem = NotchClipboardBarItem(identifier: .init("audit.wing.clipboard.\(paletteID)"))
+                selectedClipboardItem = clipboardItem
+                retainedItems.append(contentsOf: [profileItem, fileShelfItem, airDropItem, clipboardItem])
+                simulator.setWingItems(left: [profileItem, fileShelfItem], right: [airDropItem, clipboardItem])
+            } else {
+                simulator.setWingItems(left: [], right: [])
+            }
+
+            func makeIconControl(_ id: String, symbol: String, label: String) -> CustomButtonTouchBarItem {
+                let item = CustomButtonTouchBarItem(identifier: .init("audit.main.\(paletteID).\(id)"), title: "")
+                item.image = makeSymbol(symbol, pointSize: 13, weight: .semibold)
+                item.view.setAccessibilityLabel(label)
+                return item
+            }
+
+            let prevItem = makeIconControl("prev", symbol: "backward.fill", label: "Previous Track")
+            let playItem = makeIconControl("play", symbol: "play.fill", label: "Play or Pause")
+            let nextItem = makeIconControl("next", symbol: "forward.fill", label: "Next Track")
+
+            let nowPlayingItem = CustomButtonTouchBarItem(identifier: .init("audit.main.\(paletteID).nowPlaying"), title: "Midnight City · M83")
+            nowPlayingItem.image = makeSymbol("music.note", pointSize: 12, weight: .medium)
+
+            let appMixerItem = NotchAppVolumeBarItem(identifier: .init("audit.main.\(paletteID).mixer"))
+            let keepAwakeItem = NotchKeepAwakeBarItem(identifier: .init("audit.main.\(paletteID).keepAwake"))
+
+            let cpuTempItem = CustomButtonTouchBarItem(identifier: .init("audit.main.\(paletteID).cpuTemp"), title: "54°C")
+            cpuTempItem.image = makeSymbol("thermometer.medium", pointSize: 12, weight: .medium)
+            cpuTempItem.isNotchStatusDisplay = true
+
+            let clockItem = TimeTouchBarItem(identifier: .init("audit.main.\(paletteID).clock"), formatTemplate: "HH:mm")
+            clockItem.isNotchStatusDisplay = true
+
+            let mainItems: [CustomButtonTouchBarItem] = [
+                prevItem, playItem, nextItem, nowPlayingItem, appMixerItem, keepAwakeItem, cpuTempItem, clockItem
+            ]
+            retainedItems.append(contentsOf: mainItems)
+
+            // Realistic item definitions fed through the production StudioLayout.frames provider.
+            // Prev/Play/Next deliberately request narrow 24pt widths to prove >= 30pt widening in StudioSimulator.
+            let defPayload: [[String: Any]] = [
+                ["type": "staticButton", "title": "", "width": 24, "align": "left"],
+                ["type": "staticButton", "title": "", "width": 24, "align": "left"],
+                ["type": "staticButton", "title": "", "width": 24, "align": "left"],
+                ["type": "staticButton", "title": "Midnight City · M83", "width": 160, "align": "left"],
+                ["type": "staticButton", "title": "Mixer", "width": 88, "align": "left"],
+                ["type": "staticButton", "title": "Awake", "width": 86, "align": "left"],
+                ["type": "staticButton", "title": "54°C", "width": 74, "align": "left"],
+                ["type": "timeButton", "formatTemplate": "HH:mm", "align": "right"],
+            ]
+            guard let defData = try? JSONSerialization.data(withJSONObject: defPayload),
+                  let mainDefs = defData.barItemDefinitions(),
+                  mainDefs.count == mainItems.count else {
+                print("FAIL: could not decode main-row audit definitions for \(url.lastPathComponent)")
+                return false
+            }
+
+            let initialFrames = StudioLayout.frames(mainDefs)
+            let positioned = StudioPositionedView(
+                views: mainItems.map { $0.view },
+                frames: initialFrames,
+                frameProvider: { preferred in StudioLayout.frames(mainDefs, preferredContentWidths: preferred) }
+            )
+
+            // Exercise genuine StudioSimulator expansion, layoutContents, assignVisualRoles,
+            // StudioPositionedView.layout (with window is StudioSimulator == true), and CustomButtonCell drawing.
+            simulator.expandNotch(animated: false)
+            simulator.show(positioned, keepStrip: false)
+            simulator.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+            simulator.orderBack(nil)
+
+            let controller = TouchBarController.shared
+            var registeredClipboardID: NSTouchBarItem.Identifier?
+            var previousItem: NSTouchBarItem?
+            var previousDef: BarItemDefinition?
+            defer {
+                if let registeredClipboardID {
+                    controller.items[registeredClipboardID] = previousItem
+                    controller.itemDefinitions[registeredClipboardID] = previousDef
+                }
+            }
+
+            if selectWingClipboard, let clipboardItem = selectedClipboardItem {
+                let studioId = "audit.selected.clipboard.\(paletteID)"
+                let regId = clipboardItem.identifier
+                registeredClipboardID = regId
+                previousItem = controller.items[regId]
+                previousDef = controller.itemDefinitions[regId]
+                controller.items[regId] = clipboardItem
+                controller.itemDefinitions[regId] = BarItemDefinition(
+                    type: .staticButton(title: "Clipboard"),
+                    actions: [],
+                    action: .none,
+                    legacyLongAction: .none,
+                    additionalParameters: [.studioId: .studioId(studioId)],
+                    notchZone: "rightWing"
+                )
+                simulator.setStudioKeepOpen(true)
+                simulator.highlightStudioSelection(studioId)
+            }
+
+            return withExtendedLifetime(retainedItems) {
+                guard let rootSurface = simulator.contentView else {
+                    print("FAIL: StudioSimulator contentView is nil for \(url.lastPathComponent)")
+                    return false
+                }
+                rootSurface.needsLayout = true
+                rootSurface.layoutSubtreeIfNeeded()
+                CATransaction.flush()
+                rootSurface.displayIfNeeded()
+                simulator.displayIfNeeded()
+
+                precondition(prevItem.view.window === simulator && playItem.view.window === simulator && nextItem.view.window === simulator,
+                             "Audit transport controls must render inside a real StudioSimulator window")
+                precondition(prevItem.view.frame.width >= 30.0,
+                             "Previous button rendered below 30pt minimum: \(prevItem.view.frame.width)")
+                precondition(playItem.view.frame.width >= 30.0,
+                             "Play button rendered below 30pt minimum: \(playItem.view.frame.width)")
+                precondition(nextItem.view.frame.width >= 30.0,
+                             "Next button rendered below 30pt minimum: \(nextItem.view.frame.width)")
+                precondition(positioned.bounds.width - clockItem.view.frame.maxX <= 2.0,
+                             "Right-aligned clock drifted from right inner edge: maxX=\(clockItem.view.frame.maxX), bounds=\(positioned.bounds.width)")
+                precondition(clockItem.view.frame.minX - cpuTempItem.view.frame.maxX > 40.0,
+                             "Right-aligned clock must preserve >40pt gap from left/center cluster: gap=\(clockItem.view.frame.minX - cpuTempItem.view.frame.maxX)")
+
+                guard let rep = rootSurface.bitmapImageRepForCachingDisplay(in: rootSurface.bounds) else {
+                    print("FAIL: bitmapImageRepForCachingDisplay returned nil for \(url.lastPathComponent)")
+                    return false
+                }
+                rootSurface.cacheDisplay(in: rootSurface.bounds, to: rep)
+                let neutralWallpaper = NSColor(srgbRed: 0.08, green: 0.085, blue: 0.10, alpha: 1.0)
+                return writeBitmapPNG(rep, to: url, wallpaper: neutralWallpaper)
+            }
+        }
+
+        func popoverView(for vc: NSViewController) -> NSView {
+            let view = vc.view
+            let preferred = vc.preferredContentSize
+            let targetSize: NSSize
+            if preferred.width > 1, preferred.height > 1 {
+                targetSize = preferred
+            } else if view.frame.width > 1, view.frame.height > 1 {
+                targetSize = view.frame.size
+            } else {
+                targetSize = view.fittingSize
+            }
+            view.frame = NSRect(origin: .zero, size: NSSize(width: max(1, ceil(targetSize.width)), height: max(1, ceil(targetSize.height))))
+            return view
+        }
+
+        var rendered: [String] = []
+        let popoverBackdrop = NSColor(srgbRed: 0x1d / 255.0, green: 0x1d / 255.0, blue: 0x21 / 255.0, alpha: 1.0)
+
+        // Render 1 — Native Notch Shells rendered through real StudioSimulator (5 PNGs)
+        let notchSpecs: [(file: String, palette: String, styleRaw: String, selectWingClipboard: Bool)] = [
+            ("native-notch-tide.png", "tide", "notch", false),
+            ("native-notch-iris.png", "iris", "notch", false),
+            ("native-notch-daybreak.png", "daybreak", "notch", false),
+            ("native-notch-floating-tide.png", "tide", "pill", false),
+            ("native-notch-selected-tide.png", "tide", "notch", true),
+        ]
+        for spec in notchSpecs {
+            let ok = captureNotchWithProductionSimulator(
+                paletteID: spec.palette,
+                notchStyleRaw: spec.styleRaw,
+                selectWingClipboard: spec.selectWingClipboard,
+                to: outputURL.appendingPathComponent(spec.file)
+            )
+            if ok {
+                rendered.append(spec.file)
+            }
+        }
+
+        // Render 2 — Accessible Native Popovers (internal VCs only; private VCs reported separately)
+        NotchPalette.current = NotchPalette.resolve(["palette": "tide"])
+
+        let shelfVC = NotchShelfQuickLookPopoverVC(
+            item: .text(
+                id: UUID(),
+                value: "Brim Release Notes\n\n• Refined concentric radii across shells & popovers\n• Cluster-preserving icon minimum-width protection\n• Dark Aqua typography and contrast pass",
+                displayName: "release-notes.txt"
+            ),
+            initialMode: .preview,
+            onCopy: {},
+            onAirDrop: {},
+            onRemove: {},
+            onDismiss: {}
+        )
+        if saveViewPNG(popoverView(for: shelfVC), to: outputURL.appendingPathComponent("popover-file-shelf.png"), background: popoverBackdrop) {
+            rendered.append("popover-file-shelf.png")
+        }
+
+        let scratchpadKey = "brim.audit.scratchpad.\(UUID().uuidString)"
+        let scratchpadVC = NotchScratchpadPopoverViewController(defaultsKey: scratchpadKey)
+        if saveViewPNG(popoverView(for: scratchpadVC), to: outputURL.appendingPathComponent("popover-scratchpad.png"), background: popoverBackdrop) {
+            rendered.append("popover-scratchpad.png")
+        }
+        UserDefaults.standard.removeObject(forKey: scratchpadKey)
+
+        let now = Date()
+        let sampleRecentFiles: [NotchRecentFile] = [
+            NotchRecentFile(url: URL(fileURLWithPath: "/tmp/Screenshot 2026-12-24 at 10.14.22.png"), name: "Screenshot 2026-12-24 at 10.14.22.png", date: now.addingTimeInterval(-120), isScreenshot: true, isImage: true),
+            NotchRecentFile(url: URL(fileURLWithPath: "/tmp/Brim-Design-Spec.pdf"), name: "Brim-Design-Spec.pdf", date: now.addingTimeInterval(-1800), isScreenshot: false, isImage: false),
+            NotchRecentFile(url: URL(fileURLWithPath: "/tmp/palette-tokens.json"), name: "palette-tokens.json", date: now.addingTimeInterval(-5400), isScreenshot: false, isImage: false),
+        ]
+        let recentTrayVC = NotchRecentTrayPopoverViewController(files: sampleRecentFiles, onDismiss: {})
+        if saveViewPNG(popoverView(for: recentTrayVC), to: outputURL.appendingPathComponent("popover-recent-tray.png"), background: popoverBackdrop) {
+            rendered.append("popover-recent-tray.png")
+        }
+
+        let colorPickerVC = ColorPickerPopoverViewController(
+            selectedFormat: "HEX",
+            historyHex: ["#83F5D6", "#DAC0FF", "#FFBD7E", "#12494C"],
+            initialStatus: nil,
+            onPickColor: {},
+            onSelectFormat: { _ in },
+            onCopyHex: { $0 },
+            onClearHistory: {}
+        )
+        if saveViewPNG(popoverView(for: colorPickerVC), to: outputURL.appendingPathComponent("popover-color-picker.png"), background: popoverBackdrop) {
+            rendered.append("popover-color-picker.png")
+        }
+
+        let converterVC = QuickConvertPopoverViewController(onEscape: {})
+        if saveViewPNG(popoverView(for: converterVC), to: outputURL.appendingPathComponent("popover-quick-converter.png"), background: popoverBackdrop) {
+            rendered.append("popover-quick-converter.png")
+        }
+
+        // Report popover VCs that are currently `private` inside their widget files (cannot be instantiated from here without exposing them as `internal`).
+        let privatePopovers = [
+            "popover-clipboard.png (NotchClipboardPopoverViewController in NotchUtilityWingItems.swift)",
+            "popover-app-mixer.png (NotchAppVolumePopoverViewController in NotchPowerWidgets.swift)",
+            "popover-audio-output.png (AudioOutputPickerViewController in AudioOutputBarItem.swift)",
+            "popover-cpu-guard.png (RunawayAppsPopoverViewController in NotchPowerWidgets.swift)",
+            "popover-keep-awake.png (KeepAwakePopoverViewController in NotchPowerWidgets.swift)",
+            "popover-meeting-mode.png (MeetingModePopoverViewController in NotchMeetingModeItem.swift)",
+        ]
+        print("SKIPPED (private VC): \(privatePopovers.joined(separator: ", "))")
+        print("NATIVE AUDIT RENDERED: \(rendered.count) PNGs")
     }
 }
 

@@ -347,6 +347,8 @@ enum ItemType: Decodable {
     case notchKeepAwake
     case notchRunawayAlert
     case notchMeetingMode
+    case notchColorPicker
+    case notchConvert
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -444,6 +446,8 @@ enum ItemType: Decodable {
         case notchKeepAwake
         case notchRunawayAlert
         case notchMeetingMode
+        case notchColorPicker
+        case notchConvert
     }
 
     init(from decoder: Decoder) throws {
@@ -685,6 +689,12 @@ enum ItemType: Decodable {
 
         case .notchMeetingMode:
             self = .notchMeetingMode
+
+        case .notchColorPicker:
+            self = .notchColorPicker
+
+        case .notchConvert:
+            self = .notchConvert
         }
     }
 }

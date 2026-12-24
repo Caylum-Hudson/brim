@@ -1,116 +1,231 @@
-.studio-shell .touchbar-container{box-sizing:border-box}
-.studio-shell .touchbar-frame.preview-projected{box-sizing:content-box;max-width:none;flex:none;align-self:flex-start}
-.studio-shell .touchbar-screen.preview-projected{box-sizing:border-box;max-width:none;min-width:0;overflow:hidden;flex:none}
-.studio-shell .preview-projected.expanded-slider-bar{box-sizing:border-box;display:flex;align-items:center;gap:8px;min-width:0;min-height:0;padding:2px 8px;border-radius:0}
-.studio-shell .preview-projected.expanded-slider-bar button{flex:0 0 auto;min-height:0;padding:2px 6px;font-size:9px;line-height:1}
-.studio-shell .preview-projected.expanded-slider-center{gap:8px;max-width:none;min-width:0}
-.studio-shell .preview-projected.expanded-slider-center .control-icon{width:18px;height:18px}
-.studio-shell .preview-projected.control-strip-full-screen{box-sizing:border-box;min-height:0;padding:0;}
-.studio-shell .preview-projected .control-strip-expanded{height:30px;gap:8px;}
-.studio-shell .preview-projected .control-strip-compact{height:30px;min-height:0;padding:0 3px;gap:1px;}
-.studio-shell .preview-projected .precise-scroll{box-sizing:border-box;max-width:none;min-width:0;overflow:hidden;padding:0}
-.studio-shell .preview-projected .precise-canvas{box-sizing:border-box;margin-top:0;border:1px solid #ffffff12;background:#070a11}
-.studio-shell .preview-scale-stage{transform-origin:top left;}
-.studio-shell .touchbar-screen.preview-projected.precise-preview .control-strip-widget-slot{box-sizing:border-box;height:30px;min-height:0;padding:0 8px}
-.studio-shell .preview-projected .touchbar-custom-region{box-sizing:border-box;overflow:hidden}
-.studio-shell .preview-projected .positioned-control{top:0;height:30px}
-.studio-shell .preview-projected .positioned-control .touchbar-item{height:30px;min-height:0;padding:2px 4px}
-.studio-shell .preview-projected .positioned-control .touchbar-item:is(.type-timeButton,.type-systemMonitor){gap:6px}
-.studio-shell .preview-projected .positioned-control .touchbar-item:is(.type-timeButton,.type-systemMonitor) .touchbar-item-title{font-size:15px;font-weight:400;letter-spacing:0}
-.studio-shell .preview-projected .positioned-control .touchbar-item.type-systemMonitor .touchbar-icon.control-icon{width:20px;height:20px;font-size:20px}
-.studio-shell .preview-native-navigation{position:absolute;inset:0 auto 0 0;display:flex;align-items:center;justify-content:flex-start;box-sizing:border-box;padding-right:8px;z-index:1;background:#080b12}
-.studio-shell .preview-native-navigation span{display:flex;align-items:center;justify-content:center;height:28px;box-sizing:border-box;border-radius:5px;background:#252a38;color:#f0f3fc;font-size:11px;white-space:nowrap;overflow:hidden}
-.studio-shell .touchbar-item.selected{box-shadow:0 0 0 2px var(--studio-accent),0 0 0 4px var(--studio-accent-soft)}
-.touchbar-container {flex-direction:column;align-items:stretch;justify-content:flex-start;padding:13px var(--edge) 21px;gap:14px;background:var(--studio-surface);border-top:1px solid var(--studio-border)}
-.layout-heading,.layout-toolbar,.spacing-toolbar,.spacing-toolbar label,.strip-button {display:flex;align-items:center;gap:9px}
-.layout-heading strong {white-space:nowrap;font-size:15px}
-.layout-heading .item-count {color:var(--studio-muted);font-size:12px;margin-right:auto}
-.layout-heading button,.studio-shell .layout-settings summary {font-size:12px;padding:7px 11px}
-.layout-heading .strip-button[aria-pressed=true] {background:var(--studio-accent-soft);border-color:var(--studio-accent-border)}
-.layout-settings {position:relative}
-.layout-settings summary span {display:none}
-.layout-settings-content {right:0;bottom:calc(100% + 10px);width:400px;max-height:60vh;line-height:1.45;padding:18px}
-.layout-toolbar {justify-content:space-between}
-.layout-toolbar span,.spacing-toolbar span,.preview-calibration-control small {display:block;font-size:12px;color:var(--studio-muted)}
-.layout-toolbar button {white-space:nowrap}
-.spacing-toolbar {border-block:1px solid var(--studio-border);margin:14px 0;padding:14px 0;flex-wrap:wrap}
-.spacing-toolbar span {width:100%}
-.studio-shell .layout-warning {color:var(--studio-warning);font-size:12px}
-.studio-shell .auto-place-feedback {font-size:12px}
-.studio-shell .preview-calibration-control span {color:var(--studio-accent-text-color)}
-.studio-shell .touchbar-screen {position:relative;background:#08090b;color:#f6f7f9}
-.studio-shell .touchbar-frame {border-color:#08090b;box-shadow:0 0 0 5px #08090b,0 3px 12px #0005}
-.studio-shell .touchbar-frame.drag-over {box-shadow:0 0 0 4px var(--studio-accent)}
-.studio-shell .touchbar-frame button {color:#fff}
-.studio-shell .touchbar-frame .control-strip-expand {padding:0;border:0;font-size:22px;background:transparent}
-.studio-shell .touchbar-frame .control-strip-collapse {padding:0}
-.studio-shell .touchbar-frame .control-strip-siri {font-size:0}
-.precise-canvas {position:relative}
-.studio-shell .preview-projected .precise-canvas {border:0;background:#08090b}
-.positioned-control {position:absolute}
-.positioned-control .touchbar-item {width:100%;max-width:100%;min-width:0;overflow:hidden;box-sizing:border-box}
-.studio-shell .touchbar-item.selected {box-shadow:inset 0 0 0 2px var(--studio-accent)}
-.selection-indicator {display:none}
-.studio-shell .context-menu {background:var(--studio-surface);border-color:var(--studio-border);padding:6px}
-.studio-shell .context-menu button {text-align:left;background:none;border:0}
-.studio-shell .touchbar-item-overlay .touchbar-item-title {display:flex;align-items:center;gap:8px}
-.studio-shell .touchbar-item-overlay img {height:25px;width:25px;padding:3px}
-@media(max-width:980px){.layout-heading .item-count {font-size:0}.layout-heading{gap:6px}}
+.studio-shell .touchbar-container { box-sizing: border-box; }
+.studio-shell .touchbar-frame.preview-projected { box-sizing: content-box; max-width: none; flex: none; align-self: flex-start; }
+.studio-shell .touchbar-screen.preview-projected { box-sizing: border-box; max-width: none; min-width: 0; overflow: hidden; flex: none; }
+.studio-shell .preview-projected.expanded-slider-bar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 8px;
+  border-radius: 0;
+}
+.studio-shell .preview-projected.expanded-slider-bar button {
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: 2px 6px;
+  font-size: 9px;
+  line-height: 1;
+}
+.studio-shell .preview-projected.expanded-slider-center { gap: 8px; max-width: none; min-width: 0; }
+.studio-shell .preview-projected.expanded-slider-center .control-icon { width: 18px; height: 18px; }
+.studio-shell .preview-projected.control-strip-full-screen { box-sizing: border-box; min-height: 0; padding: 0; }
+.studio-shell .preview-projected .control-strip-expanded { height: 30px; gap: 8px; }
+.studio-shell .preview-projected .control-strip-compact { height: 30px; min-height: 0; padding: 0 3px; gap: 1px; }
+.studio-shell .preview-projected .precise-scroll { box-sizing: border-box; max-width: none; min-width: 0; overflow: hidden; padding: 0; }
+.studio-shell .preview-projected .precise-canvas { box-sizing: border-box; margin-top: 0; border: 1px solid rgba(255, 255, 255, 0.08); background: #070a11; }
+.studio-shell .preview-scale-stage { transform-origin: top left; }
+.studio-shell .touchbar-screen.preview-projected.precise-preview .control-strip-widget-slot { box-sizing: border-box; height: 30px; min-height: 0; padding: 0 8px; }
+.studio-shell .preview-projected .touchbar-custom-region { box-sizing: border-box; overflow: hidden; }
+.studio-shell .preview-projected .positioned-control { top: 0; height: 30px; }
+.studio-shell .preview-projected .positioned-control .touchbar-item { height: 30px; min-height: 0; padding: 2px 4px; }
+.studio-shell .preview-projected .positioned-control .touchbar-item:is(.type-timeButton, .type-systemMonitor) { gap: 6px; }
+.studio-shell .preview-projected .positioned-control .touchbar-item:is(.type-timeButton, .type-systemMonitor) .touchbar-item-title {
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.studio-shell .preview-projected .positioned-control .touchbar-item.type-systemMonitor .touchbar-icon.control-icon {
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+}
+.studio-shell .preview-native-navigation {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  padding-right: 8px;
+  z-index: 1;
+  background: #080b12;
+}
+.studio-shell .preview-native-navigation span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  box-sizing: border-box;
+  border-radius: var(--r-hardware);
+  background: #252a38;
+  color: #f0f3fc;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+/* Use --notch-rim so selection stays high-contrast on the permanent dark Touch Bar in Daybreak (7.06:1 vs 1.66:1). */
+.studio-shell .touchbar-item.selected {
+  box-shadow: 0 0 0 2px var(--notch-rim), 0 0 0 4px color-mix(in srgb, var(--notch-rim) 24%, transparent);
+}
+.touchbar-container {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 13px var(--edge) 21px;
+  gap: 14px;
+  background: var(--studio-surface);
+  border-top: 1px solid var(--studio-sep);
+}
+.layout-heading, .layout-toolbar, .spacing-toolbar, .spacing-toolbar label, .strip-button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.layout-heading strong { white-space: nowrap; font-size: 15px; }
+.layout-heading .item-count { color: var(--studio-muted); font-size: 12px; margin-right: auto; }
+.layout-heading button, .studio-shell .layout-settings summary {
+  font-size: 12px;
+  padding: 7px 11px;
+  border-radius: var(--r-control);
+}
+.layout-heading .strip-button[aria-pressed=true] {
+  background: var(--studio-accent-soft);
+  border-color: var(--studio-accent-border);
+}
+.layout-settings { position: relative; }
+.layout-settings summary span { display: none; }
+.layout-settings-content {
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: 400px;
+  max-height: 60vh;
+  line-height: 1.45;
+  padding: 18px;
+  border-radius: var(--r-container);
+}
+.layout-toolbar { justify-content: space-between; }
+.layout-toolbar span, .spacing-toolbar span, .preview-calibration-control small {
+  display: block;
+  font-size: 12px;
+  color: var(--studio-muted);
+}
+.layout-toolbar button { white-space: nowrap; }
+.spacing-toolbar {
+  border-block: 1px solid var(--studio-sep);
+  margin: 14px 0;
+  padding: 14px 0;
+  flex-wrap: wrap;
+}
+.spacing-toolbar span { width: 100%; }
+.studio-shell .layout-warning { color: var(--studio-warning); font-size: 12px; }
+.studio-shell .auto-place-feedback { font-size: 12px; }
+.studio-shell .preview-calibration-control span { color: var(--studio-accent-text-color); }
+.studio-shell .touchbar-screen { position: relative; background: #08090b; color: #f6f7f9; }
+.studio-shell .touchbar-frame { border-color: #08090b; box-shadow: 0 0 0 5px #08090b, 0 3px 12px rgba(0, 0, 0, 0.34); }
+.studio-shell .touchbar-frame.drag-over { box-shadow: 0 0 0 4px var(--notch-rim); }
+.studio-shell .touchbar-frame button { color: #fff; }
+.studio-shell .touchbar-frame .control-strip-expand { padding: 0; border: 0; font-size: 22px; background: transparent; }
+.studio-shell .touchbar-frame .control-strip-collapse { padding: 0; }
+.studio-shell .touchbar-frame .control-strip-siri { font-size: 0; }
+.precise-canvas { position: relative; }
+.studio-shell .preview-projected .precise-canvas { border: 0; background: #08090b; }
+.positioned-control { position: absolute; }
+.positioned-control .touchbar-item { width: 100%; max-width: 100%; min-width: 0; overflow: hidden; box-sizing: border-box; }
+.studio-shell .touchbar-item.selected { box-shadow: inset 0 0 0 2px var(--notch-rim); }
+.selection-indicator { display: none; }
+.studio-shell .context-menu {
+  background: var(--studio-surface);
+  border-color: var(--studio-control-border);
+  border-radius: var(--r-group);
+  padding: 6px;
+}
+.studio-shell .context-menu button { text-align: left; background: none; border: 0; border-radius: var(--r-compact); }
+.studio-shell .touchbar-item-overlay .touchbar-item-title { display: flex; align-items: center; gap: 8px; }
+.studio-shell .touchbar-item-overlay img { height: 25px; width: 25px; padding: 3px; }
+@media (max-width: 980px) {
+  .layout-heading .item-count { font-size: 0; }
+  .layout-heading { gap: 6px; }
+}
 
 /* Native button geometry lives inside the existing 30 pt projection. */
 .studio-shell .touchbar-frame {
   --key-face: #393939;
   --bar-black: #000;
-  background:var(--bar-black);
-  border-color:var(--bar-black);
-  box-shadow:0 0 0 4px var(--bar-black),0 0 0 5px #ffffff12;
+  background: var(--bar-black);
+  border-color: var(--bar-black);
+  box-shadow: 0 0 0 4px var(--bar-black), 0 0 0 5px rgba(255, 255, 255, 0.08);
 }
-.studio-shell .touchbar-frame :is(.touchbar-screen,.precise-canvas,.preview-native-navigation) {
-  background:var(--bar-black);
+.studio-shell .touchbar-frame :is(.touchbar-screen, .precise-canvas, .preview-native-navigation) {
+  background: var(--bar-black);
 }
 .studio-shell .touchbar-frame .touchbar-item {
-  background:var(--key-face);
-  border:0;
-  border-radius:5px;
-  box-shadow:none;
-  color:white;
-  gap:4px;
-  transition:filter .1s;
+  background: var(--key-face);
+  border: 0;
+  border-radius: var(--r-hardware);
+  box-shadow: none;
+  color: white;
+  gap: 4px;
 }
-.studio-shell .touchbar-frame .touchbar-item:is(.no-border,.type-dock) {background:transparent}
-.studio-shell .touchbar-frame .touchbar-item.selected {box-shadow:inset 0 0 0 1.5px var(--studio-accent)}
-.studio-shell .touchbar-frame .touchbar-item:hover {filter:brightness(1.18)}
+.studio-shell .touchbar-frame .touchbar-item:is(.no-border, .type-dock) { background: transparent; }
+.studio-shell .touchbar-frame .touchbar-item.selected { box-shadow: inset 0 0 0 1.5px var(--notch-rim); }
+.studio-shell .touchbar-frame .touchbar-item:hover { filter: brightness(1.18); }
 .studio-shell .touchbar-frame .touchbar-item-title {
-  color:white;
-  font:400 15px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;
-  font-variant-numeric:tabular-nums;
-  letter-spacing:0;
+  color: white;
+  font: 400 15px/1.1 -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 .studio-shell .touchbar-frame .touchbar-icon.control-icon {
-  width:20px;height:20px;max-width:100%;flex-shrink:1;filter:none;color:white;
+  width: 20px;
+  height: 20px;
+  max-width: 100%;
+  flex-shrink: 1;
+  filter: none;
+  color: white;
 }
-.studio-shell .preview-projected .positioned-control .touchbar-item.type-dock {padding:0}
+.studio-shell .preview-projected .positioned-control .touchbar-item.type-dock { padding: 0; }
 .studio-shell .touchbar-frame .control-strip-compact {
-  padding:0;gap:0;overflow:hidden;background:#414141;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  background: #414141;
 }
-.studio-shell .touchbar-frame .control-strip-compact>span {
-  flex:1 1 0;min-width:0;border:0;border-left:1px solid #0003;border-radius:0;
+.studio-shell .touchbar-frame .control-strip-compact > span {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.22);
+  border-radius: 0;
 }
-.studio-shell .touchbar-frame .control-strip-expand {flex:0 0 15%;border-radius:0}
-.studio-shell .touchbar-frame .control-strip-icon {padding:0!important}
+.studio-shell .touchbar-frame .control-strip-expand { flex: 0 0 15%; border-radius: 0; }
+.studio-shell .touchbar-frame .control-strip-icon { padding: 0 !important; }
 .studio-shell .touchbar-frame .control-strip-siri::after {
-  box-sizing:border-box;
-  border:1.5px solid #fff;
-  background:radial-gradient(ellipse at center,#fff9,transparent 48%),conic-gradient(#f251ad,#792bd2,#25baff,#4bf1db,#f251ad);
-  box-shadow:none;
+  box-sizing: border-box;
+  border: 1.5px solid #fff;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.6), transparent 48%), conic-gradient(#f251ad, #792bd2, #25baff, #4bf1db, #f251ad);
+  box-shadow: none;
 }
-.studio-shell .touchbar-frame .control-strip-expanded-controls {gap:5px}
+.studio-shell .touchbar-frame .control-strip-expanded-controls { gap: 5px; }
 .studio-shell .touchbar-frame .control-strip-static-button {
-  flex:1 1 0;min-width:0;background:var(--key-face);height:30px;
+  flex: 1 1 0;
+  min-width: 0;
+  background: var(--key-face);
+  height: 30px;
 }
 .studio-shell .touchbar-frame .control-strip-collapse {
-  border-radius:50%;width:20px;height:20px;flex-basis:20px;
-  background:#ddd;color:#222;font:500 17px/1 -apple-system,sans-serif;
+  border-radius: var(--r-capsule);
+  width: 20px;
+  height: 20px;
+  flex-basis: 20px;
+  background: #ddd;
+  color: #222;
+  font: 500 17px/1 -apple-system, sans-serif;
 }
+.studio-shell .context-menu .context-menu-item.danger { color: var(--studio-danger); }
 
-.studio-shell .context-menu .context-menu-item.danger {color:var(--studio-danger)}
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion=subtle] .touchbar-frame .touchbar-item { transition: filter 0.1s ease; }
+  [data-motion=subtle] .disclosure-chevron { transition: transform 0.14s ease; }
+}

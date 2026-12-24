@@ -29,6 +29,8 @@ class BrightnessViewController: NSCustomTouchBarItem {
     private(set) var sliderItem: CustomSlider!
     private(set) var lastBrightnessStatus = "Brightness has not been read yet"
     private var timer: Timer?
+    private var observers: [NSObjectProtocol] = []
+    private var lowPowerSkipTick = false
     var currentBrightness: Float? { readBrightness() }
 
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: Double, image: NSImage? = nil) {
@@ -46,16 +48,32 @@ class BrightnessViewController: NSCustomTouchBarItem {
         sliderItem.setAccessibilityHelp(sliderItem.toolTip)
         view = sliderItem
 
-        let safeInterval = refreshInterval.isFinite ? max(0.2, refreshInterval) : 1.0
-        timer = Timer.scheduledTimer(withTimeInterval: safeInterval, repeats: true) { [weak self] _ in
+        let safeInterval = refreshInterval.isFinite ? max(0.5, refreshInterval) : 1.0
+        observers.append(NotificationCenter.default.addObserver(forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.updateBrightnessSlider()
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.updateBrightnessSlider()
+        })
+        timer = Timer.scheduledTimer(withTimeInterval: safeInterval, repeats: true) { [weak self] _ in
+            guard let self, BrimActivityGate.shared.shouldPoll() else { return }
+            if BrimActivityGate.shared.isLowPowerMode {
+                self.lowPowerSkipTick.toggle()
+                if self.lowPowerSkipTick { return }
+            } else {
+                self.lowPowerSkipTick = false
+            }
+            self.updateBrightnessSlider()
         }
+        timer?.tolerance = min(0.5, safeInterval * 0.3)
         if let timer = timer { RunLoop.current.add(timer, forMode: .common) }
     }
 
     required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     deinit {
+        for token in observers { NotificationCenter.default.removeObserver(token) }
+        observers.removeAll()
         timer?.invalidate()
         sliderItem.unbind(NSBindingName.value)
     }

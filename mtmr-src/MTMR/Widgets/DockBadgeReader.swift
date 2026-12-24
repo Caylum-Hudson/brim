@@ -19,6 +19,8 @@ final class DockBadgeReader {
     private var cachedBadges: [String: String] = [:]
     private var timer: DispatchSourceTimer?
     private var monitorCount = 0
+    private var lowPowerSkipTick = false
+    private var observerTokens: [NSObjectProtocol] = []
 
     private init() {}
 
@@ -28,10 +30,27 @@ final class DockBadgeReader {
             self.monitorCount += 1
             guard self.timer == nil else { return }
 
+            let nc = NotificationCenter.default
+            let wnc = NSWorkspace.shared.notificationCenter
+            self.observerTokens.append(nc.addObserver(forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
+                self?.queue.async { self?.refreshBadges() }
+            })
+            self.observerTokens.append(wnc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { [weak self] _ in
+                guard BrimActivityGate.shared.shouldPoll() else { return }
+                self?.queue.async { self?.refreshBadges() }
+            })
+
             let source = DispatchSource.makeTimerSource(queue: self.queue)
-            source.schedule(deadline: .now(), repeating: Self.pollInterval)
+            source.schedule(deadline: .now(), repeating: Self.pollInterval, leeway: .milliseconds(500))
             source.setEventHandler { [weak self] in
-                self?.refreshBadges()
+                guard let self, BrimActivityGate.shared.shouldPoll() else { return }
+                if BrimActivityGate.shared.isLowPowerMode {
+                    self.lowPowerSkipTick.toggle()
+                    if self.lowPowerSkipTick { return }
+                } else {
+                    self.lowPowerSkipTick = false
+                }
+                self.refreshBadges()
             }
             self.timer = source
             source.resume()
@@ -45,6 +64,11 @@ final class DockBadgeReader {
             guard self.monitorCount == 0 else { return }
             self.timer?.cancel()
             self.timer = nil
+            for token in self.observerTokens {
+                NotificationCenter.default.removeObserver(token)
+                NSWorkspace.shared.notificationCenter.removeObserver(token)
+            }
+            self.observerTokens.removeAll()
         }
     }
 

@@ -1,5 +1,5 @@
 import {notchBarGuide, notchPreviewItems, placeNotchDrop, wingSignature, wingOverflowMessage} from './utils/notchDrop';
-import {generateJSON} from './utils/jsonGenerator';
+import {generateJSON, duplicateControl} from './utils/jsonGenerator';
 import { useState, useRef, useEffect, useMemo, useEffectEvent } from 'react';
 import {
   DndContext,
@@ -22,11 +22,18 @@ import ControlIcon from './components/ControlIcon/ControlIcon';
 import PropertiesPanel from './components/Properties/PropertiesPanel';
 import { getElementDefinition, createElement } from './data/elementDefinitions';
 import './App.css';
-import {BAR_WIDTH, isPrecise, layoutFrames, snapPosition, spacingGap, contentMinimumWidth, itemWidth} from './utils/positionLayout';
+import {BAR_WIDTH, isPrecise, layoutFrames, layoutContentScale, snapPosition, spacingGap, contentMinimumWidth, contentFitWidth, itemWidth, nextSpacedPosition} from './utils/positionLayout';
 import { isPointerWithinViewport } from './utils/dragViewport';
 import { useRuntimePermissions } from './context/useRuntimePermissions';
 import { useDockPreview } from './hooks/useDockPreview';
 import {screenDeltaToLogical, screenXToLogical} from './utils/previewProjection.js';
+import {
+  RESTORED_ROW_OVERLAP_MESSAGE,
+  hasHiddenMainRowItems,
+  isPhysicalTouchBarVisibleItem,
+  resolveEffectiveNotchSelection,
+  validateRestoredMainRow,
+} from './data/controlAvailability';
 import {matchSystemMonitorRuntimePreviews} from './utils/systemMonitorRuntimePreview.js';
 
 const NOTCH_LEFT_WING_ID = 'notch-left-wing';
@@ -45,11 +52,13 @@ const NOTCH_WING_LABELS = {
   notchKeepAwake: 'Awake',
   notchRunawayAlert: 'CPU Guard',
   notchMeetingMode: 'Meet',
+  notchColorPicker: 'Color',
+  notchConvert: 'Convert',
 };
 const wingZoneForDropId = (id) =>
   id === NOTCH_LEFT_WING_ID ? 'leftWing' : id === NOTCH_RIGHT_WING_ID ? 'rightWing' : null;
 
-function WidgetSheet({warning}) {
+function WidgetSheet({warning, dockPreferredWidth}) {
   const {deselectItem} = useApp();
   const ref = useRef(null);
   useEffect(()=>{
@@ -59,17 +68,18 @@ function WidgetSheet({warning}) {
   },[]);
   return <dialog ref={ref} className="widget-sheet" aria-label="Widget settings"
     onCancel={deselectItem} onClick={event=>{if(event.target===event.currentTarget)deselectItem();}}>
-    <PropertiesPanel warning={warning}/>
+    <PropertiesPanel dockPreferredWidth={dockPreferredWidth} warning={warning}/>
   </dialog>;
 }
 
-export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial, liveNotch, showNotchFeatures = true, onFeedback} = {}) {
-  const { native, updateKeepControlStrip, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
+export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial, liveNotch, surface, physicalTouchBar = false, deviceMode = 'notch', showNotchFeatures = true, onFeedback} = {}) {
+  const { native, updateKeepControlStrip, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const {
     addItem, selectItem, deselectItem, removeItem, items, rootItems, reorderItems, reorderRootItems, moveItem, updateItem, selectedItemId,
     profiles, profileId, resolvePageId, groupPath
   } = useApp();
-  const barItems = items.filter(item => !item.notchZone);
+  const isVisibleBarItem = item => (physicalTouchBar ? isPhysicalTouchBarVisibleItem(item) : !item.notchZone);
+  const barItems = items.filter(isVisibleBarItem);
   const getDropWingZone = (overId) => {
     const direct = wingZoneForDropId(overId);
     if (direct) return direct;
@@ -134,7 +144,7 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
       return withoutControlStrip.filter(collision => {
         if (collision.id === NOTCH_LEFT_WING_ID || collision.id === NOTCH_RIGHT_WING_ID) return false;
         const item = rootItems.find(entry => entry.id === collision.id);
-        return !item?.notchZone;
+        return item ? isVisibleBarItem(item) : true;
       });
     };
 
@@ -154,9 +164,20 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
   const dragToken = useRef(null);
   const [dropRevision,setDropRevision] = useState(0);
   const [notchSelectedId, setNotchSelectedId] = useState(null);
-  const effectiveNotchSelectedId = notchSelectedId && rootItems.some(item => item.id === notchSelectedId)
-    ? notchSelectedId
-    : null;
+  const [lastSelectedItemId, setLastSelectedItemId] = useState(selectedItemId);
+  if (selectedItemId !== lastSelectedItemId) {
+    setLastSelectedItemId(selectedItemId);
+    if (selectedItemId) setNotchSelectedId(null);
+  }
+  const effectiveNotchSelectedId = resolveEffectiveNotchSelection({
+    liveNotch,
+    notchSelectedId,
+    selectedItemId,
+    items: rootItems,
+  });
+  useEffect(() => {
+    if (!liveNotch) setNotchSelectedId(null);
+  }, [liveNotch]);
   const wings = wingSignature(rootItems);
   const draftSignature = JSON.stringify(rootItems);
   const [wingWarning,setWingWarning] = useState(null);
@@ -214,9 +235,98 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
     }).catch(() => {});
   }, [notchBridge, effectiveNotchSelectedId, selectedItemId]);
 
+  const notchWidgetLabel = (item) =>
+    item?.title?.trim() || NOTCH_WING_LABELS[item?.type] || getElementDefinition(item?.type)?.label || item?.type || 'widget';
+  const contentScale = layoutContentScale(layoutCapacity, { submenu: groupPath.length > 0 }) || 1;
+
+  const duplicateRootItem = (studioId) => {
+    const source = rootItems.find(item => item.id === studioId);
+    if (!source) return;
+    const copy = duplicateControl(source);
+    if (source.notchZone) {
+      copy.notchZone = source.notchZone;
+      delete copy.position;
+      delete copy.studioPosition;
+      delete copy.studioGap;
+      const created = addItem(source.type, copy, null);
+      if (created) {
+        deselectItem();
+        setNotchSelectedId(created.id);
+        setDropRevision(v => v + 1);
+        onFeedback?.(`Duplicated "${notchWidgetLabel(source)}"`);
+      }
+      return;
+    }
+    if (isPrecise(barItems)) {
+      const scaledWidth = Math.ceil(contentFitWidth(copy) / contentScale);
+      const x = nextSpacedPosition(layoutItems, scaledWidth, spacingGap(barItems) ?? 4, {
+        dockPreferredWidth: dockPreview.preferredWidth,
+        contentScale,
+      });
+      if (x === null) {
+        onFeedback?.('Make space on the bar before duplicating this widget.');
+        return;
+      }
+      copy.studioPosition = x;
+    }
+    const created = addItem(source.type, copy, null);
+    if (created) {
+      deselectItem();
+      setNotchSelectedId(created.id);
+      setDropRevision(v => v + 1);
+      onFeedback?.(`Duplicated "${notchWidgetLabel(source)}"`);
+    }
+  };
+
+  const moveRootItemToZone = (studioId, zone) => {
+    if (!['leftWing', 'rightWing', 'bar'].includes(zone)) return;
+    const source = rootItems.find(item => item.id === studioId);
+    if (!source) return;
+    const currentZone = source.notchZone || 'bar';
+    if (currentZone === zone) return;
+    const fraction = zone === 'bar' ? 0.5 : 1;
+    const next = placeNotchDrop(rootItems, source, { zone, fraction }, {
+      dockPreferredWidth: dockPreview.preferredWidth,
+      contentScale,
+    });
+    if (!next) {
+      onFeedback?.('No room here. Move a widget or use Auto-place evenly.');
+      return;
+    }
+    reorderRootItems(next);
+    setNotchSelectedId(studioId);
+    setDropRevision(v => v + 1);
+    const destinationLabel = zone === 'leftWing' ? 'left wing' : zone === 'rightWing' ? 'right wing' : 'main bar';
+    onFeedback?.(`Moved "${notchWidgetLabel(source)}" to ${destinationLabel}`);
+  };
+
+  const handleNotchDirectAction = useEffectEvent(({ action, studioId, zone } = {}) => {
+    if (!studioId || !rootItems.some(item => item.id === studioId)) return;
+    if (action === 'edit') {
+      setNotchSelectedId(null);
+      selectItem(studioId);
+      return;
+    }
+    if (action === 'remove') {
+      const removed = rootItems.find(item => item.id === studioId);
+      removeItem(studioId);
+      setNotchSelectedId(null);
+      setDropRevision(v => v + 1);
+      onFeedback?.({ text: `Removed "${notchWidgetLabel(removed)}"`, canUndo: true });
+      return;
+    }
+    if (action === 'duplicate') {
+      duplicateRootItem(studioId);
+      return;
+    }
+    if (action === 'moveZone') {
+      moveRootItemToZone(studioId, zone);
+    }
+  });
+
   const handleNotchDirectEvent = useEffectEvent((event) => {
     if (!event || typeof event !== 'object') return;
-    const { type, studioId, target } = event;
+    const { type, studioId, target, zone } = event;
     if (type === 'select') {
       if (!studioId) {
         setNotchSelectedId(null);
@@ -228,24 +338,16 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
       }
       return;
     }
-    if (type === 'edit' && studioId && rootItems.some(item => item.id === studioId)) {
-      setNotchSelectedId(studioId);
-      selectItem(studioId);
-      return;
-    }
-    if (type === 'remove' && studioId && rootItems.some(item => item.id === studioId)) {
-      removeItem(studioId);
-      setNotchSelectedId(null);
-      setDropRevision(v => v + 1);
-      onFeedback('Removed widget from notch (⌘Z to undo).');
+    if (type === 'edit' || type === 'remove' || type === 'duplicate' || type === 'moveZone') {
+      handleNotchDirectAction({ action: type, studioId, zone });
       return;
     }
     if (type === 'move' && studioId && target) {
       const source = rootItems.find(item => item.id === studioId);
       if (!source) return;
-      const next = placeNotchDrop(rootItems, source, target, { dockPreferredWidth: dockPreview.preferredWidth });
+      const next = placeNotchDrop(rootItems, source, target, { dockPreferredWidth: dockPreview.preferredWidth, contentScale });
       if (!next) {
-        onFeedback('No room here. Move a widget or use Auto-place evenly.');
+        onFeedback?.('No room here. Move a widget or use Auto-place evenly.');
         return;
       }
       reorderRootItems(next);
@@ -257,29 +359,37 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
   useEffect(() => {
     if (!notchBridge) return undefined;
     window.__brimNotchEvent = handleNotchDirectEvent;
+    window.__brimNotchDirectAction = handleNotchDirectAction;
     return () => {
       if (window.__brimNotchEvent === handleNotchDirectEvent) {
         delete window.__brimNotchEvent;
+      }
+      if (window.__brimNotchDirectAction === handleNotchDirectAction) {
+        delete window.__brimNotchDirectAction;
       }
     };
   }, [notchBridge]);
 
   useEffect(() => {
-    if (!effectiveNotchSelectedId) return undefined;
+    if (!liveNotch || !effectiveNotchSelectedId || selectedItemId) return undefined;
     const onKeyDown = (e) => {
-      if (e.defaultPrevented || e.target.isContentEditable || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+      if (!liveNotch || !effectiveNotchSelectedId || selectedItemId) return;
+      if (document.querySelector('dialog[open]')) return;
+      if (e.defaultPrevented || e.target?.isContentEditable || e.target?.closest?.('input,textarea,select,[contenteditable]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
+        const removed = rootItems.find(item => item.id === effectiveNotchSelectedId);
         removeItem(effectiveNotchSelectedId);
         setNotchSelectedId(null);
         setDropRevision(v => v + 1);
+        onFeedback?.({ text: `Removed "${notchWidgetLabel(removed)}"`, canUndo: true });
       } else if (e.key === 'Escape') {
         setNotchSelectedId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [effectiveNotchSelectedId, removeItem]);
+  }, [liveNotch, effectiveNotchSelectedId, selectedItemId, removeItem, rootItems, onFeedback]);
 
   useEffect(()=>{
     const cancel = () => {
@@ -392,6 +502,14 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
         const width=Math.max(itemWidth(createdElement),Math.ceil(contentMinimumWidth(createdElement)/contentScale));
         const placement=snapPosition(layoutItems,null,x,width,undefined,layoutOptions);
         const overrides=positioned?{studioPosition:placement.x,...(spacingGap(barItems)!==null?{studioGap:spacingGap(barItems)}:{})}:{};
+        if (positioned && physicalTouchBar && hasHiddenMainRowItems(items)) {
+          const candidate = [...items, { ...createdElement, ...overrides }];
+          if (!validateRestoredMainRow(candidate, layoutOptions).valid) {
+            onFeedback?.(RESTORED_ROW_OVERLAP_MESSAGE);
+            clearDrag();
+            return;
+          }
+        }
         const newItem = addItem(elementType, {...template,...overrides}, positioned?undefined:target?.id);
         if (newItem) {
           selectItem(newItem.id);
@@ -453,6 +571,14 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
         updates.studioPosition = placement.x;
         const gap = spacingGap(barItems);
         if (gap !== null) updates.studioGap = gap;
+        if (physicalTouchBar && hasHiddenMainRowItems(items)) {
+          const candidate = items.map(item => item.id === dragged.id ? { ...item, ...updates } : item);
+          if (!validateRestoredMainRow(candidate, layoutOptions).valid) {
+            onFeedback?.(RESTORED_ROW_OVERLAP_MESSAGE);
+            clearDrag();
+            return;
+          }
+        }
       }
       updateItem(dragged.id, updates);
       clearDrag();return;
@@ -463,6 +589,14 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
       if (!frame) { clearDrag(); return; }
       const delta=projection?screenDeltaToLogical(event.delta.x,projection):event.delta.x;
       const placement=snapPosition(layoutItems,dragged.id,frame.x+delta,frame.width,undefined,layoutOptions);
+      if (physicalTouchBar && hasHiddenMainRowItems(items)) {
+        const candidate = items.map(item => item.id === dragged.id ? { ...item, studioPosition: placement.x } : item);
+        if (!validateRestoredMainRow(candidate, layoutOptions).valid) {
+          onFeedback?.(RESTORED_ROW_OVERLAP_MESSAGE);
+          clearDrag();
+          return;
+        }
+      }
       updateItem(dragged.id,{studioPosition:placement.x});
       clearDrag();return;
     }
@@ -474,7 +608,7 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
       if (oldIndex !== -1 && newIndex !== -1) {
         const reorderedBar = arrayMove(barItems, oldIndex, newIndex);
         let cursor = 0;
-        reorderItems(items.map(item => item.notchZone ? item : reorderedBar[cursor++]));
+        reorderItems(items.map(item => isVisibleBarItem(item) ? reorderedBar[cursor++] : item));
       }
     }
     clearDrag();
@@ -506,17 +640,26 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
     >
       <div className="app" data-notch={!!liveNotch}>
         <main className="app-main">
-          <div className="control-library"><Palette layoutTools={layoutTools} onTutorial={onTutorial} liveNotch={liveNotch} showNotchFeatures={showNotchFeatures}/></div>
+          <div className="control-library"><Palette layoutTools={layoutTools} onTutorial={onTutorial} liveNotch={liveNotch} deviceMode={deviceMode} showNotchFeatures={showNotchFeatures}/></div>
           {selectedItemId && (items.some(item => item.id === selectedItemId) || rootItems.some(item => item.id === selectedItemId && item.notchZone)) &&
-            <WidgetSheet key={selectedItemId} warning={warning}/>}
+            <WidgetSheet dockPreferredWidth={dockPreview.preferredWidth} key={selectedItemId} warning={warning}/>}
         </main>
         <div className="touchbar-wrapper">
           {warning && !selectedItemId && <p className="layout-warning" role="alert">{warning}</p>}
           <TouchBar
             liveNotch={liveNotch}
+            surface={surface} physicalTouchBar={physicalTouchBar}
             showNotchFeatures={showNotchFeatures}
             notchSelectedId={effectiveNotchSelectedId}
-            onClearNotchSelection={() => setNotchSelectedId(null)}
+            onFeedback={onFeedback}
+            onClearNotchSelection={() => {
+              const removed = effectiveNotchSelectedId && rootItems.find(item => item.id === effectiveNotchSelectedId);
+              setNotchSelectedId(null);
+              if (removed) {
+                setDropRevision(v => v + 1);
+                onFeedback?.({ text: `Removed "${notchWidgetLabel(removed)}"`, canUndo: true });
+              }
+            }}
             previewing={previewing}
             onPreview={notchBridge && (() => previewNotch(false))}
             key={JSON.stringify([profileId,...groupPath])}

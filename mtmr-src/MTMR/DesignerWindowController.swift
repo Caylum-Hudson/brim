@@ -207,11 +207,17 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
         guard studioTabActive, window?.isKeyWindow == true,
               let panel = TouchBarController.shared.editorNotch else {
             TouchBarController.shared.editorNotch?.onStudioNotchEvent = nil
+            TouchBarController.shared.editorNotch?.onDirectAction = nil
             TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
             return
         }
         panel.onStudioNotchEvent = { [weak self] payload in
             self?.dispatchStudioNotchEvent(payload)
+        }
+        panel.onDirectAction = { [weak self] action, studioId, zone in
+            var payload: [String: Any] = ["action": action, "studioId": studioId]
+            if let zone { payload["zone"] = zone }
+            self?.dispatchDirectAction(payload)
         }
         panel.setStudioKeepOpen(true, screen: window?.screen)
         ensureWindowClearsNotch(panel)
@@ -225,6 +231,16 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
             window.makeKeyAndOrderFront(nil)
         }
         webView.evaluateJavaScript("window.__brimNotchEvent && window.__brimNotchEvent(\(json));", completionHandler: nil)
+    }
+
+    private func dispatchDirectAction(_ payload: [String: Any]) {
+        guard let webView,
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        if let window, !window.isKeyWindow {
+            window.makeKeyAndOrderFront(nil)
+        }
+        webView.evaluateJavaScript("window.__brimNotchDirectAction?.(\(json));", completionHandler: nil)
     }
 
     private func ensureWindowClearsNotch(_ panel: StudioSimulator) {

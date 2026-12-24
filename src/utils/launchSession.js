@@ -4,9 +4,9 @@ const UNSAFE_SHORTCUT_CHARS = /[\p{Cc}\n\r\u0085\u2028\u2029\u200E\u200F\u202A-\
 const UNSAFE_URL_CHARS = /[\s\\\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/u;
 const AUTHORITY_AT = /^https?:\/\/[^/?#]*@/i;
 
-export function sessionButton(title) {
+export function sessionButton(title, apps = []) {
   return {title, width:96, actions:[{trigger:'singleTap',action:'launchSession',
-    session:{apps:[],websites:[],shortcut:''}}]};
+    session:{apps:[...apps],websites:[],shortcut:''}}]};
 }
 
 export function normalizeSession(session) {

@@ -72,6 +72,8 @@ final class QuickShortcutBarItem: CustomButtonTouchBarItem {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Allow & Run")
 
+        NotchApprovalHold.begin()
+        defer { NotchApprovalHold.end() }
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertSecondButtonReturn else {
             return false

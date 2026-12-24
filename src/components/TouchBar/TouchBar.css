@@ -1,6 +1,6 @@
 /* TouchBar Container */
 .touchbar-container {
-  padding: 20px;
+  padding: 12px var(--edge);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -9,13 +9,12 @@
 /* TouchBar Frame (MacBook-like appearance) */
 .touchbar-frame {
   background: linear-gradient(180deg, #1a1a1a 0%, #0d0d0d 100%);
-  border-radius: 6px;
+  border-radius: var(--r-compact);
   padding: 6px 8px;
-  box-shadow: 
+  box-shadow:
     0 2px 10px rgba(0, 0, 0, 0.5),
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
     inset 0 -1px 0 rgba(0, 0, 0, 0.3);
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
   border: 1px solid #333;
 }
 
@@ -23,7 +22,7 @@
 .touchbar-frame.preview-projected {
   box-sizing: content-box;
   padding: 0;
-  border-radius: 5px;
+  border-radius: var(--r-hardware);
 }
 
 .touchbar-screen.preview-projected {
@@ -51,17 +50,17 @@ div.touchbar-frame.preview-projected { padding: 0; }
 div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: none; }
 
 .touchbar-frame.drag-over {
-  border-color: #007aff;
-  box-shadow: 
+  border-color: var(--notch-rim, #83f5d6);
+  box-shadow:
     0 2px 10px rgba(0, 0, 0, 0.5),
-    0 0 15px rgba(0, 122, 255, 0.3),
+    0 0 15px color-mix(in srgb, var(--notch-rim, #83f5d6) 35%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 /* TouchBar Screen */
 .touchbar-screen {
   background: #1c1c1c;
-  border-radius: 4px;
+  border-radius: var(--r-micro);
   min-height: 36px;
   min-width: 800px;
   max-width: 100%;
@@ -80,28 +79,10 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
 }
 
 /* Alignment sections */
-.touchbar-section {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.touchbar-section-left {
-  flex: 0 0 auto;
-  order: 1;
-}
-
-.touchbar-section-center {
-  flex: 1;
-  order: 2;
-  justify-content: center;
-}
-
-.touchbar-section-right {
-  flex: 0 0 auto;
-  order: 3;
-  margin-left: auto;
-}
+.touchbar-section { display: flex; align-items: center; gap: 4px; }
+.touchbar-section-left { flex: 0 0 auto; order: 1; }
+.touchbar-section-center { flex: 1; order: 2; justify-content: center; }
+.touchbar-section-right { flex: 0 0 auto; order: 3; margin-left: auto; }
 
 /* Empty State */
 .touchbar-empty {
@@ -115,7 +96,7 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   font-style: italic;
 }
 
-/* Individual TouchBar Item - macOS Style */
+/* Individual TouchBar Item - macOS Hardware Key */
 .touchbar-item {
   display: flex;
   align-items: center;
@@ -124,14 +105,13 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   padding: 4px 10px;
   min-height: 28px;
   background: linear-gradient(180deg, #323232 0%, #282828 50%, #1e1e1e 100%);
-  border-radius: 5px;
+  border-radius: var(--r-hardware);
   border: none;
   cursor: grab;
   user-select: none;
-  transition: all 0.1s ease;
   position: relative;
   white-space: nowrap;
-  box-shadow: 
+  box-shadow:
     0 0.5px 1px rgba(0, 0, 0, 0.3),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
 }
@@ -143,37 +123,26 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
 .touchbar-item:active {
   cursor: grabbing;
   background: linear-gradient(180deg, #282828 0%, #1e1e1e 50%, #1a1a1a 100%);
-  box-shadow: 
-    inset 0 0.5px 1px rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.3);
 }
 
 .touchbar-item.selected {
-  box-shadow: 
-    0 0 0 2px rgba(0, 122, 255, 0.8),
+  box-shadow:
+    0 0 0 2px var(--notch-rim, #83f5d6),
     0 0.5px 1px rgba(0, 0, 0, 0.3),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
 }
 
-.touchbar-item.dragging {
-  opacity: 0.5;
-}
+.touchbar-item.dragging { opacity: 0.5; }
 
 /* Borderless items */
 .touchbar-item.no-border {
   background: transparent;
   box-shadow: none;
-  border-radius: 5px;
+  border-radius: var(--r-hardware);
 }
-
-.touchbar-item.no-border:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.touchbar-item.no-border:active {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-/* Alignment - handled by sections now */
+.touchbar-item.no-border:hover { background: rgba(255, 255, 255, 0.08); }
+.touchbar-item.no-border:active { background: rgba(255, 255, 255, 0.05); }
 
 /* Item Title */
 .touchbar-item-title {
@@ -192,97 +161,51 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   width: 18px;
   height: 18px;
 }
-
 .touchbar-item-image img {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
   filter: brightness(1.1);
 }
-
-.image-placeholder {
-  font-size: 14px;
-}
+.image-placeholder { font-size: 14px; }
 
 /* ============================================
    TYPE-SPECIFIC STYLES
    ============================================ */
 
-/* Escape Button */
-.touchbar-item.type-escape {
-  min-width: 54px;
-  padding: 4px 12px;
-}
-
+.touchbar-item.type-escape { min-width: 54px; padding: 4px 12px; }
 .touchbar-item.type-escape .touchbar-item-title {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.5px;
   text-transform: lowercase;
 }
-
-/* Exit TouchBar Button */
-.touchbar-item.type-exitTouchbar {
-  min-width: 32px;
-  padding: 4px 8px;
-}
-
-/* Brightness & Volume Buttons */
+.touchbar-item.type-exitTouchbar { min-width: 32px; padding: 4px 8px; }
 .touchbar-item.type-brightnessUp,
 .touchbar-item.type-brightnessDown,
 .touchbar-item.type-illuminationUp,
-.touchbar-item.type-illuminationDown {
-  min-width: 36px;
-  padding: 4px 8px;
-}
-
+.touchbar-item.type-illuminationDown,
 .touchbar-item.type-volumeUp,
 .touchbar-item.type-volumeDown,
-.touchbar-item.type-mute {
-  min-width: 36px;
-  padding: 4px 8px;
-}
+.touchbar-item.type-mute { min-width: 36px; padding: 4px 8px; }
 
-/* Brightness/Volume Icons */
-.touchbar-icon {
-  font-size: 14px;
-  line-height: 1;
-  filter: grayscale(100%) brightness(1.2);
-}
+.touchbar-icon { font-size: 14px; line-height: 1; filter: grayscale(100%) brightness(1.2); }
 
-/* Slider Styles */
-.touchbar-item.slider {
-  min-width: 90px;
-  padding: 4px 8px;
-  gap: 6px;
-}
-
+.touchbar-item.slider { min-width: 90px; padding: 4px 8px; gap: 6px; }
 .touchbar-item.type-brightness.slider,
 .touchbar-item.type-volume.slider {
   background: linear-gradient(180deg, #323232 0%, #282828 50%, #1e1e1e 100%);
 }
-
-.slider-icon {
-  font-size: 12px;
-  opacity: 0.9;
-}
-
-.slider-indicator {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  padding: 0 2px;
-}
-
+.slider-icon { font-size: 12px; opacity: 0.9; }
+.slider-indicator { flex: 1; display: flex; align-items: center; padding: 0 2px; }
 .slider-track {
   width: 100%;
   height: 3px;
   background: rgba(255, 255, 255, 0.15);
-  border-radius: 1.5px;
+  border-radius: var(--r-capsule);
   position: relative;
   overflow: hidden;
 }
-
 .slider-track::after {
   content: '';
   position: absolute;
@@ -291,51 +214,23 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   width: 50%;
   height: 100%;
   background: rgba(255, 255, 255, 0.6);
-  border-radius: 1.5px;
+  border-radius: var(--r-capsule);
 }
 
-/* Media Control Buttons */
 .touchbar-item.type-previous,
 .touchbar-item.type-play,
-.touchbar-item.type-next {
-  min-width: 36px;
-  padding: 4px 10px;
-}
+.touchbar-item.type-next { min-width: 36px; padding: 4px 10px; }
+.touchbar-item.type-play { min-width: 40px; }
 
-.touchbar-item.type-play {
-  min-width: 40px;
-}
+.touchbar-item.type-battery { min-width: 50px; padding: 4px 8px; gap: 3px; }
+.battery-icon { font-size: 11px; }
+.battery-percentage { font-size: 11px; font-weight: 500; color: #e0e0e0; }
 
-/* Battery */
-.touchbar-item.type-battery {
-  min-width: 50px;
-  padding: 4px 8px;
-  gap: 3px;
-}
-
-.battery-icon {
-  font-size: 11px;
-}
-
-.battery-percentage {
-  font-size: 11px;
-  font-weight: 500;
-  color: #e0e0e0;
-}
-
-/* Time Button */
-.touchbar-item.type-timeButton {
-  min-width: 50px;
-  padding: 4px 10px;
-}
+.touchbar-item.type-timeButton { min-width: 50px; padding: 4px 10px; }
 
 /* A visual-only model of macOS's native Control Strip, kept beside the custom layout. */
 .touchbar-frame.with-control-strip,
-.control-strip-full-frame {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 1085px;
-}
+.control-strip-full-frame { box-sizing: border-box; width: 100%; max-width: 1085px; }
 
 .touchbar-screen.with-control-strip,
 .control-strip-full-screen {
@@ -347,30 +242,81 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   overflow: hidden;
 }
 
-.touchbar-custom-region {
+.touchbar-custom-region { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+.touchbar-screen.with-control-strip .precise-scroll { flex: 1 1 auto; width: auto; min-width: 0; }
+
+.control-strip-widget-slot {
+  position: relative;
+  display: flex;
+  flex: 0 0 176px;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 3px;
+}
+.control-strip-widget-slot .control-strip-compact {
+  width: 100%;
+  flex: 1 1 auto;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  gap: 0;
+  background: #55575d;
+  border-radius: var(--r-hardware);
+  box-shadow: none;
+}
+.control-strip-widget-slot .control-strip-compact:focus-within {
+  outline: 2px solid var(--notch-rim, var(--studio-accent));
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--notch-rim, var(--studio-accent)) 24%, transparent);
+}
+.control-strip-remove {
+  position: absolute !important;
+  z-index: 2;
+  top: 1px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: var(--r-capsule) !important;
+  background: rgba(0, 0, 0, 0.55) !important;
+  color: #aeb3bf !important;
+  font: 12px/1 -apple-system, BlinkMacSystemFont, sans-serif !important;
+  opacity: 0;
+}
+.control-strip-widget-slot:hover .control-strip-remove,
+.control-strip-remove:focus-visible { opacity: 1; }
+.control-strip-remove:hover { opacity: 1; background: #583d55 !important; color: #fff !important; }
+.control-strip-drop-target {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 176px;
   display: flex;
   align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-x: auto;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1px dashed transparent;
+  border-radius: var(--r-hardware);
+  color: transparent;
+  opacity: 0;
+  pointer-events: none;
+  font-size: 11px;
+  text-align: center;
 }
-
-.touchbar-screen.with-control-strip .precise-scroll {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
+.control-strip-drop-target.is-active { opacity: 1; border-color: #b69af844; background: #9c77ee12; color: #cbbff2; }
+.control-strip-drop-target.is-active.is-over {
+  border-color: #b69af8;
+  background: #9c77ee24;
+  color: #eee8ff;
+  box-shadow: inset 0 0 0 1px #b69af844;
 }
-
-.control-strip-widget-slot{position:relative;display:flex;flex:0 0 176px;min-width:0;align-items:center;justify-content:center;box-sizing:border-box;padding:0 8px}
-.control-strip-widget-slot .control-strip-compact{width:100%;flex:1 1 auto}
-.control-strip-widget-slot .control-strip-compact:focus-within{outline:2px solid var(--studio-accent,#a78bfa);outline-offset:2px;box-shadow:0 0 0 4px #a78bfa15}
-.control-strip-remove{position:absolute!important;z-index:2;top:1px;right:2px;width:16px;height:16px;padding:0!important;border:0!important;border-radius:50%!important;background:#0008!important;color:#aeb3bf!important;font:12px/1 -apple-system,BlinkMacSystemFont,sans-serif!important;opacity:.55}
-.control-strip-remove:hover{opacity:1;background:#583d55!important;color:#fff!important}
-.control-strip-drop-target{position:absolute;z-index:5;top:0;right:0;bottom:0;width:176px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;border:1px dashed transparent;border-radius:7px;color:transparent;opacity:0;pointer-events:none;font-size:11px;text-align:center}
-.control-strip-drop-target.is-active{opacity:1;border-color:#b69af844;background:#9c77ee12;color:#cbbff2}
-.control-strip-drop-target.is-active.is-over{border-color:#b69af8;background:#9c77ee24;color:#eee8ff;box-shadow:inset 0 0 0 1px #b69af844}
-.control-strip-stage-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.control-strip-stage-header .expanded-slider-caption{flex:1}
+.control-strip-stage-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.control-strip-stage-header .expanded-slider-caption { flex: 1; }
 
 .control-strip-compact {
   display: flex;
@@ -384,6 +330,17 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   padding: 3px 4px;
   cursor: default;
 }
+.control-strip-compact > span,
+.control-strip-compact > .control-strip-expand {
+  height: 30px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+.control-strip-compact > span:last-child { border-right: 0; }
 
 .control-strip-expand,
 .control-strip-collapse {
@@ -395,13 +352,12 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--r-hardware);
   background: transparent;
   color: #e5e7ec;
   font: 500 21px/1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
   cursor: pointer;
 }
-
 .control-strip-static-button {
   display: inline-flex;
   flex: 0 0 28px;
@@ -409,21 +365,18 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 5px;
+  border-radius: var(--r-hardware);
   color: #e9ebf1;
   font: 16px/1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
 }
-
 .control-strip-expand:hover,
-.control-strip-collapse:hover {
-  background: rgba(255,255,255,.13);
-}
+.control-strip-collapse:hover { background: rgba(255, 255, 255, 0.13); }
 
 .control-strip-icon {
   width: 20px !important;
   height: 20px !important;
   padding: 2px !important;
-  border-radius: 5px !important;
+  border-radius: var(--r-hardware) !important;
   background: transparent !important;
   color: #e9ebf1;
   filter: grayscale(1) brightness(1.8);
@@ -436,48 +389,44 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   justify-content: center;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--r-capsule);
   background: conic-gradient(#fc4a8b, #8857f2, #3fc6fc, #60e4a3, #fc4a8b);
   color: transparent;
   font-size: 8px;
   box-shadow: 0 0 8px #7f74ff66;
 }
-
-.control-strip-expanded-stage {
-  width: 100%;
+.control-strip-compact .control-strip-siri { background: transparent; box-shadow: none; }
+.control-strip-compact .control-strip-siri::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-capsule);
+  background: conic-gradient(#fc4a8b, #8857f2, #3fc6fc, #60e4a3, #fc4a8b);
+  box-shadow: 0 0 8px #7f74ff66;
 }
 
+.control-strip-expanded-stage { width: 100%; }
 .control-strip-full-screen {
   align-items: center;
   min-height: 54px;
   padding: 5px 8px;
   background: linear-gradient(180deg, #111318, #08090d);
 }
-
-.control-strip-expanded {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  min-width: 0;
-  color: #f2f3f6;
-}
-
+.control-strip-expanded { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; color: #f2f3f6; }
 .control-strip-expanded-controls {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
   justify-content: space-between;
-  gap: clamp(1px, .5vw, 8px);
+  gap: clamp(1px, 0.5vw, 8px);
   min-width: 0;
 }
-
 .control-strip-preview-note {
   flex: 0 0 auto;
   color: #9ca3af;
   font-size: 9px;
   text-transform: uppercase;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
 }
 
 @media (max-width: 760px) {
@@ -489,108 +438,25 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   .control-strip-preview-note { display: none; }
 }
 
-.time-display {
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Weather */
+.time-display { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .touchbar-item.type-weather,
-.touchbar-item.type-yandexWeather {
-  min-width: 50px;
-  padding: 4px 8px;
-  gap: 4px;
-}
-
-.weather-icon {
-  font-size: 12px;
-}
-
-.weather-temp {
-  font-size: 11px;
-  font-weight: 500;
-}
-
-/* CPU */
-.touchbar-item.type-cpu {
-  min-width: 45px;
-  padding: 4px 8px;
-}
-
-/* Currency */
-.touchbar-item.type-currency {
-  min-width: 70px;
-  padding: 4px 8px;
-}
-
-/* Music */
-.touchbar-item.type-music {
-  min-width: 80px;
-  max-width: 150px;
-  padding: 4px 8px;
-}
-
-.music-display {
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 140px;
-}
-
-/* Input Source */
-.touchbar-item.type-inputsource {
-  min-width: 32px;
-  padding: 4px 8px;
-}
-
-.input-source-label {
-  font-size: 11px;
-  font-weight: 600;
-}
-
-/* Night Shift, DND, Dark Mode */
+.touchbar-item.type-yandexWeather { min-width: 50px; padding: 4px 8px; gap: 4px; }
+.weather-icon { font-size: 12px; }
+.weather-temp { font-size: 11px; font-weight: 500; }
+.touchbar-item.type-cpu { min-width: 45px; padding: 4px 8px; }
+.touchbar-item.type-currency { min-width: 70px; padding: 4px 8px; }
+.touchbar-item.type-music { min-width: 80px; max-width: 150px; padding: 4px 8px; }
+.music-display { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.touchbar-item.type-inputsource { min-width: 32px; padding: 4px 8px; }
+.input-source-label { font-size: 11px; font-weight: 600; }
 .touchbar-item.type-nightShift,
 .touchbar-item.type-dnd,
-.touchbar-item.type-darkMode {
-  min-width: 32px;
-  padding: 4px 8px;
-}
-
-/* Pomodoro */
-.touchbar-item.type-pomodoro {
-  min-width: 50px;
-  padding: 4px 8px;
-}
-
-/* Network */
-.touchbar-item.type-network {
-  min-width: 55px;
-  padding: 4px 8px;
-}
-
-/* Dock */
-.touchbar-item.type-dock {
-  min-width: 100px;
-  padding: 4px 6px;
-}
-
-.touchbar-item.type-dock.auto-resized {
-  box-sizing: border-box;
-  min-width: 0;
-  flex-shrink: 1;
-}
-
-.dock-preview {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  width: 100%;
-  overflow: hidden;
-}
-
+.touchbar-item.type-darkMode { min-width: 32px; padding: 4px 8px; }
+.touchbar-item.type-pomodoro { min-width: 50px; padding: 4px 8px; }
+.touchbar-item.type-network { min-width: 55px; padding: 4px 8px; }
+.touchbar-item.type-dock { min-width: 100px; padding: 4px 6px; }
+.touchbar-item.type-dock.auto-resized { box-sizing: border-box; min-width: 0; flex-shrink: 1; }
+.dock-preview { display: flex; align-items: center; gap: 4px; min-width: 0; width: 100%; overflow: hidden; }
 .dock-app {
   flex: 0 0 auto;
   position: relative;
@@ -599,7 +465,6 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   height: 30px;
   padding-bottom: 4px;
 }
-
 .dock-app img { width: 100%; height: 26px; object-fit: contain; }
 .dock-app.active::after {
   content: '';
@@ -607,73 +472,38 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   bottom: 0;
   width: 3px;
   height: 3px;
-  border-radius: 50%;
+  border-radius: var(--r-capsule);
   background: white;
 }
-
-/* Up Next (Calendar) */
-.touchbar-item.type-upnext {
-  min-width: 80px;
-  padding: 4px 8px;
-}
-
-/* Group Styles */
+.touchbar-item.type-upnext { min-width: 80px; padding: 4px 8px; }
 .touchbar-item.group {
   background: linear-gradient(180deg, #383838 0%, #2e2e2e 50%, #242424 100%);
   border: 1px dashed rgba(255, 255, 255, 0.2);
-  border-radius: 5px;
+  border-radius: var(--r-hardware);
 }
-
 .group-count {
   font-size: 9px;
   color: #888;
   margin-left: 4px;
   background: rgba(255, 255, 255, 0.1);
   padding: 1px 5px;
-  border-radius: 8px;
+  border-radius: var(--r-micro);
 }
-
-/* Close Button */
-.touchbar-item.type-close {
-  min-width: 28px;
-  padding: 4px 6px;
-}
-
-.touchbar-item.type-close .touchbar-item-title {
-  color: #ff5f57;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-/* Static Button */
-.touchbar-item.type-staticButton {
-  min-width: 40px;
-}
-
-/* AppleScript/ShellScript Buttons */
+.touchbar-item.type-close { min-width: 28px; padding: 4px 6px; }
+.touchbar-item.type-close .touchbar-item-title { color: #ff5f57; font-size: 14px; font-weight: 600; }
+.touchbar-item.type-staticButton { min-width: 40px; }
 .touchbar-item.type-appleScriptTitledButton,
-.touchbar-item.type-shellScriptTitledButton {
-  min-width: 50px;
-  max-width: 150px;
-}
+.touchbar-item.type-shellScriptTitledButton { min-width: 50px; max-width: 150px; }
+.script-output { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.script-output {
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Selection Indicator */
 .selection-indicator {
   position: absolute;
   inset: -2px;
-  border: 2px solid #007aff;
-  border-radius: 7px;
+  border: 2px solid var(--notch-rim, #83f5d6);
+  border-radius: var(--r-compact);
   pointer-events: none;
 }
 
-/* Drag Overlay */
 .touchbar-item-overlay {
   display: flex;
   align-items: center;
@@ -681,137 +511,78 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   padding: 4px 10px;
   min-height: 28px;
   background: linear-gradient(180deg, #3a3a3a 0%, #303030 50%, #262626 100%);
-  border-radius: 5px;
-  box-shadow: 
+  border-radius: var(--r-hardware);
+  box-shadow:
     0 4px 12px rgba(0, 0, 0, 0.5),
-    0 0 0 2px rgba(0, 122, 255, 0.8);
+    0 0 0 2px var(--notch-rim, #83f5d6);
   cursor: grabbing;
 }
-
-.touchbar-item-overlay .touchbar-item-title {
-  color: #e0e0e0;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.touchbar-item-overlay .native-control-strip-overlay-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+.touchbar-item-overlay .touchbar-item-title { color: #e0e0e0; font-size: 12px; font-weight: 500; }
+.touchbar-item-overlay .native-control-strip-overlay-title { display: flex; align-items: center; gap: 6px; }
 
 /* Context Menu */
 .context-menu {
-  background: rgba(40, 40, 40, 0.95);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  padding: 4px 0;
-  min-width: 130px;
-  box-shadow: 
-    0 4px 16px rgba(0, 0, 0, 0.4),
-    0 0 0 0.5px rgba(255, 255, 255, 0.05);
+  background: var(--studio-surface, rgba(40, 40, 40, 0.95));
+  border: 1px solid var(--studio-control-border, rgba(255, 255, 255, 0.14));
+  border-radius: var(--r-group);
+  padding: 6px;
+  min-width: 136px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
 }
-
 .context-menu-item {
   display: block;
   width: 100%;
-  padding: 6px 12px;
+  padding: 6px 10px;
   background: none;
   border: none;
-  color: #e0e0e0;
-  font-size: 12px;
+  border-radius: var(--r-compact);
+  color: inherit;
+  font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.1s ease;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
 }
+.context-menu-item:hover { background: var(--studio-accent-soft, rgba(131, 245, 214, 0.18)); }
+.context-menu-item.danger { color: var(--studio-danger, #ff6b6b); }
+.context-menu-item.danger:hover { background: rgba(255, 107, 107, 0.14); }
+.context-menu-divider { height: 1px; background: var(--studio-sep, rgba(255, 255, 255, 0.09)); margin: 4px 0; }
 
-.context-menu-item:hover {
-  background: rgba(0, 122, 255, 0.3);
-}
-
-.context-menu-item.danger {
-  color: #ff6b6b;
-}
-
-.context-menu-item.danger:hover {
-  background: rgba(255, 107, 107, 0.15);
-}
-
-.context-menu-divider {
-  height: 1px;
-  background: rgba(255, 255, 255, 0.1);
-  margin: 4px 0;
-}
-
-/* Unknown type */
 .touchbar-item.unknown {
   border: 1px dashed #ff6b6b;
   background: linear-gradient(180deg, #3a2a2a 0%, #2a1a1a 100%);
 }
 
-/* Responsive */
 @media (max-width: 900px) {
-  .touchbar-screen {
-    min-width: 100%;
-  }
-  
-  .touchbar-empty {
-    min-width: 300px;
-  }
+  .touchbar-screen { min-width: 100%; }
+  .touchbar-empty { min-width: 300px; }
 }
 
-/* Scrollbar styling */
-.touchbar-screen::-webkit-scrollbar {
-  height: 4px;
-}
-
-.touchbar-screen::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.touchbar-screen::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 2px;
-}
-
-.touchbar-screen::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
+.touchbar-screen::-webkit-scrollbar { height: 4px; }
+.touchbar-screen::-webkit-scrollbar-track { background: transparent; }
+.touchbar-screen::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: var(--r-capsule); }
+.touchbar-screen::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.3); }
 
 .auto-place-button { white-space: nowrap; }
 .auto-place-feedback { margin: 0 0 10px; font-size: 12px; color: var(--studio-muted, #aaa); }
 .auto-place-feedback.layout-warning { color: var(--studio-warning, #f4be79); }
-.touchbar-container{padding:8px 20px}.control-strip-widget-slot{padding:0 3px}.control-strip-widget-slot .control-strip-compact{height:30px;min-height:30px;padding:0;gap:0;background:#55575d;border-radius:5px;box-shadow:none}.control-strip-compact>span,.control-strip-compact>.control-strip-expand{height:30px;flex:1;display:flex;align-items:center;justify-content:center;border-radius:0;border-right:1px solid #ffffff12}.control-strip-compact>span:last-child{border-right:0}.control-strip-remove{opacity:0}.control-strip-widget-slot:hover .control-strip-remove,.control-strip-remove:focus-visible{opacity:1}
-.control-strip-compact .control-strip-siri{background:transparent;box-shadow:none}.control-strip-compact .control-strip-siri::after{content:"";width:18px;height:18px;border-radius:50%;background:conic-gradient(#fc4a8b,#8857f2,#3fc6fc,#60e4a3,#fc4a8b);box-shadow:0 0 8px #7f74ff66}
 
 /* ============================================
-   NOTCH WINGS PREVIEW
+   NOTCH WINGS PREVIEW (14px -> 8px -> 4px concentric)
    ============================================ */
 
 .layout-heading .notch-wings-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border-radius: 999px;
+  border-radius: var(--r-control);
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-
 .layout-heading .notch-wings-toggle[aria-pressed='true'] {
-  background: var(--studio-accent-soft, rgba(167, 139, 250, 0.16));
-  border-color: var(--studio-accent-border, rgba(167, 139, 250, 0.48));
-  color: var(--studio-text, #f3f4f6);
+  background: var(--studio-accent-soft);
+  border-color: var(--studio-accent-border);
+  color: var(--studio-text);
 }
-
-.notch-wings-toggle-glyph {
-  display: inline-flex;
-  align-items: center;
-  opacity: 0.9;
-}
-
+.notch-wings-toggle-glyph { display: inline-flex; align-items: center; opacity: 0.9; }
 .notch-wings-count {
   display: inline-flex;
   align-items: center;
@@ -819,13 +590,76 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   min-width: 17px;
   height: 17px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--r-capsule);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
-  background: var(--studio-accent, #a78bfa);
-  color: var(--studio-primary-text, #0b0b10);
+  background: var(--studio-accent);
+  color: var(--studio-primary-text);
   font-variant-numeric: tabular-nums;
+}
+
+.layout-menu-wrap { position: relative; display: inline-flex; }
+.layout-menu-popover {
+  position: absolute;
+  left: 0;
+  right: auto;
+  bottom: calc(100% + 8px);
+  top: auto;
+  z-index: 45;
+  min-width: 310px;
+  max-width: min(350px, calc(100vw - 32px));
+  max-height: min(360px, calc(100vh - 140px));
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-control-border);
+  border-radius: var(--r-container);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+}
+.layout-menu-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.layout-menu-actions button {
+  text-align: left;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--r-control);
+  font-size: 12.5px;
+}
+.layout-menu-section {
+  border-top: 1px solid var(--studio-sep);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.layout-menu-section .strip-button {
+  width: 100%;
+  justify-content: center;
+}
+.layout-menu-popover .layout-toolbar button,
+.layout-menu-popover .spacing-toolbar button {
+  width: auto;
+  text-align: center;
+  padding: 5px 10px;
+  border: 1px solid var(--studio-control-border);
+  background: var(--studio-input);
+}
+.layout-menu-popover .spacing-toolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 0;
+}
+.layout-menu-popover .preview-calibration-control {
+  margin-top: 4px;
 }
 
 .notch-preview-container {
@@ -835,7 +669,6 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   width: 100%;
   max-width: 1085px;
 }
-
 .notch-preview-header {
   display: flex;
   align-items: center;
@@ -843,45 +676,42 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   gap: 10px;
   min-height: 22px;
 }
-
 .notch-preview-caption {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--studio-muted, #a1a1aa);
   letter-spacing: 0.01em;
 }
-
 .studio-shell button.notch-reset-button {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 4px 10px;
+  border-radius: var(--r-control);
   color: var(--studio-muted, #c4c4cc);
   background: transparent;
-  border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.14));
+  border: 1px solid var(--studio-control-border);
   white-space: nowrap;
 }
-
 .studio-shell button.notch-reset-button:hover {
-  color: var(--studio-text, #fff);
-  border-color: var(--studio-accent-border, rgba(167, 139, 250, 0.5));
-  background: var(--studio-accent-soft, rgba(167, 139, 250, 0.14));
+  color: var(--studio-text);
+  border-color: var(--studio-accent-border);
+  background: var(--studio-accent-soft);
 }
 
+/* Concentric 14px outer shell (5px pad + 1px border = 6px) -> 8px zone (3px pad + 1px border = 4px) -> 4px chip */
 .notch-preview-shell {
   display: flex;
   align-items: stretch;
   gap: 8px;
-  min-height: 44px;
-  padding: 4px 6px;
-  border-radius: 10px;
+  min-height: 46px;
+  padding: 5px;
+  border-radius: var(--r-container);
   background: linear-gradient(180deg, #16161b 0%, #0b0b0f 100%);
   border: 1px solid #2e2e36;
   box-shadow:
-    0 3px 14px rgba(0, 0, 0, 0.42),
+    0 3px 14px rgba(0, 0, 0, 0.34),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-
 .notch-wing-zone {
   flex: 1 1 0;
   min-width: 0;
@@ -889,58 +719,39 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 6px;
-  border-radius: 7px;
-  border: 1px dashed rgba(255, 255, 255, 0.08);
+  padding: 3px;
+  border-radius: var(--r-control);
+  border: 1px dashed rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.025);
   overflow-x: auto;
   overflow-y: hidden;
-  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
-
-.notch-wing-left {
-  justify-content: flex-start;
-}
-
-.notch-wing-right {
-  justify-content: flex-end;
-}
-
+.notch-wing-left { justify-content: flex-start; }
+.notch-wing-right { justify-content: flex-end; }
 .notch-wing-zone.is-drop-ready {
-  border-color: rgba(167, 139, 250, 0.35);
-  background: rgba(167, 139, 250, 0.06);
+  border-color: var(--studio-accent-border);
+  background: var(--studio-accent-soft);
 }
-
 .notch-wing-zone.is-over {
   border-style: solid;
-  border-color: var(--studio-accent, #7c9cff);
-  background: rgba(124, 156, 255, 0.14);
+  border-color: var(--notch-rim, #83f5d6);
+  background: color-mix(in srgb, var(--notch-rim, #83f5d6) 16%, transparent);
   box-shadow:
-    0 0 0 1px rgba(124, 156, 255, 0.3),
-    inset 0 0 16px rgba(124, 156, 255, 0.12);
+    0 0 0 1px color-mix(in srgb, var(--notch-rim, #83f5d6) 35%, transparent),
+    inset 0 0 14px color-mix(in srgb, var(--notch-rim, #83f5d6) 12%, transparent);
 }
-
-.notch-wing-items {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: max-content;
-}
-
+.notch-wing-items { display: flex; align-items: center; gap: 4px; min-width: max-content; }
 .notch-wing-empty {
-  color: rgba(214, 218, 228, 0.5);
-  font-size: 11px;
+  color: rgba(226, 229, 238, 0.72);
+  font-size: 11.5px;
   font-weight: 450;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0 4px;
+  padding: 0 6px;
   pointer-events: none;
 }
-
-.notch-wing-zone.is-over .notch-wing-empty {
-  color: rgba(235, 240, 255, 0.9);
-}
+.notch-wing-zone.is-over .notch-wing-empty { color: rgba(244, 246, 255, 0.96); }
 
 .notch-camera-cutout {
   flex: 0 0 108px;
@@ -949,10 +760,10 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   justify-content: center;
   gap: 6px;
   align-self: stretch;
-  margin: -4px 0 -4px;
+  margin: -5px 0 -5px;
   padding: 0 10px;
   background: #020203;
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--r-group) var(--r-group);
   border: 1px solid #1e1e24;
   border-top: none;
   box-shadow:
@@ -960,21 +771,14 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
     0 2px 8px rgba(0, 0, 0, 0.55);
   user-select: none;
 }
-
 .notch-camera-lens {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--r-capsule);
   background: radial-gradient(circle at 35% 35%, #2b3f6b 0%, #0e1424 55%, #040508 100%);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
-
-.notch-camera-glyph {
-  font-size: 10px;
-  line-height: 1;
-  opacity: 0.45;
-  filter: grayscale(1);
-}
+.notch-camera-glyph { font-size: 10px; line-height: 1; opacity: 0.45; filter: grayscale(1); }
 
 .touchbar-item.in-notch-wing {
   min-height: 26px;
@@ -982,25 +786,15 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   padding: 3px 9px;
   width: auto !important;
   flex: 0 0 auto;
-  border-radius: 6px;
+  border-radius: var(--r-micro);
   background: linear-gradient(180deg, #2d2d35 0%, #202027 100%);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.4),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.1);
 }
-
-.touchbar-item.in-notch-wing:hover {
-  background: linear-gradient(180deg, #363641 0%, #282832 100%);
-}
-
-.touchbar-item.in-notch-wing .touchbar-item-title {
-  font-size: 11px;
-}
-
-.touchbar-item.in-notch-wing.type-dock {
-  min-width: auto;
-  max-width: 140px;
-}
+.touchbar-item.in-notch-wing:hover { background: linear-gradient(180deg, #363641 0%, #282832 100%); }
+.touchbar-item.in-notch-wing .touchbar-item-title { font-size: 11px; }
+.touchbar-item.in-notch-wing.type-dock { min-width: auto; max-width: 140px; }
 
 .notch-item-icon {
   display: inline-flex;
@@ -1010,28 +804,113 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   line-height: 0;
   flex: 0 0 auto;
 }
+.touchbar-item.type-notchPin { min-width: 28px; padding: 4px 7px; }
+.notch-wing-zone::-webkit-scrollbar { height: 3px; }
+.notch-wing-zone::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: var(--r-capsule); }
 
-.touchbar-item.type-notchPin {
-  min-width: 28px;
-  padding: 4px 7px;
+/* Spatial zone inventory strip with overflow fade cues */
+.notch-zones-strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--studio-sep);
+  min-width: 0;
 }
-
-.notch-wing-zone::-webkit-scrollbar {
-  height: 3px;
+.studio-shell .notch-strip-nav {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-compact);
+  color: var(--studio-muted);
+  background: var(--studio-input);
+  border: 1px solid var(--studio-control-border);
 }
-
-.notch-wing-zone::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
-  border-radius: 2px;
+.studio-shell .notch-strip-nav:hover {
+  color: var(--studio-text);
+  background: var(--studio-surface-raised);
+}
+.notch-strip-scroller {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+}
+.notch-strip-scroller::-webkit-scrollbar { display: none; }
+.notch-zone-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.notch-zone-group + .notch-zone-group {
+  padding-left: 12px;
+  border-left: 1px solid var(--studio-sep);
+}
+.notch-strip-fade-left,
+.notch-strip-fade-right {
+  position: absolute;
+  top: 8px;
+  bottom: 0;
+  width: 28px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.notch-strip-fade-left.is-visible,
+.notch-strip-fade-right.is-visible {
+  opacity: 1;
+}
+.notch-strip-fade-left {
+  left: 0;
+  background: linear-gradient(90deg, var(--studio-surface), transparent);
+}
+.notch-strip-fade-right {
+  right: 0;
+  background: linear-gradient(270deg, var(--studio-surface), transparent);
+}
+.notch-strip-nav-left + .notch-strip-fade-left {
+  left: 32px;
+}
+.notch-strip-fade-right:has(+ .notch-strip-nav-right) {
+  right: 32px;
+}
+.notch-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: var(--r-control);
+  background: var(--studio-accent-soft);
+  border: 1px solid var(--studio-accent-border);
+}
+.notch-selection-bar :is(.notch-selection-actions, .notch-selection-btns) {
+  border: 0;
+  background: transparent;
+  padding: 0;
 }
 
 @media (max-width: 760px) {
-  .notch-camera-cutout {
-    flex-basis: 64px;
-    gap: 4px;
-  }
+  .notch-camera-cutout { flex-basis: 64px; gap: 4px; }
+  .notch-preview-caption { font-size: 11px; }
+}
 
-  .notch-preview-caption {
-    font-size: 10.5px;
-  }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion=subtle] .touchbar-frame { transition: box-shadow 0.2s ease; }
+  [data-motion=subtle] .touchbar-item { transition: transform 0.1s ease, opacity 0.1s ease, background 0.1s ease; }
+  [data-motion=subtle] .context-menu-item { transition: background 0.1s ease; }
+  [data-motion=subtle] .notch-wing-zone { transition: background 0.15s ease, box-shadow 0.15s ease; }
 }

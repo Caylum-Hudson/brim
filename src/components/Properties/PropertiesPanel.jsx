@@ -10,12 +10,12 @@ import {duplicateControl} from '../../utils/jsonGenerator';
 import {SYSTEM_MONITOR_METRICS, selectedSystemMonitorMetrics} from '../../utils/systemMonitor';
 import {systemMonitorWidthForSelection,widgetWidthForContent} from '../../utils/widgetSizing';
 import {getControlInfo} from '../../data/controlCatalog';
-import { getControlStatus } from '../../data/controlAvailability';
+import { getControlStatus, conflictsWithRestoredRow, RESTORED_ROW_OVERLAP_MESSAGE } from '../../data/controlAvailability';
 import { useRuntimePermissions } from '../../context/useRuntimePermissions';
 import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntimePreview.js';
 
-export default function PropertiesPanel({warning}) {
-  const { items, getSelectedItem, addItem, updateItem, removeItem, deselectItem, enterGroup, combineSystemMonitor, splitSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
+export default function PropertiesPanel({warning, dockPreferredWidth}) {
+  const { items, getSelectedItem, addItem, updateItem: commitUpdate, removeItem, deselectItem, enterGroup, combineSystemMonitor, splitSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { accessibilityAccess, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const item = getSelectedItem();
   const liveMonitorPreview = item?.type === 'systemMonitor' && item.autoFitContent
@@ -31,6 +31,16 @@ export default function PropertiesPanel({warning}) {
   const scaledMinimumWidth = liveItem ? Math.ceil(contentMinimumWidth(liveItem) / contentScale) : 0;
   const canFitToContent = item && ['timeButton','systemMonitor'].includes(item.type);
 
+  const [placementWarning, setPlacementWarning] = useState('');
+  function updateItem(id, updates) {
+    const options = {contentScale, dockPreferredWidth};
+    if (conflictsWithRestoredRow(items, id, updates, options)) {
+      setPlacementWarning(RESTORED_ROW_OVERLAP_MESSAGE);
+      return;
+    }
+    setPlacementWarning('');
+    commitUpdate(id, updates, options);
+  }
   if (!item) return null;
   const needsKeyboardAccess = accessibilityAccess === false && (
     (control && getControlStatus(control, false).includes('not granted')) ||
@@ -51,7 +61,6 @@ export default function PropertiesPanel({warning}) {
   return <div key={item.id} className="properties-panel">
     <div className="properties-header">
       <h2>{control?.label || (item.type === 'staticButton' && item.title) || definition?.label || item.type}</h2>
-      <button className="plain" aria-label="Close widget settings" onClick={deselectItem}>×</button>
     </div>
     <div className="properties-content">
       {warning && <p className="layout-warning" role="alert">{warning}</p>}
@@ -73,6 +82,7 @@ export default function PropertiesPanel({warning}) {
 
       <details open={!configurable}>
         <summary>Placement & size</summary>
+          {placementWarning && <p role="alert" className="layout-warning">{placementWarning}</p>}
           <PropertyInput label="X position (0–1085)" type="number" value={item.studioPosition ?? ''} placeholder="Automatic" onChange={value=>updateItem(item.id,{studioPosition:value===''?undefined:clampPosition(value,fittedWidth)})}/>
           {Number.isFinite(item.studioPosition)&&<input aria-label="Position on Touch Bar" type="range" min="0" max={Math.max(0,BAR_WIDTH-fittedWidth)} step="1" value={Math.min(item.studioPosition,Math.max(0,BAR_WIDTH-fittedWidth))} onChange={e=>updateItem(item.id,{studioPosition:+e.target.value})}/>}
           <PropertyInput
@@ -93,7 +103,7 @@ export default function PropertiesPanel({warning}) {
             }}>{item.type === 'systemMonitor' ? 'Fit live content' : 'Fit to content'}</button> : null}
           />
           {item.type === 'systemMonitor' && item.autoFitContent && <p className="placement-help" role="status">{liveMonitorPreview ? `Live on Touch Bar · ${Math.round(liveMonitorPreview.frameWidth)} pt current frame` : 'Illustrative preview · Live readings appear when this saved bar is active.'}</p>}
-          {Number.isFinite(item.width) && item.width < fittedWidth && <p className="placement-help">This control needs about {Math.ceil(fittedWidth)} units for its full content. The preview grows to fit; it may overlap nearby controls.</p>}
+          {Number.isFinite(item.width) && item.width < fittedWidth && <p className="placement-help">Needs ~{Math.ceil(fittedWidth)} pt to avoid clipping.</p>}
           <PropertySelect
             label="Alignment"
             value={item.align || 'center'}
@@ -123,9 +133,13 @@ export default function PropertiesPanel({warning}) {
       </details>
     </div>
     <div className="properties-actions">
-      <button type="button" className="danger" onClick={()=>removeItem(item.id)}>Remove widget</button>
-      <button type="button" onClick={duplicateSelected}>Duplicate</button>
-      <button type="button" onClick={deselectItem}>Done</button>
+      <div className="prop-footer-danger">
+        <button type="button" className="danger" onClick={()=>removeItem(item.id)}>Remove widget</button>
+      </div>
+      <div className="prop-footer-main">
+        <button type="button" onClick={duplicateSelected}>Duplicate</button>
+        <button type="button" className="primary" onClick={deselectItem}>Done</button>
+      </div>
     </div>
   </div>;
 }
@@ -190,10 +204,15 @@ function PropertyToggle({ label, value, onChange }) {
     <div className="property-field property-toggle">
       <label htmlFor={id} className="property-label">{label}</label>
       <button
-        id={id} aria-pressed={value} aria-label={label} className={`toggle-button ${value ? 'active' : ''}`}
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={value}
+        aria-label={label}
+        className={`prop-switch ${value ? 'is-on' : ''}`}
         onClick={() => onChange(!value)}
       >
-        {value ? 'On' : 'Off'}
+        <span className="prop-switch-thumb" aria-hidden="true" />
       </button>
     </div>
   );

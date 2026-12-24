@@ -10,7 +10,8 @@ import Cocoa
 
 class NightShiftBarItem: CustomButtonTouchBarItem {
     private let nsclient = CBBlueLightClient()
-    private var timer: Timer?
+    private var openObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
 
     private var blueLightStatus: Status {
         var status = Status()
@@ -33,7 +34,19 @@ class NightShiftBarItem: CustomButtonTouchBarItem {
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.nightShiftAction() })
 
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        openObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("StudioSimulatorDidOpen"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refresh()
+        }
+
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
             self?.refresh()
         }
 
@@ -45,8 +58,14 @@ class NightShiftBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
-        timer?.invalidate()
-        timer = nil
+        if let openObserver {
+            NotificationCenter.default.removeObserver(openObserver)
+            self.openObserver = nil
+        }
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
     }
 
     func nightShiftAction() {

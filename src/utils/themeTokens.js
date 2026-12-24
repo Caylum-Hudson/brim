@@ -58,6 +58,9 @@ export function themeTokens(background, accent) {
     '--studio-warning': light ? '#953b06' : '#ffcb88',
     '--studio-muted': mutedColor,
     '--studio-border': light ? '#1924391b' : '#ffffff21',
+    '--studio-sep': light ? 'rgba(40, 35, 31, 0.10)' : 'rgba(255, 255, 255, 0.09)',
+    '--studio-control-border': light ? 'rgba(40, 35, 31, 0.15)' : 'rgba(255, 255, 255, 0.15)',
+    '--studio-control-border-strong': light ? 'rgba(40, 35, 31, 0.25)' : 'rgba(255, 255, 255, 0.24)',
     '--studio-accent': primary,
     '--studio-accent-text-color': readableAccent(primary, bg),
     '--studio-accent-soft': `${primary}24`,
@@ -82,8 +85,12 @@ export function withPalette(settings, palette = paletteFor(settings)) {
 }
 
 export function paletteTokens(palette) {
+  const base = themeTokens(palette.background, palette.accent);
   return {
-    ...themeTokens(palette.background, palette.accent),
+    ...base,
+    ...(palette.surface ? {'--studio-surface': palette.surface} : null),
+    ...(palette.raised ? {'--studio-surface-raised': palette.raised} : null),
+    ...(palette.input ? {'--studio-input': palette.input} : null),
     '--studio-muted': palette.muted,
     '--studio-border': palette.border,
     '--notch-rim': palette.rim,

@@ -6,6 +6,11 @@
 import Cocoa
 import CoreAudio
 
+extension Notification.Name {
+    static let brimMicMuteStateDidChange = Notification.Name("BrimMicMuteStateDidChange")
+    static let brimMicMuteToggleRequested = Notification.Name("BrimMicMuteToggleRequested")
+}
+
 final class MicMuteBarItem: CustomButtonTouchBarItem {
     private static let mutedBackgroundColor = NSColor.systemRed.withAlphaComponent(0.75)
     private static let listenerQueue = DispatchQueue(label: "nz.caylum.brim.micMute", qos: .utility)
@@ -17,12 +22,111 @@ final class MicMuteBarItem: CustomButtonTouchBarItem {
     private var lastKnownMuted: Bool?
     private var savedVolumeBeforeMute: Float32 = 1.0
     private var savedVolumeDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
+    private var stateObserver: NSObjectProtocol?
+
+    private static let sharedToggleLock = NSLock()
+    private static var sharedSavedVolume: Float32 = 1.0
+    private static var sharedSavedDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
+
+    /// Single-entry-point global mic toggle used by the opt-in ⌥⇧M hotkey so multiple
+    /// widgets (MicMuteBarItem + NotchMeetingModeBarItem) never double-toggle CoreAudio.
+    static func toggleSystemMicMute() {
+        listenerQueue.async {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var deviceID = AudioObjectID(kAudioObjectUnknown)
+            var size = UInt32(MemoryLayout<AudioObjectID>.size)
+            guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &deviceID) == noErr,
+                  deviceID != AudioObjectID(kAudioObjectUnknown) else {
+                DispatchQueue.main.async { NSSound.beep() }
+                return
+            }
+
+            // Try hardware mute property first.
+            for element: AudioObjectPropertyElement in [kAudioObjectPropertyElementMain, 1, 2] {
+                var muteAddr = AudioObjectPropertyAddress(
+                    mSelector: kAudioDevicePropertyMute,
+                    mScope: kAudioDevicePropertyScopeInput,
+                    mElement: element
+                )
+                guard AudioObjectHasProperty(deviceID, &muteAddr) else { continue }
+                var muted: UInt32 = 0
+                var muteSize = UInt32(MemoryLayout<UInt32>.size)
+                guard AudioObjectGetPropertyData(deviceID, &muteAddr, 0, nil, &muteSize, &muted) == noErr else { continue }
+                var settable: DarwinBoolean = false
+                guard AudioObjectIsPropertySettable(deviceID, &muteAddr, &settable) == noErr, settable.boolValue else { continue }
+                var next: UInt32 = (muted == 0) ? 1 : 0
+                if AudioObjectSetPropertyData(deviceID, &muteAddr, 0, nil, muteSize, &next) == noErr {
+                    let isNowMuted = (next != 0)
+                    DispatchQueue.main.async {
+                        NotificationCenter.default.post(
+                            name: .brimMicMuteStateDidChange,
+                            object: nil,
+                            userInfo: ["muted": isNowMuted]
+                        )
+                    }
+                    return
+                }
+            }
+
+            // Fallback to input volume scalar.
+            for element: AudioObjectPropertyElement in [kAudioObjectPropertyElementMain, 1] {
+                var volAddr = AudioObjectPropertyAddress(
+                    mSelector: kAudioDevicePropertyVolumeScalar,
+                    mScope: kAudioDevicePropertyScopeInput,
+                    mElement: element
+                )
+                guard AudioObjectHasProperty(deviceID, &volAddr) else { continue }
+                var vol: Float32 = 0
+                var volSize = UInt32(MemoryLayout<Float32>.size)
+                guard AudioObjectGetPropertyData(deviceID, &volAddr, 0, nil, &volSize, &vol) == noErr else { continue }
+                var settable: DarwinBoolean = false
+                guard AudioObjectIsPropertySettable(deviceID, &volAddr, &settable) == noErr, settable.boolValue else { continue }
+                let nextVol: Float32
+                let isNowMuted: Bool
+                sharedToggleLock.lock()
+                if vol > 0.001 {
+                    sharedSavedVolume = vol
+                    sharedSavedDeviceID = deviceID
+                    nextVol = 0.0
+                    isNowMuted = true
+                } else {
+                    nextVol = (sharedSavedDeviceID == deviceID && sharedSavedVolume > 0.001) ? sharedSavedVolume : 1.0
+                    isNowMuted = false
+                }
+                sharedToggleLock.unlock()
+                var mutableVol = nextVol
+                if AudioObjectSetPropertyData(deviceID, &volAddr, 0, nil, volSize, &mutableVol) == noErr {
+                    DispatchQueue.main.async {
+                        NotificationCenter.default.post(
+                            name: .brimMicMuteStateDidChange,
+                            object: nil,
+                            userInfo: ["muted": isNowMuted]
+                        )
+                    }
+                    return
+                }
+            }
+            DispatchQueue.main.async { NSSound.beep() }
+        }
+    }
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.toggleMute()
         })
+        stateObserver = NotificationCenter.default.addObserver(
+            forName: .brimMicMuteStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self, let muted = note.userInfo?["muted"] as? Bool else { return }
+            self.applyVisualState(isMuted: muted, force: false)
+        }
         refreshState(force: true)
         installAudioListeners()
     }
@@ -32,6 +136,9 @@ final class MicMuteBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
+        if let stateObserver {
+            NotificationCenter.default.removeObserver(stateObserver)
+        }
         removeAudioListeners()
     }
 
@@ -194,6 +301,12 @@ final class MicMuteBarItem: CustomButtonTouchBarItem {
         backgroundColor = isMuted ? Self.mutedBackgroundColor : nil
         view.setAccessibilityLabel(label)
         view.toolTip = isMuted ? "Microphone is muted (tap to unmute)" : "Microphone is live (tap to mute)"
+
+        NotificationCenter.default.post(
+            name: .brimMicMuteStateDidChange,
+            object: self,
+            userInfo: ["muted": isMuted]
+        )
     }
 
     // MARK: - CoreAudio Helpers

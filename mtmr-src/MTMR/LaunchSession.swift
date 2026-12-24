@@ -248,6 +248,8 @@ struct LaunchSession: Codable {
         alert.accessoryView = scroll
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Allow & Run")
+        NotchApprovalHold.begin()
+        defer { NotchApprovalHold.end() }
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertSecondButtonReturn else { return false }
         UserDefaults.standard.set(true, forKey: key)

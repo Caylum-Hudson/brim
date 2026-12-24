@@ -4,8 +4,9 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget {
     static var name: String = "darkmode"
     static var identifier: String = "com.toxblh.mtmr.darkmode"
 
-    private var timer: Timer?
     private var themeObserver: NSObjectProtocol?
+    private var openObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
@@ -22,7 +23,19 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget {
             self?.refresh()
         }
 
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        openObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("StudioSimulatorDidOpen"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refresh()
+        }
+
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
             self?.refresh()
         }
 
@@ -34,11 +47,17 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget {
     }
 
     deinit {
-        timer?.invalidate()
-        timer = nil
         if let themeObserver {
             DistributedNotificationCenter.default().removeObserver(themeObserver)
             self.themeObserver = nil
+        }
+        if let openObserver {
+            NotificationCenter.default.removeObserver(openObserver)
+            self.openObserver = nil
+        }
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
         }
     }
 

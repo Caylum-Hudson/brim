@@ -465,7 +465,7 @@ export const elementTypes = {
     icon: 'playpause.fill',
     defaultTitle: '',
     defaultProps: {
-      width: 108,
+      width: 126,
     },
   },
   notchRecentTray: {
@@ -516,6 +516,28 @@ export const elementTypes = {
     defaultTitle: '',
     defaultProps: {
       width: 96,
+    },
+  },
+  notchColorPicker: {
+    type: 'notchColorPicker',
+    category: 'plugins',
+    label: 'Color picker',
+    icon: 'eyedropper',
+    defaultTitle: '',
+    defaultProps: {
+      width: 84,
+      align: 'center',
+    },
+  },
+  notchConvert: {
+    type: 'notchConvert',
+    category: 'plugins',
+    label: 'Quick convert',
+    icon: 'arrow.left.arrow.right',
+    defaultTitle: '',
+    defaultProps: {
+      width: 92,
+      align: 'center',
     },
   },
   nightShift: {

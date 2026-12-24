@@ -14,6 +14,16 @@ import StudioIcon from '../StudioIcon';
 import StripButton from './StripButton';
 import ControlStripPreview from './ControlStripPreview';
 import { useRuntimePermissions } from '../../context/useRuntimePermissions';
+import {
+  RESTORED_ROW_OVERLAP_MESSAGE,
+  freezePreciseMainRow,
+  hasHiddenMainRowItems,
+  isPhysicalTouchBarVisibleItem,
+  mergePhysicalTouchBarItems,
+  validateRestoredMainRow,
+} from '../../data/controlAvailability';
+import { getControlInfo } from '../../data/controlCatalog';
+import { getElementDefinition } from '../../data/elementDefinitions';
 import {previewProjection, projectFrame} from '../../utils/previewProjection.js';
 import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntimePreview.js';
 
@@ -61,22 +71,93 @@ function NotchWingZone({
   );
 }
 
-export default function TouchBar({liveNotch, showNotchFeatures = true, notchSelectedId = null, onClearNotchSelection, previewing, onPreview, dockPreview = {apps: [], preferredWidth: null}}) {
+export default function TouchBar({liveNotch, surface, physicalTouchBar = false, showNotchFeatures = true, modalOpen = false, notchSelectedId = null, onClearNotchSelection, onFeedback, previewing, onPreview, dockPreview = {apps: [], preferredWidth: null}}) {
   const { undo, redo, canUndo, canRedo, items, rootItems, selectItem, selectedItemId, removeItem, addItem, reorderItems, clearNotchWings, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { keepControlStrip, updateKeepControlStrip, native, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled, previewScalePercent = 100, updatePreviewScalePercent } = useRuntimePermissions();
   const { active: draggedThing } = useDndContext();
   const draggingControlStrip = draggedThing?.data.current?.type === 'native-control-strip';
   const draggingWidget = Boolean(draggedThing) && !draggingControlStrip;
-  const barItems = items.filter(item => !item.notchZone);
+  const barItems = items.filter(item => (physicalTouchBar ? isPhysicalTouchBarVisibleItem(item) : !item.notchZone));
   const leftWingItems = rootItems.filter(item => item.notchZone === 'leftWing');
   const rightWingItems = rootItems.filter(item => item.notchZone === 'rightWing');
   const wingItemCount = leftWingItems.length + rightWingItems.length;
   const hasCustomWings = wingItemCount > 0;
   const [notchWingsOpen, setNotchWingsOpen] = useState(() => hasCustomWings);
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const layoutMenuRef = useRef(null);
+  const layoutTriggerRef = useRef(null);
+  const stripScrollerRef = useRef(null);
+  const [stripOverflow, setStripOverflow] = useState({ left: false, right: false });
   const selectedWing = rootItems.find(item => item.id === selectedItemId)?.notchZone;
   useEffect(() => {
     if (selectedWing) setNotchWingsOpen(true);
   }, [selectedWing]);
+  useEffect(() => {
+    if (!layoutMenuOpen) return undefined;
+    const onPointerDown = event => {
+      if (!layoutMenuRef.current?.contains(event.target)) setLayoutMenuOpen(false);
+    };
+    const onKey = event => {
+      if (event.key === 'Escape' && !modalOpen && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        setLayoutMenuOpen(false);
+        layoutTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [layoutMenuOpen, modalOpen]);
+  const stripItemsSignature = [...leftWingItems, ...barItems, ...rightWingItems]
+    .map(item => `${item.id}:${item.notchZone || 'main'}:${item.title?.trim() || item.type}`)
+    .join('|');
+  const getScrollBehavior = () => (
+    document.querySelector('.studio-shell')?.dataset.motion === 'subtle' &&
+    !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ? 'smooth'
+      : 'auto'
+  );
+  const updateStripOverflow = useCallback(() => {
+    const el = stripScrollerRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setStripOverflow(prev => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+  useEffect(() => {
+    const el = stripScrollerRef.current;
+    if (!el) return undefined;
+    const raf = window.requestAnimationFrame(updateStripOverflow);
+    window.addEventListener('resize', updateStripOverflow);
+    let observer;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateStripOverflow);
+      observer.observe(el);
+    }
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateStripOverflow);
+      observer?.disconnect();
+    };
+  }, [updateStripOverflow, stripItemsSignature, liveNotch, showNotchFeatures]);
+  useEffect(() => {
+    const activeId = notchSelectedId || selectedItemId;
+    if (!activeId || !stripScrollerRef.current) return;
+    const chip = stripScrollerRef.current.querySelector(`[data-chip-id="${CSS?.escape ? CSS.escape(String(activeId)) : activeId}"]`);
+    if (chip && typeof chip.scrollIntoView === 'function') {
+      chip.scrollIntoView({ behavior: getScrollBehavior(), block: 'nearest', inline: 'nearest' });
+    }
+  }, [notchSelectedId, selectedItemId]);
+  const scrollStripBy = direction => {
+    const el = stripScrollerRef.current;
+    if (!el) return;
+    const delta = Math.max(120, Math.round(el.clientWidth * 0.6)) * direction;
+    if (typeof el.scrollBy === 'function') el.scrollBy({ left: delta, behavior: getScrollBehavior() });
+    else el.scrollLeft += delta;
+  };
   const precise = isPrecise(barItems);
   const visibleRightEdge = BAR_WIDTH;
   const [containerWidth, setContainerWidth] = useState(BAR_WIDTH);
@@ -103,7 +184,70 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, notchSele
   useEffect(() => {
     if (!keepControlStrip) setControlStripExpanded(false);
   }, [keepControlStrip]);
-  const saveBarItems = nextBarItems => reorderItems([...nextBarItems, ...items.filter(item => item.notchZone)]);
+  const saveBarItems = nextBarItems => {
+    if (!physicalTouchBar) {
+      reorderItems([...nextBarItems, ...items.filter(item => item.notchZone)]);
+      return true;
+    }
+    const merged = mergePhysicalTouchBarItems(items, nextBarItems);
+    if (hasHiddenMainRowItems(items) && (isPrecise(nextBarItems) || isPrecise(items))) {
+      const check = validateRestoredMainRow(merged, {
+        ...layoutOptions,
+        capacity: layoutCapacity,
+        keepControlStrip,
+      });
+      if (!check.valid) {
+        placementFeedbackKey.current = currentPlacementKey;
+        setPlacementError(RESTORED_ROW_OVERLAP_MESSAGE);
+        setPlacementStatus('');
+        onFeedback?.(RESTORED_ROW_OVERLAP_MESSAGE);
+        return false;
+      }
+    }
+    reorderItems(merged);
+    return true;
+  };
+  const togglePlacement = () => {
+    if (precise) {
+      if (physicalTouchBar && hasHiddenMainRowItems(items)) {
+        const nextAll = items.map(item => {
+          if (item.notchZone) return item;
+          const rest = { ...item };
+          delete rest.studioPosition;
+          delete rest.studioGap;
+          return rest;
+        });
+        reorderItems(nextAll);
+        return;
+      }
+      saveBarItems(barItems.map(item => {
+        const rest = { ...item };
+        delete rest.studioPosition;
+        delete rest.studioGap;
+        return rest;
+      }));
+      return;
+    }
+    if (physicalTouchBar && hasHiddenMainRowItems(items)) {
+      const nextAll = freezePreciseMainRow(allItemsForLayout, layoutOptions);
+      const check = validateRestoredMainRow(nextAll, {
+        ...layoutOptions,
+        capacity: layoutCapacity,
+        keepControlStrip,
+      });
+      if (!check.valid) {
+        placementFeedbackKey.current = currentPlacementKey;
+        setPlacementError(RESTORED_ROW_OVERLAP_MESSAGE);
+        setPlacementStatus('');
+        onFeedback?.(RESTORED_ROW_OVERLAP_MESSAGE);
+        return;
+      }
+      reorderItems(nextAll);
+      setPlacementError('');
+      return;
+    }
+    saveBarItems(barItems.map(item => ({ ...item, studioPosition: frames.get(item.id).x })));
+  };
   const chooseControl = item => {
     selectItem(item.id);
     if (['volume','brightness'].includes(item.type)) { setPreviewId(item.id); setPreviewValue(50); }
@@ -112,8 +256,11 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, notchSele
     try {
       const source = repack ? renderItems.map(item => { const next={...item}; delete next.studioGap; return next; }) : renderItems;
       const arranged = setConsistentSpacing(source, value, layoutOptions);
-      saveBarItems(saveLayoutPositions(barItems,arranged,{clearGaps:repack}));
-      setSpacingError('');
+      if (saveBarItems(saveLayoutPositions(barItems,arranged,{clearGaps:repack}))) {
+        setSpacingError('');
+      } else {
+        setSpacingError(RESTORED_ROW_OVERLAP_MESSAGE);
+      }
     } catch (error) { setSpacingError(error.message); }
   };
   const contentScale = layoutContentScale(layoutCapacity, {
@@ -126,8 +273,8 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, notchSele
       if (native && barItems.some(item => item.type === 'dock' && item.autoResize !== false) && !Number.isFinite(dockPreview.preferredWidth)) throw new Error('Wait for the Dock preview to load, then try again.');
       const arranged = distributeItemsEvenly(renderItems, {dockPreferredWidth: dockPreview.preferredWidth, contentScale: contentScale || 1});
       const savedArranged = saveLayoutPositions(barItems,arranged,{clearGaps:true});
+      if (!saveBarItems(savedArranged)) return;
       placementFeedbackKey.current = JSON.stringify([placementContextKey, savedArranged]);
-      saveBarItems(savedArranged);
       setPlacementError('');
       setPlacementStatus('Items placed evenly.');
     } catch (error) {
@@ -164,6 +311,8 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, notchSele
     return () => observer.disconnect();
   }, []);
   const matchedMonitorPreviews = matchSystemMonitorRuntimePreviews({rows:systemMonitorPreviews,profiles,profileId,resolvePageId,groupPath,activeProfile:activeRuntimeProfile,activeResolvePage:activeRuntimeResolvePage,activeGroupPath:activeStudioGroupPath,runtimeEnabled:activeRuntimeEnabled});
+  const allItemsForLayout = items.map(item => item.type === 'systemMonitor' && item.autoFitContent && matchedMonitorPreviews.has(item.id)
+    ? {...item,runtimePreview:matchedMonitorPreviews.get(item.id)} : item);
   const renderItems = barItems.map(item => item.type === 'systemMonitor' && item.autoFitContent && matchedMonitorPreviews.has(item.id)
     ? {...item,runtimePreview:matchedMonitorPreviews.get(item.id)} : item);
   const layoutOptions={dockPreferredWidth:dockPreview.preferredWidth,visibleRightEdge,contentScale:contentScale || 1};
@@ -219,6 +368,7 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, notchSele
   // Handle keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (modalOpen || document.querySelector('dialog[open]')) return;
       if (e.defaultPrevented || e.target.isContentEditable || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         const hasSelected = selectedItemId && (barItems.some(item => item.id === selectedItemId) || rootItems.some(item => item.id === selectedItemId && item.notchZone));
@@ -227,102 +377,169 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, notchSele
         }
       }
       if (e.key === 'Escape') {
+        if (layoutMenuOpen) return;
         selectItem(null);
         setPreviewId(null);
         setControlStripExpanded(false);
         setContextMenu(null);
+        setLayoutMenuOpen(false);
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selectedItemId, barItems, rootItems, removeItem, selectItem]);
+  }, [modalOpen, layoutMenuOpen, selectedItemId, barItems, rootItems, removeItem, selectItem]);
 
-  const compactToolbar = containerWidth < 970;
-  const autoPlaceButton = <button type="button" className="auto-place-button" disabled={!barItems.length} onClick={autoPlaceItems} title="Align the edge items with the usable bar edges and divide remaining space into equal interior gaps. Keeps item sizes and can be undone.">Auto-place evenly</button>;
-  const itemChipLabel = item => item.title?.trim() || item.type.replace(/^notch/, '');
+  const itemChipLabel = item => item.title?.trim() || getControlInfo(item.type, item)?.label || getElementDefinition(item.type)?.label || item.type.replace(/^notch/, '');
   const notchSelectedItem = liveNotch && notchSelectedId ? rootItems.find(item => item.id === notchSelectedId) : null;
+  const activeChipId = (liveNotch && notchSelectedId) || selectedItemId;
   return (
     <div className={`touchbar-container ${liveNotch ? 'is-live-notch-toolbar' : ''}`} ref={containerRef}>
-      <div className="layout-heading"><strong>{liveNotch?'Notch layout':'Touch Bar preview'}</strong>
-        {liveNotch && !notchSelectedItem && <span className="notch-live-badge"><span className="notch-live-dot" aria-hidden="true"/>Click notch to select · drag off to remove</span>}
-        {notchSelectedItem && (
-          <div className="notch-selection-actions" role="region" aria-label="Selected notch widget">
-            <span className="notch-selection-label">Selected: <strong>{itemChipLabel(notchSelectedItem)}</strong></span>
-            <button type="button" onClick={() => selectItem(notchSelectedItem.id)}>Edit</button>
-            <button type="button" className="danger" onClick={() => { removeItem(notchSelectedItem.id); onClearNotchSelection?.(); }}>Remove ⌫</button>
-          </div>
+      <div className="layout-heading">
+        <strong>{liveNotch ? 'Notch layout' : surface === 'floating' ? 'Floating bar preview' : surface === 'notch' ? 'Notch preview' : 'Touch Bar preview'}</strong>
+        {onPreview && (
+          <button type="button" className="live-button" onClick={onPreview} disabled={!rootItems.length} title="Show the current layout on your Mac for three seconds">
+            <span aria-live="polite">{previewing ? 'Previewing…' : 'Preview on Mac'}</span>
+          </button>
         )}
-        {onPreview && <button type="button" className="live-button" onClick={onPreview} disabled={!rootItems.length} title="Show the current layout on your Mac for three seconds"><span aria-live="polite">{previewing?'Previewing…':'Preview on Mac'}</span></button>}
-        <span className="item-count">{barItems.length} {barItems.length===1?'widget':'widgets'}</span>
-        {showNotchFeatures && <button
-          type="button"
-          className="notch-wings-toggle"
-          aria-pressed={notchWingsOpen}
-          onClick={() => setNotchWingsOpen(open => !open)}
-          title={liveNotch ? 'Edit or remove placed notch widgets and wings' : 'Show or hide the customizable Notch Left and Right Wings'}
-        >
-          <span className="notch-wings-toggle-glyph" aria-hidden="true">
-            <svg width="14" height="10" viewBox="0 0 14 10" fill="none">
-              <rect x="0.75" y="0.75" width="12.5" height="8.5" rx="2" stroke="currentColor" strokeWidth="1.2" />
-              <path d="M4.5 1h5v2.4a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V1z" fill="currentColor" />
-            </svg>
-          </span>
-          <span>Notch wings</span>
-          {hasCustomWings && <span className="notch-wings-count">{wingItemCount}</span>}
-        </button>}
-        {!compactToolbar && !liveNotch && <StripButton/>}
         <div className="history-tools" role="group" aria-label="Edit history">
           <button type="button" disabled={!canUndo} onClick={undo} title="Undo" aria-label="Undo"><StudioIcon name="undo"/></button>
           <button type="button" disabled={!canRedo} onClick={redo} title="Redo" aria-label="Redo"><StudioIcon name="redo"/></button>
         </div>
-        {!compactToolbar && autoPlaceButton}
-        <details className="layout-settings"><summary>Layout settings <span>{precise?'Precise':'Automatic'}</span></summary><div className="layout-settings-content">
-      {compactToolbar && <div className="compact-layout-tools">{!liveNotch && <StripButton/>}{autoPlaceButton}</div>}
-      <div className="layout-toolbar"><div><strong>Placement</strong><span>{precise?'Drag freely or set X in Properties':'Automatic left, centre and right alignment'}</span></div><button aria-pressed={precise} onClick={()=>saveBarItems(barItems.map(item=>{if(precise){const rest={...item};delete rest.studioPosition;delete rest.studioGap;return rest;}return {...item,studioPosition:frames.get(item.id).x};}))}>{precise?'Use automatic alignment':'Precise placement'}</button></div>
-      <div className="spacing-toolbar">
-        <label><input type="checkbox" checked={gap !== null} disabled={!barItems.length} onChange={event => event.target.checked ? applySpacing(12) : disableSpacing()}/>Consistent spacing</label>
-        {gap !== null && <><label>Gap <input aria-label="Consistent spacing gap" type="number" min="0" max="64" step="1" value={gap} onChange={event => applySpacing(event.target.value)}/> units</label><button onClick={()=>applySpacing(gap,true)}>Space all evenly</button></>}
-        <span>{gap !== null ? 'Snap within 10 units of a neighbour; drag farther away to place freely.' : 'Enable to use equal gaps with optional free placement.'}</span>
+        <div className="layout-menu-wrap" ref={layoutMenuRef}>
+          <button
+            type="button"
+            ref={layoutTriggerRef}
+            className="layout-menu-trigger"
+            aria-haspopup="dialog"
+            aria-expanded={layoutMenuOpen}
+            onClick={() => setLayoutMenuOpen(open => !open)}
+          >
+            Layout
+            <svg className="profile-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M2.75 4.5 6 7.75 9.25 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </button>
+          {layoutMenuOpen && (
+            <div className="layout-menu-popover" role="dialog" aria-label="Layout options">
+              <div className="layout-menu-actions">
+                <button
+                  type="button"
+                  disabled={!barItems.length}
+                  onClick={() => { autoPlaceItems(); setLayoutMenuOpen(false); }}
+                >
+                  Auto-place evenly
+                </button>
+                {showNotchFeatures && (
+                  <button
+                    type="button"
+                    disabled={!hasCustomWings}
+                    onClick={() => { clearNotchWings(); setLayoutMenuOpen(false); }}
+                  >
+                    Reset wings
+                  </button>
+                )}
+                {!liveNotch && showNotchFeatures && (
+                  <button
+                    type="button"
+                    aria-pressed={notchWingsOpen}
+                    onClick={() => { setNotchWingsOpen(open => !open); setLayoutMenuOpen(false); }}
+                  >
+                    {notchWingsOpen ? 'Hide Notch wings' : 'Show Notch wings'}
+                  </button>
+                )}
+              </div>
+              {!liveNotch && <div className="layout-menu-section"><StripButton/></div>}
+              <div className="layout-menu-section">
+                <div className="layout-toolbar">
+                  <div><strong>Placement</strong><span>{precise ? 'Free X position' : 'Auto alignment'}</span></div>
+                  <button type="button" aria-pressed={precise} onClick={togglePlacement}>{precise ? 'Use auto' : 'Precise'}</button>
+                </div>
+                <div className="spacing-toolbar">
+                  <label><input type="checkbox" checked={gap !== null} disabled={!barItems.length} onChange={event => event.target.checked ? applySpacing(12) : disableSpacing()}/>Consistent spacing</label>
+                  {gap !== null && <><label>Gap <input aria-label="Consistent spacing gap" type="number" min="0" max="64" step="1" value={gap} onChange={event => applySpacing(event.target.value)}/> units</label><button type="button" onClick={() => applySpacing(gap, true)}>Space evenly</button></>}
+                </div>
+                {!liveNotch && (
+                  <label className="preview-calibration-control">
+                    Preview width <span>{Math.min(100, previewScalePercent)}%</span>
+                    <input aria-label="Preview width" type="range" min="50" max="100" step="5" value={Math.min(100, previewScalePercent)} onChange={event => updatePreviewScalePercent?.(+event.target.value)}/>
+                  </label>
+                )}
+                {spacingError && <p className="layout-warning" role="alert">{spacingError}</p>}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
-      {!liveNotch && <label className="preview-calibration-control">Preview width <span>{Math.min(100, previewScalePercent)}%</span><input aria-label="Preview width" type="range" min="50" max="100" step="5" value={Math.min(100, previewScalePercent)} onChange={event=>updatePreviewScalePercent?.(+event.target.value)}/><small>At 100%, the Touch Bar preview fills the available width. The bar and its controls keep their proportions.</small></label>}
-
-      {spacingError && <p className="layout-warning" role="alert">{spacingError}</p>}
-      </div></details></div>
-      {liveNotch && showNotchFeatures && notchWingsOpen && (
-        <div className="notch-live-items-strip" aria-label="Placed notch widgets">
-          <div className="notch-live-items-list">
-            {leftWingItems.length > 0 && <span className="notch-zone-label">Left wing</span>}
-            {leftWingItems.map(item => (
-              <button type="button" key={item.id} className={`notch-item-chip ${selectedItemId === item.id ? 'selected' : ''}`}
-                onClick={() => selectItem(item.id)} onContextMenu={e => handleContextMenu(e, item.id)}>
-                <span>{itemChipLabel(item)}</span>
-              </button>
-            ))}
-            {rightWingItems.length > 0 && <span className="notch-zone-label">Right wing</span>}
-            {rightWingItems.map(item => (
-              <button type="button" key={item.id} className={`notch-item-chip ${selectedItemId === item.id ? 'selected' : ''}`}
-                onClick={() => selectItem(item.id)} onContextMenu={e => handleContextMenu(e, item.id)}>
-                <span>{itemChipLabel(item)}</span>
-              </button>
-            ))}
-            {barItems.length > 0 && <span className="notch-zone-label">Main row</span>}
-            {barItems.map(item => (
-              <button type="button" key={item.id} className={`notch-item-chip ${selectedItemId === item.id ? 'selected' : ''}`}
-                onClick={() => chooseControl(item)} onContextMenu={e => handleContextMenu(e, item.id)}>
-                <span>{itemChipLabel(item)}</span>
-              </button>
-            ))}
-            {!leftWingItems.length && !rightWingItems.length && !barItems.length && (
-              <span className="notch-zone-empty-note">Drag any widget up to your live notch at the top of the screen, or click one below to add it.</span>
-            )}
-          </div>
-          {hasCustomWings && (
-            <button type="button" className="notch-reset-button" onClick={clearNotchWings}
-              title="Clear custom wing items and revert to default Notch wings (undoable)">
-              Reset wings
+      {liveNotch && showNotchFeatures && (
+        <div className="notch-zones-strip" aria-label="Placed notch widgets">
+          {stripOverflow.left && (
+            <button type="button" className="notch-strip-nav notch-strip-nav-left" aria-label="Scroll notch widgets left" onClick={() => scrollStripBy(-1)}>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </button>
           )}
+          <div className={`notch-strip-fade-left${stripOverflow.left ? ' is-visible' : ''}`} aria-hidden="true" />
+          <div className="notch-strip-scroller" ref={stripScrollerRef} onScroll={updateStripOverflow}>
+            {(leftWingItems.length > 0 || rightWingItems.length > 0 || barItems.length > 0) ? (
+              <>
+                {leftWingItems.length > 0 && (
+                  <div className="notch-zone-group" role="group" aria-label="Left wing">
+                    <span className="notch-zone-label">Left wing</span>
+                    {leftWingItems.map(item => (
+                      <button type="button" key={item.id} data-chip-id={item.id}
+                        className={`notch-item-chip ${activeChipId === item.id ? 'selected' : ''}`}
+                        onClick={() => selectItem(item.id)} onContextMenu={e => handleContextMenu(e, item.id)}>
+                        <span>{itemChipLabel(item)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {barItems.length > 0 && (
+                  <div className="notch-zone-group" role="group" aria-label="Main bar">
+                    <span className="notch-zone-label">Main bar</span>
+                    {barItems.map(item => (
+                      <button type="button" key={item.id} data-chip-id={item.id}
+                        className={`notch-item-chip ${activeChipId === item.id ? 'selected' : ''}`}
+                        onClick={() => chooseControl(item)} onContextMenu={e => handleContextMenu(e, item.id)}>
+                        <span>{itemChipLabel(item)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {rightWingItems.length > 0 && (
+                  <div className="notch-zone-group" role="group" aria-label="Right wing">
+                    <span className="notch-zone-label">Right wing</span>
+                    {rightWingItems.map(item => (
+                      <button type="button" key={item.id} data-chip-id={item.id}
+                        className={`notch-item-chip ${activeChipId === item.id ? 'selected' : ''}`}
+                        onClick={() => selectItem(item.id)} onContextMenu={e => handleContextMenu(e, item.id)}>
+                        <span>{itemChipLabel(item)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <span className="notch-zone-empty-note">No widgets placed yet</span>
+            )}
+          </div>
+          <div className={`notch-strip-fade-right${stripOverflow.right ? ' is-visible' : ''}`} aria-hidden="true" />
+          {stripOverflow.right && (
+            <button type="button" className="notch-strip-nav notch-strip-nav-right" aria-label="Scroll notch widgets right" onClick={() => scrollStripBy(1)}>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            </button>
+          )}
+        </div>
+      )}
+      {notchSelectedItem && (
+        <div className="notch-selection-bar" role="region" aria-label="Selected notch widget">
+          <span className="notch-selection-label">
+            <strong title={itemChipLabel(notchSelectedItem)}>{itemChipLabel(notchSelectedItem)}</strong>
+          </span>
+          <div className="notch-selection-btns">
+            <button type="button" onClick={() => selectItem(notchSelectedItem.id)}>Edit</button>
+            <button type="button" className="danger" onClick={() => { removeItem(notchSelectedItem.id); onClearNotchSelection?.(); }}>Remove</button>
+          </div>
         </div>
       )}
       {!liveNotch && showNotchFeatures && notchWingsOpen && (
@@ -479,9 +696,21 @@ export default function TouchBar({liveNotch, showNotchFeatures = true, notchSele
       }
       if (precise) {
         const scaledWidth = Math.ceil(contentFitWidth(copy) / (contentScale || 1));
-        const x = nextSpacedPosition(renderItems, scaledWidth, spacingGap(barItems) ?? 4, layoutOptions);
+        const collisionItems = physicalTouchBar && hasHiddenMainRowItems(items)
+          ? allItemsForLayout.filter(i => !i.notchZone)
+          : renderItems;
+        const x = nextSpacedPosition(collisionItems, scaledWidth, spacingGap(barItems) ?? 4, layoutOptions);
         if (x === null) { setPlacementError('Make space on the bar before duplicating this widget.'); return; }
         copy.studioPosition = x;
+        if (physicalTouchBar && hasHiddenMainRowItems(items)) {
+          const candidate = [...items, { ...copy, id: '__dup_check__' }];
+          if (!validateRestoredMainRow(candidate, { ...layoutOptions, capacity: layoutCapacity, keepControlStrip }).valid) {
+            placementFeedbackKey.current = currentPlacementKey;
+            setPlacementError(RESTORED_ROW_OVERLAP_MESSAGE);
+            onFeedback?.(RESTORED_ROW_OVERLAP_MESSAGE);
+            return;
+          }
+        }
       }
       addItem(item.type, copy);
     }

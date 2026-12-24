@@ -184,15 +184,15 @@ final class NotchBackdropView: NSView {
 
         fillLayer.fillColor = NSColor.black.cgColor
         fillLayer.shadowColor = NSColor.black.cgColor
-        fillLayer.shadowOpacity = 0.55
-        fillLayer.shadowRadius = 20
+        fillLayer.shadowOpacity = 0.36
+        fillLayer.shadowRadius = 16
         fillLayer.shadowOffset = CGSize(width: 0, height: -6)
 
         glowLayer.mask = glowMaskLayer
 
         strokeLayer.fillColor = NSColor.clear.cgColor
         strokeLayer.strokeColor = NSColor(white: 1.0, alpha: 0.14).cgColor
-        strokeLayer.lineWidth = 1.0
+        strokeLayer.lineWidth = 0.5
 
         dwellAccentLayer.cornerRadius = 1.5
         dwellAccentLayer.opacity = 0
@@ -249,21 +249,21 @@ final class NotchBackdropView: NSView {
         switch style {
         case .bottomBar:
             targetFillColor = NSColor(white: 0.05, alpha: 0.96).cgColor
-            targetStrokeAlpha = 0.18
-            targetShadowOpacity = 0.42
+            targetStrokeAlpha = 0.16
+            targetShadowOpacity = 0.36
             targetShadowRadius = 14
             targetGlowOpacity = 0.8
         case .attachedNotch:
             targetFillColor = NSColor.black.cgColor
-            targetStrokeAlpha = expanded ? 0.12 : 0.0
-            targetShadowOpacity = expanded ? 0.62 : 0.0
-            targetShadowRadius = expanded ? 22 : 0
+            targetStrokeAlpha = expanded ? 0.14 : 0.0
+            targetShadowOpacity = expanded ? 0.36 : 0.0
+            targetShadowRadius = expanded ? 16 : 0
             targetGlowOpacity = expanded ? 0.9 : 0.0
         case .floatingPill:
             targetFillColor = NSColor(white: 0.04, alpha: expanded ? 0.97 : 0.86).cgColor
-            targetStrokeAlpha = expanded ? 0.14 : 0.28
-            targetShadowOpacity = expanded ? 0.56 : 0.28
-            targetShadowRadius = expanded ? 20 : 6
+            targetStrokeAlpha = expanded ? 0.14 : 0.24
+            targetShadowOpacity = expanded ? 0.36 : 0.24
+            targetShadowRadius = expanded ? 16 : 6
             targetGlowOpacity = expanded ? 0.92 : 0.0
         }
 
@@ -273,7 +273,7 @@ final class NotchBackdropView: NSView {
         let palette = NotchPalette.current
         let stroke = style == .bottomBar ? NSColor.white : palette.rim
         dwellAccentLayer.backgroundColor = palette.rim.cgColor
-        strokeLayer.lineWidth = 1
+        strokeLayer.lineWidth = 0.5
         if style == .bottomBar {
             glowLayer.colors = [0.07, 0.01, 0].map { NSColor(white: 1, alpha: $0).cgColor }
             glowLayer.locations = [0, 0.35, 1]
@@ -447,8 +447,9 @@ private final class SimulatorStripButton: NSButton {
         isBordered = false
         contentTintColor = .white
         imageScaling = .scaleProportionallyDown
-        layer?.cornerRadius = 9
-        layer?.borderWidth = 0.85
+        layer?.cornerRadius = NotchPopoverStyle.controlRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 0.5
         updateChrome()
     }
 
@@ -491,8 +492,55 @@ private final class SimulatorStripButton: NSButton {
     }
 
     private func updateChrome() {
-        layer?.backgroundColor = NSColor(white: 1.0, alpha: isHovered ? 0.22 : 0.12).cgColor
-        layer?.borderColor = NSColor(white: 1.0, alpha: isHovered ? 0.28 : 0.14).cgColor
+        layer?.backgroundColor = NSColor(white: 1.0, alpha: isHovered ? 0.13 : 0.08).cgColor
+        layer?.borderColor = NSColor(white: 1.0, alpha: isHovered ? 0.20 : 0.11).cgColor
+    }
+}
+
+/// Thread-safe reference-counted hold that keeps the notch and any attached
+/// approval-sensitive popovers open while a local or macOS approval prompt is visible.
+enum NotchApprovalHold {
+    static let didChangeNotification = Notification.Name("StudioSimulatorApprovalHoldChanged")
+    private static let lock = NSLock()
+    private static var activeCount = 0
+
+    static var isActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return activeCount > 0
+    }
+
+    static func begin() {
+        lock.lock()
+        activeCount += 1
+        let count = activeCount
+        lock.unlock()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: didChangeNotification, object: nil, userInfo: ["active": count > 0])
+        }
+    }
+
+    static func end() {
+        lock.lock()
+        activeCount = max(0, activeCount - 1)
+        let count = activeCount
+        lock.unlock()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: didChangeNotification, object: nil, userInfo: ["active": count > 0])
+        }
+    }
+
+    /// Convenience for keeping an NSPopover alive while a macOS approval dialog is on screen
+    /// (clicking Allow on a TCC dialog dismisses .transient popovers unless switched to .applicationDefined).
+    static func protectPopover(_ popover: NSPopover?, during active: Bool) {
+        guard let popover else { return }
+        if Thread.isMainThread {
+            popover.behavior = active ? .applicationDefined : .transient
+        } else {
+            DispatchQueue.main.async {
+                popover.behavior = active ? .applicationDefined : .transient
+            }
+        }
     }
 }
 
@@ -523,6 +571,15 @@ final class StudioSimulator: NSPanel {
     var openSlider: ((Bool) -> Void)?
     var onHide: (() -> Void)?
     var onStudioNotchEvent: (([String: Any]) -> Void)?
+    var onDirectAction: ((_ action: String, _ studioId: String, _ zone: String?) -> Void)?
+
+    private final class DirectWidgetMenuTarget: NSObject {
+        private let handler: () -> Void
+        init(_ handler: @escaping () -> Void) { self.handler = handler }
+        @objc func invoke(_ sender: Any?) { handler() }
+    }
+    private var directMenuTargets: [DirectWidgetMenuTarget] = []
+    private var isShelfDragHighlighted = false
 
     // Notch Drop-Down state, monitors & timers
     private(set) var isNotchOpen = false
@@ -530,6 +587,7 @@ final class StudioSimulator: NSPanel {
     private(set) var heldOpenForStudio = false
     private var previewOnlyUntil: Date?
     private var selectedStudioId: String?
+    private weak var selectedNotchItem: CustomButtonTouchBarItem?
     private var selectionRing: NSView?
     private struct DirectNotchDrag {
         let studioId: String
@@ -545,10 +603,18 @@ final class StudioSimulator: NSPanel {
         return false
     }
     private var summonedByHotkey = false
+    private var lastHotkeyExpandAt: CFAbsoluteTime = 0
+    private var scheduledBasePolicyDelay: TimeInterval?
+    private var scheduledCollapseDeadline: CFAbsoluteTime?
+    private var minimumCollapseDeadline: CFAbsoluteTime = 0
     private var hoverOpenTimer: Timer?
     private var hoverCloseTimer: Timer?
     private var hideAfterTapTimer: Timer?
-    private var collapseBackdropWorkItem: DispatchWorkItem?
+    private var typingRecheckTimer: Timer?
+    private var typingRecheckDeadline: CFAbsoluteTime?
+    private var approvalRecheckTimer: Timer?
+    private var approvalRecheckDeadline: CFAbsoluteTime?
+    private static let hotkeyGraceDuration: TimeInterval = 3.0
     private var previousPointer: NSPoint?
     private var isMouseInHotzone = false
     private var activeNotchScreen: NSScreen?
@@ -557,12 +623,42 @@ final class StudioSimulator: NSPanel {
     private var localMoveMonitor: Any?
     private var globalClickMonitor: Any?
     private var localClickMonitor: Any?
+    private var globalMouseUpMonitor: Any?
+    private var localMouseUpMonitor: Any?
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
     private var lastObservedDragChangeCount: Int = NSPasteboard(name: .drag).changeCount
+    private var activeFileDragChangeCount: Int?
+    private var approvalGraceUntil: CFAbsoluteTime = 0
+
+    private static let systemApprovalBundleIDs: Set<String> = [
+        "com.apple.UserNotificationCenter",
+        "com.apple.CoreServicesUIAgent",
+        "com.apple.SecurityAgent"
+    ]
+
+    static func isSystemApprovalDialogActive() -> Bool {
+        if NSApp.modalWindow != nil || NotchApprovalHold.isActive {
+            return true
+        }
+        guard let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else {
+            return false
+        }
+        return systemApprovalBundleIDs.contains(bundleID)
+    }
+
+    private var shouldKeepOpenForApproval: Bool {
+        NotchApprovalHold.isActive || Self.isSystemApprovalDialogActive() || CFAbsoluteTimeGetCurrent() < approvalGraceUntil
+    }
+
+    private var hasUnregisteredVisibleChildWindow: Bool {
+        (childWindows ?? []).contains { $0.isVisible }
+    }
 
     private var hasOpenPopover: Bool {
-        (childWindows ?? []).contains { $0.isVisible }
+        NotchPopoverRegistry.shared.hasShownPopover
+            || NotchPopoverRegistry.shared.hasPendingPopover
+            || hasUnregisteredVisibleChildWindow
     }
 
     // Fixed shadow margins around the expanded notch canvas so shadow never clips
@@ -661,7 +757,43 @@ final class StudioSimulator: NSPanel {
                     ])
                 }
                 return
-            case .rightMouseDown, .rightMouseDragged, .rightMouseUp,
+            case .rightMouseDown:
+                trackingButton = nil
+                if heldOpenForStudio, let hit = studioHit(atWindowPoint: event.locationInWindow) {
+                    highlightStudioSelection(hit.studioId)
+                    let menu = NSMenu()
+                    var targets: [DirectWidgetMenuTarget] = []
+                    func addAction(_ title: String, action: String, zone: String? = nil) {
+                        let target = DirectWidgetMenuTarget { [weak self] in
+                            self?.onDirectAction?(action, hit.studioId, zone)
+                        }
+                        targets.append(target)
+                        let item = menu.addItem(withTitle: title, action: #selector(DirectWidgetMenuTarget.invoke(_:)), keyEquivalent: "")
+                        item.target = target
+                    }
+                    addAction("Edit Widget", action: "edit")
+                    menu.addItem(.separator())
+                    let wingsAvailable = validActiveScreen().map {
+                        resolvedNotchVisualStyle(for: NotchGeometry.current(for: $0)) == .attachedNotch
+                    } ?? false
+                    if wingsAvailable && hit.zone != "leftWing" {
+                        addAction("Move to Left Wing", action: "moveZone", zone: "leftWing")
+                    }
+                    if wingsAvailable && hit.zone != "rightWing" {
+                        addAction("Move to Right Wing", action: "moveZone", zone: "rightWing")
+                    }
+                    if hit.zone != "bar" {
+                        addAction("Move to Main Row", action: "moveZone", zone: "bar")
+                    }
+                    addAction("Duplicate", action: "duplicate")
+                    menu.addItem(.separator())
+                    addAction("Remove", action: "remove")
+                    directMenuTargets = targets
+                    NSMenu.popUpContextMenu(menu, with: event, for: surface)
+                    directMenuTargets = []
+                }
+                return
+            case .rightMouseDragged, .rightMouseUp,
                  .otherMouseDown, .otherMouseDragged, .otherMouseUp:
                 trackingButton = nil
                 return
@@ -696,8 +828,7 @@ final class StudioSimulator: NSPanel {
             while let view = hit {
                 if let button = view as? CustomHeightButton, button.isEnabled {
                     trackingButton = button
-                    hoverCloseTimer?.invalidate()
-                    hoverCloseTimer = nil
+                    cancelAutoCollapseTimers()
                     button.mouseDown(with: event)
                     return
                 }
@@ -714,8 +845,10 @@ final class StudioSimulator: NSPanel {
                 if button.window === self { button.mouseUp(with: event) }
                 let enteredOrChangedSubmenu = TouchBarController.shared.studioGroupPath != groupPathBefore
                 let rowChanged = rowBefore !== self.row
-                if isNotchMode && isNotchOpen && !isPinned && !heldOpenForStudio && !hasOpenPopover && !wasSlider && !expanded && !enteredOrChangedSubmenu && !rowChanged && (AppSettings.simulatorHideAfterTap || summonedByHotkey) {
+                if isNotchMode && isNotchOpen && !wasSlider && !enteredOrChangedSubmenu && !rowChanged && (AppSettings.simulatorHideAfterTap || summonedByHotkey) && canHideAfterTap() {
                     scheduleHideAfterTap()
+                } else if isNotchMode && isNotchOpen {
+                    reevaluateAutoCollapse(for: NSEvent.mouseLocation)
                 }
                 return
             }
@@ -784,6 +917,59 @@ final class StudioSimulator: NSPanel {
             name: Notification.Name("StudioCollapseNotchImmediately"),
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleApprovalHoldChanged(_:)),
+            name: NotchApprovalHold.didChangeNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePopoverRegistryChanged),
+            name: NotchPopoverRegistry.didChangeNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(workspaceContextChanged),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(workspaceContextChanged),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func handlePopoverRegistryChanged() {
+        guard isNotchMode, isNotchOpen else { return }
+        reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+    }
+
+    @objc private func handleApprovalHoldChanged(_ notification: Notification) {
+        let active = NotchApprovalHold.isActive
+        if active {
+            cancelAutoCollapseTimers()
+        } else {
+            guard isNotchMode, isNotchOpen else { return }
+            approvalGraceUntil = CFAbsoluteTimeGetCurrent() + 1.8
+            reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+        }
+    }
+
+    @objc private func workspaceContextChanged() {
+        guard isNotchMode, isNotchOpen else { return }
+        if AppSettings.simulatorHideInFullScreen,
+           !heldOpenForStudio, !isPinned, !hasOpenPopover, !shouldKeepOpenForApproval,
+           let screen = validActiveScreen(), Self.isFullScreenActive(on: screen) {
+            collapseNotch(animated: true)
+            return
+        }
+        if !Self.isSystemApprovalDialogActive() {
+            reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+        }
     }
 
     @objc private func handleCollapseImmediatelyNotification() {
@@ -795,13 +981,12 @@ final class StudioSimulator: NSPanel {
     @objc private func handleTogglePinNotification() {
         isPinned.toggle()
         if isPinned {
-            hoverCloseTimer?.invalidate()
-            hoverCloseTimer = nil
-            hideAfterTapTimer?.invalidate()
-            hideAfterTapTimer = nil
+            cancelAutoCollapseTimers()
             if isNotchMode && !isNotchOpen {
                 expandNotch(animated: true, byHotkey: false)
             }
+        } else if isNotchMode && isNotchOpen {
+            reevaluateAutoCollapse(for: NSEvent.mouseLocation)
         }
         NotificationCenter.default.post(
             name: Notification.Name("StudioSimulatorPinChanged"),
@@ -882,8 +1067,10 @@ final class StudioSimulator: NSPanel {
 
     deinit {
         cancelTimers()
+        minimumCollapseDeadline = 0
         removeAllMonitors()
         hotKeyManager?.unregister()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -894,7 +1081,7 @@ final class StudioSimulator: NSPanel {
         menu.addItem(.separator())
 
         let hideTapItem = menu.addItem(withTitle: "Hide After Clicking a Button", action: #selector(toggleHideAfterTap), keyEquivalent: "")
-        hideTapItem.tag = 1003
+        hideTapItem.tag = 2003
         hideTapItem.target = self
         menu.addItem(.separator())
 
@@ -910,7 +1097,7 @@ final class StudioSimulator: NSPanel {
         }
         menu.addItem(.separator())
         let hideItem = menu.addItem(withTitle: "Turn Brim Notch Off", action: #selector(hideSimulator), keyEquivalent: "")
-        hideItem.tag = 1004
+        hideItem.tag = 2004
         hideItem.target = self
         return menu
     }
@@ -918,10 +1105,10 @@ final class StudioSimulator: NSPanel {
     private func updateContextMenuState(_ menu: NSMenu) {
         for item in menu.items {
             switch item.tag {
-            case 1003:
+            case 2003:
                 item.state = AppSettings.simulatorHideAfterTap ? .on : .off
                 item.isHidden = !isNotchMode
-            case 1004:
+            case 2004:
                 item.title = isNotchMode ? "Turn Brim Notch Off" : "Turn Brim Bar Off"
             case 861, 1004, 1085:
                 item.state = CGFloat(item.tag) == preferredWidth ? .on : .off
@@ -1027,7 +1214,7 @@ final class StudioSimulator: NSPanel {
         style: NotchBackdropView.VisualStyle
     ) -> NSRect {
         let screen = geometry.screenFrame
-        let extraHorizontal: CGFloat = (style == .attachedNotch) ? 52 : 28
+        let extraHorizontal: CGFloat = (style == .attachedNotch) ? 52 : 24
         let width = min(preferred + extraHorizontal, max(200, screen.width - 24))
         switch style {
         case .attachedNotch:
@@ -1121,10 +1308,21 @@ final class StudioSimulator: NSPanel {
                 return event
             }
         }
+        if globalMouseUpMonitor == nil {
+            globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+                self?.handleLeftMouseUp()
+            }
+        }
+        if localMouseUpMonitor == nil {
+            localMouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+                self?.handleLeftMouseUp()
+                return event
+            }
+        }
         if globalKeyMonitor == nil {
             globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isNotchMode, self.isNotchOpen else { return }
-                if event.keyCode == UInt16(kVK_Escape) {
+                if event.keyCode == UInt16(kVK_Escape) && !self.shouldKeepOpenForApproval {
                     self.collapseNotch(animated: true)
                 }
             }
@@ -1132,7 +1330,7 @@ final class StudioSimulator: NSPanel {
         if localKeyMonitor == nil {
             localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isNotchMode, self.isNotchOpen else { return event }
-                if event.keyCode == UInt16(kVK_Escape) && !self.heldOpenForStudio {
+                if event.keyCode == UInt16(kVK_Escape) && !self.heldOpenForStudio && !self.shouldKeepOpenForApproval {
                     self.collapseNotch(animated: true)
                     return nil
                 }
@@ -1146,6 +1344,8 @@ final class StudioSimulator: NSPanel {
         if let m = localMoveMonitor { NSEvent.removeMonitor(m); localMoveMonitor = nil }
         if let m = globalClickMonitor { NSEvent.removeMonitor(m); globalClickMonitor = nil }
         if let m = localClickMonitor { NSEvent.removeMonitor(m); localClickMonitor = nil }
+        if let m = globalMouseUpMonitor { NSEvent.removeMonitor(m); globalMouseUpMonitor = nil }
+        if let m = localMouseUpMonitor { NSEvent.removeMonitor(m); localMouseUpMonitor = nil }
         if let m = globalKeyMonitor { NSEvent.removeMonitor(m); globalKeyMonitor = nil }
         if let m = localKeyMonitor { NSEvent.removeMonitor(m); localKeyMonitor = nil }
     }
@@ -1158,15 +1358,11 @@ final class StudioSimulator: NSPanel {
         return activeNotchScreen
     }
 
-    private func isPointerInsideExpandedNotch(_ mouse: NSPoint) -> Bool {
-        if hasOpenPopover { return true }
-        if (childWindows ?? []).contains(where: { $0.isVisible && $0.frame.insetBy(dx: -10, dy: -10).contains(mouse) }) {
-            return true
-        }
+    private func isPointerInsideExpandedNotch(_ mouse: NSPoint, margin: CGFloat = 12) -> Bool {
         guard let screen = validActiveScreen() else { return false }
         let geo = NotchGeometry.current(for: screen)
         let style = resolvedNotchVisualStyle(for: geo)
-        let expandedRect = Self.notchExpandedFrame(for: geo, preferred: preferredWidth, style: style).insetBy(dx: -12, dy: -12)
+        let expandedRect = Self.notchExpandedFrame(for: geo, preferred: preferredWidth, style: style).insetBy(dx: -margin, dy: -margin)
         if expandedRect.contains(mouse) { return true }
         // Allow cursor pushed up into the top bezel directly above the expanded bar,
         // capped at screen.frame.maxY + 4 so vertically stacked monitors still collapse.
@@ -1176,18 +1372,32 @@ final class StudioSimulator: NSPanel {
             mouse.y <= screen.frame.maxY + 4
     }
 
+    private func isPointerInsideInteractiveSurface(_ mouse: NSPoint, margin: CGFloat = 12) -> Bool {
+        let popoverMargin = min(margin, 8)
+        if isPointerInsideExpandedNotch(mouse, margin: margin) { return true }
+        if NotchPopoverRegistry.shared.containsScreenPoint(mouse, margin: popoverMargin) { return true }
+        return (childWindows ?? []).contains {
+            $0.isVisible && $0.frame.insetBy(dx: -popoverMargin, dy: -popoverMargin).contains(mouse)
+        }
+    }
+
     private func handleOutsideOrNotchClick(at mouse: NSPoint) {
         lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
         guard isNotchMode else { return }
         if isNotchOpen {
-            guard !isPinned, !heldOpenForStudio else { return }
-            if (childWindows ?? []).contains(where: { $0.isVisible && $0.frame.contains(mouse) }) {
+            guard !isPinned, !heldOpenForStudio, !shouldKeepOpenForApproval else { return }
+            if isPointerInsideInteractiveSurface(mouse, margin: 0) {
                 return
             }
-            let expandedScreenRect = currentExpandedScreenRect()
-            if !expandedScreenRect.contains(mouse) {
-                collapseNotch(animated: true)
+            if hasOpenPopover {
+                // Let .transient NSPopover close cleanly on this click, then re-evaluate collapse.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isNotchOpen else { return }
+                    self.reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+                }
+                return
             }
+            collapseNotch(animated: true)
             return
         }
         // Collapsed: allow clicking directly on the camera notch / pill to open
@@ -1195,6 +1405,9 @@ final class StudioSimulator: NSPanel {
               let screen = NotchGeometry.activeScreen() else { return }
         let geo = NotchGeometry.current(for: screen)
         if Self.notchHotzoneFrame(for: geo).contains(mouse) {
+            if AppSettings.simulatorHideInFullScreen && !heldOpenForStudio && !isPinned && Self.isFullScreenActive(on: screen) {
+                return
+            }
             activeNotchScreen = screen
             expandNotch(animated: true, byHotkey: false)
         }
@@ -1253,8 +1466,7 @@ final class StudioSimulator: NSPanel {
             activeNotchScreen = screen
             expandNotch(animated: false)
         }
-        hoverCloseTimer?.invalidate()
-        hoverCloseTimer = nil
+        cancelAutoCollapseTimers()
         let point = contentContainer.convert(convertPoint(fromScreen: mouse), from: nil)
         guard let face = (host ?? row)?.frame, face.width > 0 else { return nil }
         let barRect = NSRect(x: face.minX, y: 0, width: face.width, height: 48)
@@ -1267,8 +1479,8 @@ final class StudioSimulator: NSPanel {
         if dropGlow == nil {
             let glow = NSView()
             glow.wantsLayer = true
-            glow.layer?.borderWidth = 2
-            glow.layer?.cornerRadius = 7
+            glow.layer?.borderWidth = 1.5
+            glow.layer?.cornerCurve = .continuous
             contentContainer.addSubview(glow, positioned: .above, relativeTo: nil)
             dropCaret.wantsLayer = true
             dropCaret.layer?.cornerRadius = 1.5
@@ -1280,6 +1492,8 @@ final class StudioSimulator: NSPanel {
         let wing = zone == "leftWing" ? leftWingContainer : rightWingContainer
         let target = zone == "bar" ? face : wing.frame
         glow.frame = target.insetBy(dx: -3, dy: -3)
+        let innerRadius = min(NotchPopoverStyle.controlRadius, target.height / 2)
+        glow.layer?.cornerRadius = min(innerRadius + 3, glow.frame.height / 2)
         let localX = point.x - target.minX
         var result: [String:Any] = ["zone":zone, "fraction":min(1, max(0, localX / max(1, target.width)))]
         dropCaret.isHidden = zone == "bar"
@@ -1295,6 +1509,7 @@ final class StudioSimulator: NSPanel {
             if let lane = editorLanes.min(by: { distance($0) < distance($1) }) {
                 glow.frame = NSRect(x: target.minX + lane.lowerBound * target.width, y: target.minY - 3,
                                     width: (lane.upperBound - lane.lowerBound) * target.width, height: target.height + 6)
+                glow.layer?.cornerRadius = min(innerRadius + 3, glow.frame.height / 2)
             }
         } else {
             let frames = wing.subviews.map(\.frame).sorted { $0.minX < $1.minX }
@@ -1333,10 +1548,7 @@ final class StudioSimulator: NSPanel {
             guard isNotchMode, AppSettings.simulatorEnabled, AppSettings.touchBarEnabled else { return }
             heldOpenForStudio = true
             trackingButton = nil
-            hoverCloseTimer?.invalidate()
-            hoverCloseTimer = nil
-            hideAfterTapTimer?.invalidate()
-            hideAfterTapTimer = nil
+            cancelAutoCollapseTimers()
             let targetScreen = screen ?? activeNotchScreen ?? NotchGeometry.activeScreen()
             if !isNotchOpen || (targetScreen != nil && activeNotchScreen != targetScreen) {
                 activeNotchScreen = targetScreen
@@ -1349,8 +1561,12 @@ final class StudioSimulator: NSPanel {
             directDrag = nil
             highlightStudioSelection(nil)
             NSCursor.arrow.set()
-            if wasHeld && isNotchMode && isNotchOpen && !isPinned && !hasOpenPopover && !editorDrag {
-                collapseNotch(animated: true)
+            if wasHeld && isNotchMode && isNotchOpen && !isPinned && !editorDrag {
+                if !hasOpenPopover {
+                    collapseNotch(animated: true)
+                } else {
+                    reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+                }
             }
         }
     }
@@ -1367,19 +1583,41 @@ final class StudioSimulator: NSPanel {
         }
     }
 
+    private func firstCustomButtonItem(in view: NSView) -> CustomButtonTouchBarItem? {
+        if let button = view as? CustomHeightButton,
+           let item = (button.cell as? CustomButtonCell)?.parentItem {
+            return item
+        }
+        for child in view.subviews {
+            if let item = firstCustomButtonItem(in: child) {
+                return item
+            }
+        }
+        return nil
+    }
+
     func highlightStudioSelection(_ studioId: String?) {
         selectedStudioId = studioId
+        selectedNotchItem?.isNotchSelected = false
+        selectedNotchItem = nil
         selectionRing?.removeFromSuperview()
         selectionRing = nil
         guard heldOpenForStudio, let studioId,
               let targetView = TouchBarController.shared.itemView(forStudioId: studioId),
               targetView.window === self else { return }
+        if let item = firstCustomButtonItem(in: targetView) {
+            item.isNotchSelected = true
+            selectedNotchItem = item
+        }
         let rectInContent = contentContainer.convert(targetView.bounds, from: targetView)
         guard rectInContent.width > 2, rectInContent.height > 2 else { return }
-        let ring = NSView(frame: rectInContent.insetBy(dx: -2, dy: -2))
+        let ringFrame = rectInContent.insetBy(dx: -2, dy: -2)
+        let innerRadius = min(NotchPopoverStyle.controlRadius, rectInContent.height / 2)
+        let ring = NSView(frame: ringFrame)
         ring.wantsLayer = true
-        ring.layer?.cornerRadius = 7
-        ring.layer?.borderWidth = 2
+        ring.layer?.cornerRadius = min(innerRadius + 2, ringFrame.height / 2)
+        ring.layer?.cornerCurve = .continuous
+        ring.layer?.borderWidth = 1.5
         ring.layer?.borderColor = NotchPalette.current.rim.cgColor
         ring.layer?.backgroundColor = NotchPalette.current.rim.withAlphaComponent(0.14).cgColor
         contentContainer.addSubview(ring, positioned: .above, relativeTo: nil)
@@ -1420,6 +1658,116 @@ final class StudioSimulator: NSPanel {
         }
     }
 
+    static func matchesFullScreenWindowRect(
+        _ winRect: CGRect,
+        screenFrame: CGRect,
+        safeAreaTop: CGFloat,
+        primaryHeight: CGFloat
+    ) -> Bool {
+        let fullCGFrame = CGRect(
+            x: screenFrame.minX,
+            y: primaryHeight - screenFrame.maxY,
+            width: screenFrame.width,
+            height: screenFrame.height
+        )
+        func matches(_ target: CGRect) -> Bool {
+            guard target.width > 0, target.height > 0 else { return false }
+            let exactMatch =
+                abs(winRect.minX - target.minX) <= 4 &&
+                abs(winRect.minY - target.minY) <= 4 &&
+                abs(winRect.width - target.width) <= 4 &&
+                abs(winRect.height - target.height) <= 4
+            if exactMatch { return true }
+            let intersection = winRect.intersection(target)
+            guard !intersection.isNull,
+                  abs(intersection.width - target.width) <= 4,
+                  abs(intersection.height - target.height) <= 4 else { return false }
+            return (intersection.width * intersection.height) >= (target.width * target.height * 0.98)
+        }
+        if matches(fullCGFrame) { return true }
+        if safeAreaTop > 0 {
+            let belowNotchCGFrame = CGRect(
+                x: screenFrame.minX,
+                y: primaryHeight - screenFrame.maxY + safeAreaTop,
+                width: screenFrame.width,
+                height: max(0, screenFrame.height - safeAreaTop)
+            )
+            if matches(belowNotchCGFrame) { return true }
+        }
+        return false
+    }
+
+    static func isFullScreenActive(on screen: NSScreen) -> Bool {
+        guard !NSApp.isActive else { return false }
+        guard let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let safeAreaTop = screen.safeAreaInsets.top
+        let maxLayer = Int(CGWindowLevelForKey(.screenSaverWindow))
+        for info in windowList {
+            guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
+                  ownerPID == frontPID,
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  layer >= 0, layer <= maxLayer,
+                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let winRect = CGRect(dictionaryRepresentation: boundsDict) else {
+                continue
+            }
+            if matchesFullScreenWindowRect(winRect, screenFrame: screen.frame, safeAreaTop: safeAreaTop, primaryHeight: primaryHeight) {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func isNewFileDrag(
+        pasteboardChangeCount: Int,
+        lastObservedChangeCount: Int,
+        hasFileTypes: Bool,
+        pressedMouseButtons: Int
+    ) -> Bool {
+        pressedMouseButtons != 0 && hasFileTypes && pasteboardChangeCount != lastObservedChangeCount
+    }
+
+    private static let shelfDragTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff, .URL]
+
+    private func isCurrentFileDragActive() -> Bool {
+        let dragPB = NSPasteboard(name: .drag)
+        let count = dragPB.changeCount
+        let hasFileTypes = dragPB.availableType(from: Self.shelfDragTypes) != nil
+        let pressed = NSEvent.pressedMouseButtons
+        if let activeCount = activeFileDragChangeCount, activeCount == count, pressed != 0, hasFileTypes {
+            return true
+        }
+        return Self.isNewFileDrag(
+            pasteboardChangeCount: count,
+            lastObservedChangeCount: lastObservedDragChangeCount,
+            hasFileTypes: hasFileTypes,
+            pressedMouseButtons: pressed
+        )
+    }
+
+    private func handleLeftMouseUp() {
+        lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+        activeFileDragChangeCount = nil
+        setShelfDragHighlights(false)
+        if isNotchMode && isNotchOpen {
+            reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+        }
+    }
+
+    private func setShelfDragHighlights(_ active: Bool) {
+        guard isShelfDragHighlighted != active else { return }
+        isShelfDragHighlighted = active
+        for item in leftWingItems + rightWingItems + Array(TouchBarController.shared.items.values) {
+            if let shelfItem = item as? NotchFileShelfBarItem {
+                shelfItem.shelfView.setDragHighlight(active)
+            }
+        }
+    }
+
     // Never arm hover-open while a mouse button is held down (for example,
     // dragging a window titlebar to the top edge to tile/maximize it).
     static func shouldAllowNotchHover(eventType: NSEvent.EventType, pressedMouseButtons: Int) -> Bool {
@@ -1431,24 +1779,40 @@ final class StudioSimulator: NSPanel {
             if type == .leftMouseDragged { updateEditorDrag(at: mouse) }
             return
         }
+        if type == .mouseMoved || NSEvent.pressedMouseButtons == 0 {
+            if activeFileDragChangeCount != nil {
+                lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+                activeFileDragChangeCount = nil
+            }
+            setShelfDragHighlights(false)
+        }
         if type == .leftMouseDragged,
            isNotchMode,
-           !isNotchOpen,
            AppSettings.simulatorEnabled,
            AppSettings.touchBarEnabled,
-           let screen = NotchGeometry.activeScreen() {
-            let s = screen.frame
-            let dragWidth = s.width * 0.70
-            let minX = floor(s.midX - dragWidth / 2)
-            let maxX = minX + dragWidth
-            let dragPasteboard = NSPasteboard(name: .drag)
-            if mouse.x >= minX, mouse.x <= maxX, mouse.y >= s.maxY - 90, mouse.y <= s.maxY + 4,
-               dragPasteboard.changeCount != lastObservedDragChangeCount,
-               dragPasteboard.pasteboardItems?.isEmpty == false {
-                lastObservedDragChangeCount = dragPasteboard.changeCount
+           let screen = NotchGeometry.activeScreen(),
+           isCurrentFileDragActive() {
+            let geo = NotchGeometry.current(for: screen)
+            let hotWidth = geo.notchWidth + 64
+            let hotzone = NSRect(
+                x: floor(screen.frame.midX - hotWidth / 2),
+                y: screen.frame.maxY - 56,
+                width: hotWidth,
+                height: 60
+            )
+            if !isNotchOpen, hotzone.contains(mouse) {
+                if AppSettings.simulatorHideInFullScreen && !heldOpenForStudio && !isPinned && Self.isFullScreenActive(on: screen) {
+                    return
+                }
+                let count = NSPasteboard(name: .drag).changeCount
+                activeFileDragChangeCount = count
+                lastObservedDragChangeCount = count
                 activeNotchScreen = screen
                 expandNotch(animated: true, byHotkey: false)
+                setShelfDragHighlights(true)
                 return
+            } else if isNotchOpen {
+                setShelfDragHighlights(true)
             }
         }
         if !isNotchOpen && !Self.shouldAllowNotchHover(eventType: type, pressedMouseButtons: NSEvent.pressedMouseButtons) {
@@ -1467,12 +1831,7 @@ final class StudioSimulator: NSPanel {
     private func handlePointerLocation(_ mouse: NSPoint) {
         guard isNotchMode, AppSettings.simulatorEnabled, AppSettings.touchBarEnabled else { return }
         if isNotchOpen {
-            if isPointerInsideExpandedNotch(mouse) {
-                hoverCloseTimer?.invalidate()
-                hoverCloseTimer = nil
-            } else if !isPinned && !heldOpenForStudio && !hasOpenPopover && trackingButton == nil && !expanded && hoverCloseTimer == nil {
-                scheduleAutoCollapse(delay: 0.34)
-            }
+            reevaluateAutoCollapse(for: mouse)
             return
         }
 
@@ -1488,6 +1847,9 @@ final class StudioSimulator: NSPanel {
         if inHotzone && !isMouseInHotzone {
             guard let previousPointer, screen.frame.contains(previousPointer),
                   Self.enteredFromBelow(hotzone, from: previousPointer, to: mouse) else { return }
+            if AppSettings.simulatorHideInFullScreen && !heldOpenForStudio && !isPinned && Self.isFullScreenActive(on: screen) {
+                return
+            }
             isMouseInHotzone = true
             activeNotchScreen = screen
             let style = resolvedNotchVisualStyle(for: geo)
@@ -1528,36 +1890,203 @@ final class StudioSimulator: NSPanel {
         return Self.notchExpandedFrame(for: geo, preferred: preferredWidth, style: style)
     }
 
+    private func cancelAutoCollapseTimers() {
+        hoverCloseTimer?.invalidate()
+        hoverCloseTimer = nil
+        scheduledBasePolicyDelay = nil
+        scheduledCollapseDeadline = nil
+        hideAfterTapTimer?.invalidate()
+        hideAfterTapTimer = nil
+        typingRecheckTimer?.invalidate()
+        typingRecheckTimer = nil
+        typingRecheckDeadline = nil
+        approvalRecheckTimer?.invalidate()
+        approvalRecheckTimer = nil
+        approvalRecheckDeadline = nil
+    }
+
     private func cancelTimers() {
         hoverOpenTimer?.invalidate()
         hoverOpenTimer = nil
-        hoverCloseTimer?.invalidate()
-        hoverCloseTimer = nil
-        hideAfterTapTimer?.invalidate()
-        hideAfterTapTimer = nil
-        collapseBackdropWorkItem?.cancel()
-        collapseBackdropWorkItem = nil
+        cancelAutoCollapseTimers()
     }
 
-    private func scheduleAutoCollapse(delay: TimeInterval) {
-        guard !isPinned, !heldOpenForStudio, !hasOpenPopover else { return }
+    private func currentCollapseContext(for mouse: NSPoint) -> NotchCollapseContext {
+        let now = CFAbsoluteTimeGetCurrent()
+        let registry = NotchPopoverRegistry.shared
+        let recentlySummonedByHotkey = summonedByHotkey && lastHotkeyExpandAt > 0 && (now - lastHotkeyExpandAt) < Self.hotkeyGraceDuration
+        return NotchCollapseContext(
+            isPinned: isPinned,
+            heldOpenForStudio: heldOpenForStudio,
+            isHoldingForApproval: shouldKeepOpenForApproval,
+            isPointerInsideInteractiveSurface: isPointerInsideInteractiveSurface(mouse),
+            isTrackingControl: trackingButton != nil,
+            isExpandedSlider: expanded,
+            isActivelyTyping: registry.isActivelyTyping(now: now),
+            isFileDragActive: isCurrentFileDragActive() || editorDrag,
+            activePopoverActivity: registry.longestActiveActivity ?? (hasUnregisteredVisibleChildWindow ? .quickPopover : nil),
+            hasRecentFileActivity: registry.hasRecentFileActivity(now: now),
+            wasSummonedByHotkeyRecently: recentlySummonedByHotkey,
+            hasPendingPopover: registry.hasPendingPopover,
+            explicitRevealRemaining: max(0, minimumCollapseDeadline - now)
+        )
+    }
+
+    private func scheduleTypingRecheck(after delay: TimeInterval) {
+        let clampedDelay = max(0.05, delay)
+        let desiredDeadline = CFAbsoluteTimeGetCurrent() + clampedDelay
+        if typingRecheckTimer != nil,
+           let existingDeadline = typingRecheckDeadline,
+           abs(existingDeadline - desiredDeadline) <= 0.05 {
+            return
+        }
+        typingRecheckTimer?.invalidate()
+        typingRecheckDeadline = desiredDeadline
+        typingRecheckTimer = Timer.scheduledTimer(withTimeInterval: clampedDelay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.typingRecheckTimer = nil
+            self.typingRecheckDeadline = nil
+            guard self.isNotchMode, self.isNotchOpen else { return }
+            self.reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+        }
+    }
+
+    private func scheduleApprovalRecheck(after delay: TimeInterval) {
+        let clampedDelay = max(0.05, delay)
+        let desiredDeadline = CFAbsoluteTimeGetCurrent() + clampedDelay
+        if approvalRecheckTimer != nil,
+           let existingDeadline = approvalRecheckDeadline,
+           abs(existingDeadline - desiredDeadline) <= 0.05 {
+            return
+        }
+        approvalRecheckTimer?.invalidate()
+        approvalRecheckDeadline = desiredDeadline
+        approvalRecheckTimer = Timer.scheduledTimer(withTimeInterval: clampedDelay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.approvalRecheckTimer = nil
+            self.approvalRecheckDeadline = nil
+            guard self.isNotchMode, self.isNotchOpen else { return }
+            self.reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+        }
+    }
+
+    private func reevaluateAutoCollapse(for mouse: NSPoint) {
+        guard isNotchMode, isNotchOpen else {
+            cancelAutoCollapseTimers()
+            return
+        }
+        let now = CFAbsoluteTimeGetCurrent()
+        let context = currentCollapseContext(for: mouse)
+        let decision = NotchCollapsePolicy.resolveBaseDelay(context)
+
+        let needsApprovalRecheck = !NotchApprovalHold.isActive
+            && !Self.isSystemApprovalDialogActive()
+            && approvalGraceUntil > now
+
+        switch decision {
+        case .hold:
+            hoverCloseTimer?.invalidate()
+            hoverCloseTimer = nil
+            scheduledBasePolicyDelay = nil
+            scheduledCollapseDeadline = nil
+            hideAfterTapTimer?.invalidate()
+            hideAfterTapTimer = nil
+            if context.isActivelyTyping, let remaining = NotchPopoverRegistry.shared.remainingTypingHold(now: now) {
+                scheduleTypingRecheck(after: remaining + 0.05)
+            } else {
+                typingRecheckTimer?.invalidate()
+                typingRecheckTimer = nil
+                typingRecheckDeadline = nil
+            }
+            if needsApprovalRecheck {
+                scheduleApprovalRecheck(after: (approvalGraceUntil - now) + 0.05)
+            } else {
+                approvalRecheckTimer?.invalidate()
+                approvalRecheckTimer = nil
+                approvalRecheckDeadline = nil
+            }
+        case .collapseAfter(let baseDelay):
+            typingRecheckTimer?.invalidate()
+            typingRecheckTimer = nil
+            typingRecheckDeadline = nil
+            approvalRecheckTimer?.invalidate()
+            approvalRecheckTimer = nil
+            approvalRecheckDeadline = nil
+
+            let plan = NotchCollapsePolicy.nextTimerPlan(
+                now: now,
+                baseDelay: baseDelay,
+                minimumDeadline: minimumCollapseDeadline,
+                existingDeadline: hoverCloseTimer != nil ? scheduledCollapseDeadline : nil,
+                existingBaseDelay: hoverCloseTimer != nil ? scheduledBasePolicyDelay : nil
+            )
+            switch plan {
+            case .keepExisting(let trackedBase):
+                scheduledBasePolicyDelay = trackedBase
+                return
+            case .arm(let deadline, let trackedBase):
+                armAutoCollapseTimer(delay: max(0.05, deadline - now), deadline: deadline, baseDelay: trackedBase)
+            }
+        }
+    }
+
+    private func armAutoCollapseTimer(delay: TimeInterval, deadline: CFAbsoluteTime, baseDelay: TimeInterval) {
         hoverCloseTimer?.invalidate()
-        hoverCloseTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            guard let self, self.isNotchMode, self.isNotchOpen, !self.isPinned, !self.heldOpenForStudio, !self.hasOpenPopover else { return }
+        let clampedDelay = max(0.05, delay)
+        scheduledBasePolicyDelay = baseDelay
+        scheduledCollapseDeadline = deadline
+        hoverCloseTimer = Timer.scheduledTimer(withTimeInterval: clampedDelay, repeats: false) { [weak self] _ in
+            guard let self else { return }
             self.hoverCloseTimer = nil
-            guard self.trackingButton == nil, !self.expanded else { return }
-            if self.isPointerInsideExpandedNotch(NSEvent.mouseLocation) {
+            self.scheduledBasePolicyDelay = nil
+            self.scheduledCollapseDeadline = nil
+            guard self.isNotchMode, self.isNotchOpen else { return }
+            let recheck = NotchCollapsePolicy.resolveBaseDelay(self.currentCollapseContext(for: NSEvent.mouseLocation))
+            guard case .collapseAfter(let newBaseDelay) = recheck else {
+                self.reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+                return
+            }
+            if newBaseDelay > baseDelay + 0.05 || CFAbsoluteTimeGetCurrent() + 0.05 < self.minimumCollapseDeadline {
+                self.reevaluateAutoCollapse(for: NSEvent.mouseLocation)
                 return
             }
             self.collapseNotch(animated: true)
         }
     }
 
+    private func scheduleAutoCollapse(delay: TimeInterval) {
+        minimumCollapseDeadline = max(minimumCollapseDeadline, CFAbsoluteTimeGetCurrent() + delay)
+        reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+    }
+
+    private func canHideAfterTap() -> Bool {
+        let context = currentCollapseContext(for: NSEvent.mouseLocation)
+        let tapContext = NotchCollapseContext(
+            isPinned: context.isPinned,
+            heldOpenForStudio: context.heldOpenForStudio,
+            isHoldingForApproval: context.isHoldingForApproval,
+            isPointerInsideInteractiveSurface: false,
+            isTrackingControl: context.isTrackingControl,
+            isExpandedSlider: context.isExpandedSlider,
+            isActivelyTyping: context.isActivelyTyping,
+            isFileDragActive: context.isFileDragActive,
+            activePopoverActivity: context.activePopoverActivity,
+            hasRecentFileActivity: context.hasRecentFileActivity,
+            wasSummonedByHotkeyRecently: context.wasSummonedByHotkeyRecently,
+            hasPendingPopover: context.hasPendingPopover,
+            explicitRevealRemaining: context.explicitRevealRemaining
+        )
+        guard case .collapseAfter = NotchCollapsePolicy.resolve(tapContext) else { return false }
+        return context.activePopoverActivity == nil && !hasOpenPopover
+    }
+
     private func scheduleHideAfterTap() {
-        guard !isPinned, !heldOpenForStudio, !hasOpenPopover else { return }
+        guard canHideAfterTap() else { return }
         hideAfterTapTimer?.invalidate()
         hideAfterTapTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
-            guard let self, self.isNotchMode, self.isNotchOpen, !self.isPinned, !self.heldOpenForStudio, !self.hasOpenPopover, self.trackingButton == nil else { return }
+            guard let self else { return }
+            self.hideAfterTapTimer = nil
+            guard self.isNotchMode, self.isNotchOpen, self.canHideAfterTap() else { return }
             self.collapseNotch(animated: true)
         }
     }
@@ -1580,14 +2109,18 @@ final class StudioSimulator: NSPanel {
 
     func expandNotch(animated: Bool, byHotkey: Bool = false) {
         guard isNotchMode else { return }
+        guard let screen = validActiveScreen() else { return }
+        if !byHotkey && AppSettings.simulatorHideInFullScreen && !heldOpenForStudio && !isPinned && Self.isFullScreenActive(on: screen) {
+            return
+        }
         cancelTimers()
+        minimumCollapseDeadline = 0
         isMouseInHotzone = false
         let shouldGreet = animated && !isNotchOpen
         isNotchOpen = true
         summonedByHotkey = byHotkey
+        lastHotkeyExpandAt = byHotkey ? CFAbsoluteTimeGetCurrent() : 0
 
-        let screen = validActiveScreen()
-        guard let screen else { return }
         activeNotchScreen = screen
         let geometry = NotchGeometry.current(for: screen)
         let style = resolvedNotchVisualStyle(for: geometry)
@@ -1657,20 +2190,31 @@ final class StudioSimulator: NSPanel {
             contentContainer.layer?.opacity = 1.0
             contentContainer.alphaValue = 1.0
         }
+
+        if byHotkey {
+            reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+        }
     }
 
     func collapseNotch(animated: Bool) {
         guard isNotchMode else { return }
+        activeFileDragChangeCount = nil
+        setShelfDragHighlights(false)
         cancelTimers()
+        minimumCollapseDeadline = 0
         lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
-        childWindows?.filter(\.isVisible).forEach { $0.close() }
         previousPointer = NSEvent.mouseLocation
         isMouseInHotzone = false
         isNotchOpen = false
         previewOnlyUntil = nil
         summonedByHotkey = false
+        lastHotkeyExpandAt = 0
+        approvalGraceUntil = 0
         expanded = false
         ignoresMouseEvents = true
+        NotchPopoverRegistry.shared.closeAllPopovers()
+        NotificationCenter.default.post(name: Notification.Name("StudioSimulatorDidClose"), object: self)
+        childWindows?.filter(\.isVisible).forEach { $0.close() }
 
         guard let screen = validActiveScreen() else { return }
         let geometry = NotchGeometry.current(for: screen)
@@ -1829,7 +2373,7 @@ final class StudioSimulator: NSPanel {
     }
 
     private func layoutContents(in targetRect: CGRect, style: NotchBackdropView.VisualStyle) {
-        let horizontalInset: CGFloat = (style == .attachedNotch) ? 26 : (style == .floatingPill ? 14 : 10)
+        let horizontalInset: CGFloat = (style == .attachedNotch) ? 26 : (style == .floatingPill ? 12 : 10)
         let bottomInset: CGFloat = (style == .bottomBar) ? 8 : 12
         contentContainer.frame = targetRect
 
@@ -1846,7 +2390,7 @@ final class StudioSimulator: NSPanel {
         if showWings {
             let notchWidth = deck.cameraWidth
             let topCameraHeight = max(24, targetRect.height - 54)
-            let wingHeight: CGFloat = 28
+            let wingHeight: CGFloat = NotchPopoverStyle.wingHeight
             let wingY = targetRect.height - topCameraHeight + (topCameraHeight - wingHeight) / 2
             let leftMinX: CGFloat = 26
             let leftMaxX = max(leftMinX, targetRect.width / 2 - notchWidth / 2 - 12)
@@ -1862,7 +2406,7 @@ final class StudioSimulator: NSPanel {
 
         let width = max(1, targetRect.width - horizontalInset * 2)
         let compactStripAllowance = compact ? min(CGFloat(176), max(0, width - 1)) : 0
-        let face = NSRect(x: horizontalInset, y: bottomInset, width: max(1, width - compactStripAllowance), height: 30)
+        let face = NSRect(x: horizontalInset, y: bottomInset, width: max(1, width - compactStripAllowance), height: NotchPopoverStyle.mainControlHeight)
         (host ?? row)?.isHidden = expanded
         if let host {
             faceWidth?.constant = face.width
@@ -1871,15 +2415,20 @@ final class StudioSimulator: NSPanel {
         } else {
             row?.frame = face
             row?.needsLayout = true
+            row?.layoutSubtreeIfNeeded()
+        }
+        if let mainView = host ?? row {
+            assignVisualRoles(in: mainView, defaultRole: .mainRowAction)
+            enforceMainRowMinimums(in: row ?? mainView)
         }
         if let strip {
             if expanded {
-                strip.frame = NSRect(x: horizontalInset, y: bottomInset, width: width, height: 30)
+                strip.frame = NSRect(x: horizontalInset, y: bottomInset, width: width, height: NotchPopoverStyle.mainControlHeight)
             } else {
-                let gapBeforeStrip: CGFloat = compactStripAllowance > 4 ? 6 : 0
+                let gapBeforeStrip: CGFloat = compactStripAllowance > 4 ? NotchPopoverStyle.controlSpacing : 0
                 let stripWidth = max(1, compactStripAllowance - gapBeforeStrip)
                 let stripX = max(horizontalInset, horizontalInset + width - stripWidth)
-                strip.frame = NSRect(x: stripX, y: bottomInset, width: stripWidth, height: 30)
+                strip.frame = NSRect(x: stripX, y: bottomInset, width: stripWidth, height: NotchPopoverStyle.mainControlHeight)
             }
             let gap: CGFloat = expanded ? 5 : 3
             let count = max(1, strip.subviews.count)
@@ -1887,37 +2436,177 @@ final class StudioSimulator: NSPanel {
             for (index, button) in strip.subviews.enumerated() {
                 let x = (CGFloat(index) * step).rounded()
                 let end = (CGFloat(index + 1) * step).rounded()
-                button.frame = NSRect(x: x, y: 0, width: max(1, end - x - gap), height: 30)
+                button.frame = NSRect(x: x, y: 0, width: max(1, end - x - gap), height: NotchPopoverStyle.mainControlHeight)
             }
         }
         contentContainer.layoutSubtreeIfNeeded()
         surface.layoutSubtreeIfNeeded()
     }
 
+    private func assignVisualRoles(in root: NSView, defaultRole: NotchControlVisualRole) {
+        if let button = root as? CustomHeightButton,
+           let item = (button.cell as? CustomButtonCell)?.parentItem {
+            // Keep placement role intact; CustomButtonCell gives transient isNotchSelected priority for chrome.
+            if defaultRole == .mainRowAction && Self.isTelemetryDisplayItem(item) {
+                item.isNotchStatusDisplay = true
+                item.notchVisualRole = .statusDisplay
+            } else if item.isNotchStatusDisplay && defaultRole == .mainRowAction {
+                item.notchVisualRole = .statusDisplay
+            } else {
+                item.notchVisualRole = defaultRole
+            }
+            if defaultRole == .wingAction || defaultRole == .mainRowAction {
+                button.lineBreakMode = .byTruncatingTail
+            }
+        }
+        for child in root.subviews {
+            assignVisualRoles(in: child, defaultRole: defaultRole)
+        }
+    }
+
+    private static func isTelemetryDisplayItem(_ item: CustomButtonTouchBarItem) -> Bool {
+        item is CPUBarItem
+            || item is SystemMetricBarItem
+            || item is SystemMonitorBarItem
+            || item is BoardTemperatureBarItem
+            || item is NetworkBarItem
+    }
+
+    private struct ControlWidthSpec {
+        let naturalWidth: CGFloat
+        let minimumWidth: CGFloat
+    }
+
+    private static func widthSpec(for view: NSView) -> ControlWidthSpec {
+        var natural = view.fittingSize.width
+        if !natural.isFinite || natural <= 1 { natural = view.intrinsicContentSize.width }
+        if !natural.isFinite || natural <= 1 { natural = view.frame.width }
+        if !natural.isFinite || natural <= 1 { natural = NotchPopoverStyle.minIconControlWidth }
+        natural = ceil(natural)
+
+        let minIcon = NotchPopoverStyle.minIconControlWidth
+        if let button = view as? CustomHeightButton {
+            if (button.cell as? CustomButtonCell)?.parentItem is MusicBarItem {
+                return ControlWidthSpec(naturalWidth: natural, minimumWidth: min(natural, 64))
+            }
+            let hasTitle = button.attributedTitle.length > 0
+            let hasImage = button.image != nil
+            if hasTitle {
+                let minText = hasImage ? CGFloat(48) : CGFloat(40)
+                return ControlWidthSpec(naturalWidth: max(natural, minText), minimumWidth: min(max(natural, minText), minText))
+            }
+            let iconWidth = max(natural, minIcon)
+            return ControlWidthSpec(naturalWidth: iconWidth, minimumWidth: minIcon)
+        }
+        if let button = view as? NSButton {
+            let hasTitle = !button.title.isEmpty
+            let minW: CGFloat = hasTitle ? 40 : minIcon
+            return ControlWidthSpec(naturalWidth: max(natural, minW), minimumWidth: min(max(natural, minW), minW))
+        }
+        if view is NotchFileShelfView {
+            return ControlWidthSpec(naturalWidth: natural, minimumWidth: min(natural, 34))
+        }
+        if let stack = view as? NSStackView, !stack.arrangedSubviews.isEmpty {
+            let childSpecs = stack.arrangedSubviews.map { widthSpec(for: $0) }
+            let spacing = stack.spacing * CGFloat(max(0, childSpecs.count - 1))
+            let minSum = childSpecs.reduce(0) { $0 + $1.minimumWidth } + spacing
+            return ControlWidthSpec(naturalWidth: max(natural, minSum), minimumWidth: minSum)
+        }
+        // Opaque custom view (no button/stack semantics) keeps its intrinsic width so overflow stays explicit.
+        return ControlWidthSpec(naturalWidth: natural, minimumWidth: natural)
+    }
+
     private func reflowWingContainers() {
         guard isNotchMode, isNotchOpen, !leftWingContainer.isHidden || !rightWingContainer.isHidden else { return }
-        let wingHeight: CGFloat = 28
+        let wingHeight: CGFloat = NotchPopoverStyle.wingHeight
         layoutWingContainer(leftWingContainer, items: leftWingItems, alignRight: false, height: wingHeight)
         layoutWingContainer(rightWingContainer, items: rightWingItems, alignRight: true, height: wingHeight)
     }
 
     private func layoutWingContainer(_ container: NSView, items: [NSTouchBarItem], alignRight: Bool, height: CGFloat) {
         let views = items.compactMap(\.view).filter { $0.superview === container }
-        let spacing: CGFloat = 6
-        let widths: [CGFloat] = views.map { view in
-            var w = view.fittingSize.width
-            if !w.isFinite || w <= 1 { w = view.intrinsicContentSize.width }
-            if !w.isFinite || w <= 1 { w = view.frame.width }
-            if !w.isFinite || w <= 1 { w = 28 }
-            return ceil(w)
+        for view in views {
+            assignVisualRoles(in: view, defaultRole: .wingAction)
         }
-        let totalWidth = widths.reduce(0, +) + spacing * CGFloat(max(0, widths.count - 1))
-        let freeSpace = max(0, container.bounds.width - totalWidth)
+        let spacing: CGFloat = NotchPopoverStyle.controlSpacing
+        let available = max(0, container.bounds.width)
+        let specs = views.map { Self.widthSpec(for: $0) }
+        var widths = specs.map(\.naturalWidth)
+        let totalSpacing = spacing * CGFloat(max(0, views.count - 1))
+        let totalNatural = widths.reduce(0, +) + totalSpacing
+
+        // Proportionally shrink flexible wing items down to safe minimums before allowing overflow.
+        if totalNatural > available && !views.isEmpty {
+            var excess = totalNatural - available
+            let flex = zip(specs.map(\.naturalWidth), specs.map(\.minimumWidth)).map { max(0, $0 - $1) }
+            let totalFlex = flex.reduce(0, +)
+            if totalFlex > 0 {
+                for i in widths.indices where flex[i] > 0 {
+                    let cut = min(flex[i], floor(excess * (flex[i] / totalFlex)))
+                    widths[i] -= cut
+                }
+                excess = (widths.reduce(0, +) + totalSpacing) - available
+                if excess > 0 {
+                    for i in widths.indices where excess > 0 {
+                        let room = max(0, widths[i] - specs[i].minimumWidth)
+                        if room > 0 {
+                            let take = min(room, excess)
+                            widths[i] -= take
+                            excess -= take
+                        }
+                    }
+                }
+            }
+        }
+
+        let finalTotalWidth = widths.reduce(0, +) + totalSpacing
+        let freeSpace = max(0, available - finalTotalWidth)
         if alignRight { deck.rightSpace = freeSpace } else { deck.leftSpace = freeSpace }
         var x: CGFloat = alignRight ? freeSpace : 0
         for (view, width) in zip(views, widths) {
             view.frame = NSRect(x: floor(x), y: 0, width: width, height: height)
             x += width + spacing
+        }
+    }
+
+    /// Prevents icon-only / transport buttons (Previous, Play/Pause, Next) in the main row
+    /// from collapsing into unreadable slivers while preserving saved X positions and alignment lanes.
+    private func enforceMainRowMinimums(in rowView: NSView) {
+        let subviews = rowView.subviews.filter { !$0.isHidden }
+        guard !subviews.isEmpty, rowView.bounds.width > 0 else { return }
+
+        // Ensure nested transport stacks keep each icon-only button >= 30pt wide.
+        for subview in subviews {
+            StudioPositionedView.enforceNestedIconMinimums(in: subview)
+        }
+
+        let ordered = subviews.sorted { $0.frame.minX < $1.frame.minX }
+        let entries = ordered.map { view -> StudioPositionedView.MinimumWidthEntry in
+            let spec = Self.widthSpec(for: view)
+            let isProtectedIcon: Bool
+            if let btn = view as? CustomHeightButton {
+                isProtectedIcon = btn.attributedTitle.length == 0 && btn.image != nil
+            } else if let stack = view as? NSStackView {
+                isProtectedIcon = stack.arrangedSubviews.contains {
+                    ($0 as? NSButton).map { $0.title.isEmpty && $0.image != nil } ?? false
+                }
+            } else {
+                isProtectedIcon = false
+            }
+            return StudioPositionedView.MinimumWidthEntry(
+                frame: view.frame,
+                minimumWidth: spec.minimumWidth,
+                isProtectedIcon: isProtectedIcon
+            )
+        }
+
+        guard let resolved = StudioPositionedView.resolveClusterFrames(
+            entries,
+            availableWidth: rowView.bounds.width
+        ) else { return }
+
+        for (view, frame) in zip(ordered, resolved) {
+            view.frame = frame
         }
     }
 
@@ -2024,8 +2713,12 @@ final class StudioSimulator: NSPanel {
     }
 
     func clear() {
+        lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+        activeFileDragChangeCount = nil
+        setShelfDragHighlights(false)
         _ = finishEditorDrag(cancelled: true)
         cancelTimers()
+        minimumCollapseDeadline = 0
         removeAllMonitors()
         hotKeyManager?.unregister()
         isNotchOpen = false
@@ -2035,6 +2728,11 @@ final class StudioSimulator: NSPanel {
         highlightStudioSelection(nil)
         isMouseInHotzone = false
         summonedByHotkey = false
+        lastHotkeyExpandAt = 0
+        approvalGraceUntil = 0
+        NotchPopoverRegistry.shared.closeAllPopovers()
+        NotificationCenter.default.post(name: Notification.Name("StudioSimulatorDidClose"), object: self)
+        childWindows?.filter(\.isVisible).forEach { $0.close() }
         if isPinned {
             isPinned = false
             NotificationCenter.default.post(

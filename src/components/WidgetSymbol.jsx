@@ -63,6 +63,8 @@ const symbols = {
   notchKeepAwake:'M4 9h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9Zm12 1h2a2.5 2.5 0 0 1 0 5h-2M8 5c0-1 1-1.5 1-2.5M12 5c0-1 1-1.5 1-2.5',
   notchRunawayAlert:'M12.5 3c2.5 3 5.5 5.5 5.5 9.5a6 6 0 1 1-12 0c0-2.4 1.2-4.5 2.8-6 .2 1.6 1.2 2.5 2.2 2.5 0-2.6.8-4.5 1.5-6Z',
   notchMeetingMode:'M3 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm14 3.5 6-3.5v10l-6-3.5',
+  notchColorPicker:'M19 5a2.83 2.83 0 0 0-4 0l-1.5 1.5-1.5-1.5-1.4 1.4 1.5 1.5-6.6 6.6V18h3.5l6.6-6.6 1.5 1.5 1.4-1.4-1.5-1.5L19 9a2.83 2.83 0 0 0 0-4ZM3 21l2.5-2.5',
+  notchConvert:'M20 8H4m0 0 4-4M4 8l4 4M4 16h16m0 0-4-4m4 4-4 4',
 };
 export default function WidgetSymbol({name,size=22}) {
   if (name === 'study' || name === 'work') return <StudioIcon name={name} size={size}/>;

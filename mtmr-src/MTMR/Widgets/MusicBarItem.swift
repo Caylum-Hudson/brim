@@ -224,7 +224,7 @@ private final class SmoothMarqueeView: NSView {
     }
 }
 
-class MusicBarItem: CustomButtonTouchBarItem {
+class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     private enum Player: String {
         case Music = "com.apple.Music"
         case iTunes = "com.apple.iTunes"
@@ -254,6 +254,11 @@ class MusicBarItem: CustomButtonTouchBarItem {
     private var _isUpdating = false
     private let queryQueue = DispatchQueue(label: "com.toxblh.mtmr.music.query", qos: .utility)
     private let iconSize = NSSize(width: 21, height: 21)
+    private var popover: NSPopover?
+    private var notificationObservers: [NSObjectProtocol] = []
+    private var distributedObservers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var lowPowerSkipTick = false
 
     override var studioNaturalContentWidth: CGFloat {
         return (songTitle?.isEmpty == false) ? 152 : 44
@@ -280,7 +285,14 @@ class MusicBarItem: CustomButtonTouchBarItem {
         }
 
         actions = [
-            ItemAction(trigger: .singleTap) { [weak self] in self?.playPause() },
+            ItemAction(trigger: .singleTap) { [weak self] in
+                guard let self else { return }
+                if self.view.window is StudioSimulator {
+                    self.toggleNowPlayingPopover()
+                } else {
+                    self.playPause()
+                }
+            },
             ItemAction(trigger: .doubleTap) { [weak self] in self?.previousTrack() },
             ItemAction(trigger: .longTap) { [weak self] in self?.nextTrack() }
         ]
@@ -322,11 +334,62 @@ class MusicBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
+        if let vc = popover?.contentViewController as? NotchNowPlayingPopoverViewController {
+            vc.teardownLiveUpdates()
+        }
+        if let pop = popover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+            popover = nil
+        }
         stateLock.lock()
         _isInvalidated = true
         stateLock.unlock()
+        for token in notificationObservers { NotificationCenter.default.removeObserver(token) }
+        for token in distributedObservers { DistributedNotificationCenter.default().removeObserver(token) }
+        for token in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+        notificationObservers.removeAll()
+        distributedObservers.removeAll()
+        workspaceObservers.removeAll()
         pollTimer?.invalidate()
         pollTimer = nil
+    }
+
+    private func toggleNowPlayingPopover() {
+        if let popover, popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        guard view.window != nil else { return }
+        let vc = NotchNowPlayingPopoverViewController()
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.animates = true
+        pop.delegate = self
+        pop.appearance = NSAppearance(named: .darkAqua)
+        pop.contentSize = NSSize(width: 304, height: 144)
+        pop.contentViewController = vc
+        vc.hostPopover = pop
+        popover = pop
+        pop.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+        NotchPopoverRegistry.shared.register(pop, activity: .quickPopover)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        let closed = notification.object as? NSPopover
+        if let closed {
+            NotchPopoverRegistry.shared.unregister(closed)
+            if let vc = closed.contentViewController as? NotchNowPlayingPopoverViewController {
+                vc.teardownLiveUpdates()
+            }
+        }
+        if closed == nil || closed === popover {
+            if let vc = popover?.contentViewController as? NotchNowPlayingPopoverViewController {
+                vc.teardownLiveUpdates()
+            }
+            popover = nil
+        }
     }
 
     private func isPlayerRunning(_ ident: Player) -> Bool {
@@ -456,11 +519,60 @@ class MusicBarItem: CustomButtonTouchBarItem {
     }
 
     func refreshAndSchedule() {
-        pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            self?.updatePlayer()
+        if distributedObservers.isEmpty {
+            let dnc = DistributedNotificationCenter.default()
+            for name in [
+                "com.spotify.client.PlaybackStateChanged",
+                "com.apple.Music.playerInfo",
+                "com.apple.iTunes.playerInfo",
+            ] {
+                distributedObservers.append(dnc.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                    self?.updatePlayer()
+                })
+            }
         }
+        if notificationObservers.isEmpty {
+            notificationObservers.append(NotificationCenter.default.addObserver(forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.updatePlayer()
+            })
+        }
+        if workspaceObservers.isEmpty {
+            let wnc = NSWorkspace.shared.notificationCenter
+            for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+                workspaceObservers.append(wnc.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                    guard let self,
+                          let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                          let bid = app.bundleIdentifier,
+                          self.playerBundleIdentifiers.contains(where: { $0.rawValue == bid }) else { return }
+                    self.updatePlayer()
+                })
+            }
+        }
+        pollTimer?.invalidate()
+        // Fallback polling for browser tabs / VOX; gated by BrimActivityGate so idle CPU stays 0% when collapsed/asleep.
+        let pollStep = max(interval, 2.0)
+        pollTimer = Timer.scheduledTimer(withTimeInterval: pollStep, repeats: true) { [weak self] _ in
+            guard let self, BrimActivityGate.shared.shouldPoll() else { return }
+            if BrimActivityGate.shared.isLowPowerMode {
+                self.lowPowerSkipTick.toggle()
+                if self.lowPowerSkipTick { return }
+            } else {
+                self.lowPowerSkipTick = false
+            }
+            guard self.hasAnyRunningPlayer() else {
+                if self.songTitle?.isEmpty == false {
+                    self.updatePlayer()
+                }
+                return
+            }
+            self.updatePlayer()
+        }
+        pollTimer?.tolerance = 0.5
         updatePlayer()
+    }
+
+    private func hasAnyRunningPlayer() -> Bool {
+        playerBundleIdentifiers.contains { isPlayerRunning($0) }
     }
 
     func updatePlayer() {
@@ -579,6 +691,9 @@ class MusicBarItem: CustomButtonTouchBarItem {
 
 @objc protocol SpotifyApplication {
     @objc optional var currentTrack: SpotifyTrack { get }
+    @objc optional var playerState: OSType { get }
+    @objc optional var playerPosition: Double { get }
+    @objc optional func setPlayerPosition(_ playerPosition: Double)
     @objc optional func nextTrack()
     @objc optional func previousTrack()
     @objc optional func playpause()
@@ -589,6 +704,8 @@ extension SBApplication: SpotifyApplication {}
 @objc protocol SpotifyTrack {
     @objc optional var artist: String { get }
     @objc optional var name: String { get }
+    @objc optional var duration: Int { get }
+    @objc optional var artworkUrl: String { get }
 }
 
 extension SBObject: SpotifyTrack {}
@@ -634,6 +751,9 @@ extension iTunesApplication {
 
 @objc protocol MusicApplication {
     @objc optional var currentTrack: MusicTrack { get }
+    @objc optional var playerState: OSType { get }
+    @objc optional var playerPosition: Double { get }
+    @objc optional func setPlayerPosition(_ playerPosition: Double)
     @objc optional func playpause()
     @objc optional func nextTrack()
     @objc optional func previousTrack()
@@ -644,9 +764,18 @@ extension SBApplication: MusicApplication {}
 @objc protocol MusicTrack {
     @objc optional var artist: String { get }
     @objc optional var name: String { get }
+    @objc optional var duration: Double { get }
+    @objc optional func artworks() -> SBElementArray
 }
 
 extension SBObject: MusicTrack {}
+
+@objc protocol MusicArtwork {
+    @objc optional var rawData: Any { get }
+    @objc optional var data: NSImage { get }
+}
+
+extension SBObject: MusicArtwork {}
 
 extension MusicApplication {
     var title: String {

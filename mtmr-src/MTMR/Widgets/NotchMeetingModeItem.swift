@@ -8,6 +8,7 @@
 //  - 1-Click Screen-Share Safe Mode (hide Desktop icons + enable Do Not Disturb, auto-restores)
 //
 
+import Carbon
 import Cocoa
 import CoreAudio
 import CoreMediaIO
@@ -69,6 +70,9 @@ enum MeetingLinkExtractor {
     ]
 
     static func providerName(for url: URL) -> String? {
+        if url.scheme?.lowercased() == "zoommtg" {
+            return "Zoom"
+        }
         guard let host = url.host?.lowercased() else { return nil }
         for entry in providers {
             if host == entry.suffix || host.hasSuffix("." + entry.suffix) {
@@ -78,9 +82,16 @@ enum MeetingLinkExtractor {
         return nil
     }
 
+    private static func validatedMeetingURL(_ url: URL) -> URL? {
+        if url.scheme?.lowercased() == "zoommtg" {
+            return url
+        }
+        return StudioStore.allowedURL(url.absoluteString)
+    }
+
     static func extract(url: URL?, location: String?, notes: String?) -> ExtractedMeetingLink? {
         var candidates: [URL] = []
-        if let url, let safe = StudioStore.allowedURL(url.absoluteString) {
+        if let url, let safe = validatedMeetingURL(url) {
             candidates.append(safe)
         }
         for field in [location, notes] {
@@ -104,7 +115,7 @@ enum MeetingLinkExtractor {
         var found: [URL] = []
         detector.enumerateMatches(in: text, options: [], range: range) { result, _, _ in
             guard let url = result?.url,
-                  let safe = StudioStore.allowedURL(url.absoluteString) else { return }
+                  let safe = validatedMeetingURL(url) else { return }
             found.append(safe)
         }
         return found
@@ -125,6 +136,8 @@ final class MeetingHardwareMonitor {
     private static let audioQueue = DispatchQueue(label: "nz.caylum.brim.meetingHardware", qos: .utility)
 
     var onChange: ((CallHardwareState) -> Void)?
+    private let listenerLock = NSLock()
+    private var isInvalidated = false
     private var defaultInputListener: AudioObjectPropertyListenerBlock?
     private var observedDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
     private var runningListener: AudioObjectPropertyListenerBlock?
@@ -171,7 +184,14 @@ final class MeetingHardwareMonitor {
                 }
             }
             let state = self.readStateSync()
-            DispatchQueue.main.async { completion(state) }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: .brimMicMuteStateDidChange,
+                    object: self,
+                    userInfo: ["muted": state.isMicMuted]
+                )
+                completion(state)
+            }
         }
     }
 
@@ -216,15 +236,28 @@ final class MeetingHardwareMonitor {
             self?.notifyChange()
         }
         if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, Self.audioQueue, block) == noErr {
-            defaultInputListener = block
+            listenerLock.lock()
+            let invalidated = isInvalidated
+            if !invalidated {
+                defaultInputListener = block
+            }
+            listenerLock.unlock()
+            if invalidated {
+                AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, Self.audioQueue, block)
+            }
         }
     }
 
     private func rebindInputDeviceListeners() {
         removeDeviceListeners()
-        guard let deviceID = Self.defaultInputDeviceID() else { return }
-        observedDeviceID = deviceID
+        listenerLock.lock()
+        let alreadyInvalidated = isInvalidated
+        listenerLock.unlock()
+        guard !alreadyInvalidated else { return }
 
+        guard let deviceID = Self.defaultInputDeviceID() else { return }
+
+        var newRunning: AudioObjectPropertyListenerBlock?
         var runAddr = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -234,9 +267,10 @@ final class MeetingHardwareMonitor {
             self?.notifyChange()
         }
         if AudioObjectAddPropertyListenerBlock(deviceID, &runAddr, Self.audioQueue, runBlock) == noErr {
-            runningListener = runBlock
+            newRunning = runBlock
         }
 
+        var newMute: AudioObjectPropertyListenerBlock?
         var muteAddr = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyMute,
             mScope: kAudioDevicePropertyScopeInput,
@@ -247,10 +281,11 @@ final class MeetingHardwareMonitor {
                 self?.notifyChange()
             }
             if AudioObjectAddPropertyListenerBlock(deviceID, &muteAddr, Self.audioQueue, muteBlock) == noErr {
-                muteListener = muteBlock
+                newMute = muteBlock
             }
         }
 
+        var newVolume: AudioObjectPropertyListenerBlock?
         var volAddr = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyVolumeScalar,
             mScope: kAudioDevicePropertyScopeInput,
@@ -261,54 +296,87 @@ final class MeetingHardwareMonitor {
                 self?.notifyChange()
             }
             if AudioObjectAddPropertyListenerBlock(deviceID, &volAddr, Self.audioQueue, volBlock) == noErr {
-                volumeListener = volBlock
+                newVolume = volBlock
+            }
+        }
+
+        listenerLock.lock()
+        let invalidatedDuringInstall = isInvalidated
+        if !invalidatedDuringInstall {
+            observedDeviceID = deviceID
+            runningListener = newRunning
+            muteListener = newMute
+            volumeListener = newVolume
+        }
+        listenerLock.unlock()
+
+        if invalidatedDuringInstall {
+            if let block = newRunning {
+                AudioObjectRemovePropertyListenerBlock(deviceID, &runAddr, Self.audioQueue, block)
+            }
+            if let block = newMute {
+                AudioObjectRemovePropertyListenerBlock(deviceID, &muteAddr, Self.audioQueue, block)
+            }
+            if let block = newVolume {
+                AudioObjectRemovePropertyListenerBlock(deviceID, &volAddr, Self.audioQueue, block)
             }
         }
     }
 
     private func removeDeviceListeners() {
+        listenerLock.lock()
         let dev = observedDeviceID
+        let runBlock = runningListener
+        let muteBlock = muteListener
+        let volBlock = volumeListener
+        observedDeviceID = AudioObjectID(kAudioObjectUnknown)
+        runningListener = nil
+        muteListener = nil
+        volumeListener = nil
+        listenerLock.unlock()
+
         guard dev != AudioObjectID(kAudioObjectUnknown) else { return }
-        if let block = runningListener {
+        if let block = runBlock {
             var addr = AudioObjectPropertyAddress(
                 mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
                 mScope: kAudioObjectPropertyScopeGlobal,
                 mElement: kAudioObjectPropertyElementMain
             )
             AudioObjectRemovePropertyListenerBlock(dev, &addr, Self.audioQueue, block)
-            runningListener = nil
         }
-        if let block = muteListener {
+        if let block = muteBlock {
             var addr = AudioObjectPropertyAddress(
                 mSelector: kAudioDevicePropertyMute,
                 mScope: kAudioDevicePropertyScopeInput,
                 mElement: kAudioObjectPropertyElementMain
             )
             AudioObjectRemovePropertyListenerBlock(dev, &addr, Self.audioQueue, block)
-            muteListener = nil
         }
-        if let block = volumeListener {
+        if let block = volBlock {
             var addr = AudioObjectPropertyAddress(
                 mSelector: kAudioDevicePropertyVolumeScalar,
                 mScope: kAudioDevicePropertyScopeInput,
                 mElement: kAudioObjectPropertyElementMain
             )
             AudioObjectRemovePropertyListenerBlock(dev, &addr, Self.audioQueue, block)
-            volumeListener = nil
         }
-        observedDeviceID = AudioObjectID(kAudioObjectUnknown)
     }
 
     private func removeAllListeners() {
+        listenerLock.lock()
+        isInvalidated = true
+        let defaultBlock = defaultInputListener
+        defaultInputListener = nil
+        listenerLock.unlock()
+
         removeDeviceListeners()
-        if let block = defaultInputListener {
+        if let block = defaultBlock {
             var addr = AudioObjectPropertyAddress(
                 mSelector: kAudioHardwarePropertyDefaultInputDevice,
                 mScope: kAudioObjectPropertyScopeGlobal,
                 mElement: kAudioObjectPropertyElementMain
             )
             AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, Self.audioQueue, block)
-            defaultInputListener = nil
         }
     }
 
@@ -451,27 +519,260 @@ final class MeetingHardwareMonitor {
     }
 }
 
-// MARK: - Screen-Share Safe Mode Controller (0% Idle CPU, Clean Restore)
+// MARK: - Optional Auto-Pause / Resume Media (Spotify & Apple Music)
+
+final class MeetingMediaPauser {
+    static let shared = MeetingMediaPauser()
+    static let enabledDefaultsKey = "brim.meetingMode.autoPauseMedia"
+
+    private let scriptQueue = DispatchQueue(label: "nz.caylum.brim.meetingMedia", qos: .utility)
+    private var pausedBundleIDs: Set<String> = []
+
+    var isEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.enabledDefaultsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.enabledDefaultsKey) }
+    }
+
+    private init() {}
+
+    func pausePlayingMediaIfEnabled() {
+        guard isEnabled else { return }
+        let runningIDs = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
+        let targets = ["com.spotify.client", "com.apple.Music"].filter { runningIDs.contains($0) }
+        guard !targets.isEmpty else { return }
+
+        scriptQueue.async { [weak self] in
+            var newlyPaused: Set<String> = []
+            for bundleID in targets {
+                let appName = bundleID == "com.spotify.client" ? "Spotify" : "Music"
+                let script = """
+                tell application "\(appName)"
+                    if it is running and player state is playing then
+                        pause
+                        return true
+                    end if
+                end tell
+                return false
+                """
+                if let result = Self.runAppleScript(script), result.booleanValue {
+                    newlyPaused.insert(bundleID)
+                }
+            }
+            if !newlyPaused.isEmpty {
+                DispatchQueue.main.async {
+                    self?.pausedBundleIDs.formUnion(newlyPaused)
+                }
+            }
+        }
+    }
+
+    func resumePausedMediaIfNeeded() {
+        let toResume = pausedBundleIDs
+        pausedBundleIDs.removeAll()
+        guard isEnabled, !toResume.isEmpty else { return }
+
+        let runningIDs = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
+        let activeTargets = toResume.filter { runningIDs.contains($0) }
+        guard !activeTargets.isEmpty else { return }
+
+        scriptQueue.async {
+            for bundleID in activeTargets {
+                let appName = bundleID == "com.spotify.client" ? "Spotify" : "Music"
+                let script = """
+                tell application "\(appName)"
+                    if it is running and player state is paused then
+                        play
+                    end if
+                end tell
+                """
+                _ = Self.runAppleScript(script)
+            }
+        }
+    }
+
+    private static func runAppleScript(_ source: String) -> NSAppleEventDescriptor? {
+        guard let appleScript = NSAppleScript(source: source) else { return nil }
+        var errorDict: NSDictionary?
+        let descriptor = appleScript.executeAndReturnError(&errorDict)
+        if errorDict != nil {
+            return nil
+        }
+        return descriptor
+    }
+}
+
+// MARK: - Optional Global Mic-Mute Hotkey (⌥⇧M, Opt-In via Carbon)
+
+final class MeetingMicHotKeyManager {
+    static let shared = MeetingMicHotKeyManager()
+    static let enabledDefaultsKey = "brim.meetingMode.micHotkeyEnabled"
+    private static let hotKeySignature: OSType = 0x424D4943 // "BMIC"
+    private static let hotKeyID: UInt32 = 1
+
+    private var hotKeyRef: EventHotKeyRef?
+    private var eventHandlerRef: EventHandlerRef?
+
+    var isEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.enabledDefaultsKey) }
+        set {
+            if newValue {
+                let ok = register()
+                UserDefaults.standard.set(ok, forKey: Self.enabledDefaultsKey)
+            } else {
+                unregister()
+                UserDefaults.standard.set(false, forKey: Self.enabledDefaultsKey)
+            }
+        }
+    }
+
+    private init() {
+        if isEnabled {
+            if !register() {
+                UserDefaults.standard.set(false, forKey: Self.enabledDefaultsKey)
+            }
+        }
+    }
+
+    deinit {
+        unregister()
+    }
+
+    @discardableResult
+    func register() -> Bool {
+        if hotKeyRef != nil { return true }
+        if eventHandlerRef == nil {
+            var eventType = EventTypeSpec(
+                eventClass: OSType(kEventClassKeyboard),
+                eventKind: UInt32(kEventHotKeyPressed)
+            )
+            let callback: EventHandlerUPP = { _, event, _ in
+                guard let event else { return OSStatus(eventNotHandledErr) }
+                var incomingID = EventHotKeyID()
+                let status = GetEventParameter(
+                    event,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &incomingID
+                )
+                guard status == noErr,
+                      incomingID.signature == MeetingMicHotKeyManager.hotKeySignature,
+                      incomingID.id == MeetingMicHotKeyManager.hotKeyID else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                DispatchQueue.main.async {
+                    MicMuteBarItem.toggleSystemMicMute()
+                }
+                return noErr
+            }
+            let handlerStatus = InstallEventHandler(
+                GetApplicationEventTarget(),
+                callback,
+                1,
+                &eventType,
+                nil,
+                &eventHandlerRef
+            )
+            guard handlerStatus == noErr else {
+                eventHandlerRef = nil
+                return false
+            }
+        }
+
+        let hkID = EventHotKeyID(signature: Self.hotKeySignature, id: Self.hotKeyID)
+        let modifiers = UInt32(optionKey | shiftKey)
+        let status = RegisterEventHotKey(
+            UInt32(kVK_ANSI_M),
+            modifiers,
+            hkID,
+            GetApplicationEventTarget(),
+            0,
+            &hotKeyRef
+        )
+        guard status == noErr, hotKeyRef != nil else {
+            hotKeyRef = nil
+            return false
+        }
+        return true
+    }
+
+    func unregister() {
+        if let hotKeyRef {
+            UnregisterEventHotKey(hotKeyRef)
+            self.hotKeyRef = nil
+        }
+        if let eventHandlerRef {
+            RemoveEventHandler(eventHandlerRef)
+            self.eventHandlerRef = nil
+        }
+    }
+}
+
+// MARK: - Screen-Share Safe Mode Controller (0% Idle CPU, Crash-Safe Restore)
 
 final class ScreenShareSafeModeController {
     static let shared = ScreenShareSafeModeController()
     static let didChangeNotification = Notification.Name("BrimScreenShareSafeModeDidChange")
 
-    private static let activeKey = "nz.caylum.brim.safeMode.active"
-    private static let hidDesktopKey = "nz.caylum.brim.safeMode.hidDesktop"
-    private static let priorDndKey = "nz.caylum.brim.safeMode.priorDnd"
-    private let workQueue = DispatchQueue(label: "nz.caylum.brim.safeMode", qos: .userInitiated)
+    static let safeModeActiveKey = "brim.meetingMode.safeModeActive"
+    static let savedCreateDesktopKey = "brim.meetingMode.savedCreateDesktop"
+    static let savedDNDActiveKey = "brim.meetingMode.savedDNDActive"
 
+    private static let workQueue = DispatchQueue(label: "nz.caylum.brim.safeMode", qos: .userInitiated)
+
+    private let stateLock = NSLock()
+    private var transitionGeneration: UInt64 = 0
     private(set) var isActive: Bool = false
 
     private init() {
-        isActive = UserDefaults.standard.bool(forKey: Self.activeKey)
+        isActive = UserDefaults.standard.bool(forKey: Self.safeModeActiveKey)
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             self?.restoreSynchronouslyIfNeeded()
+        }
+    }
+
+    private func nextGeneration() -> UInt64 {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        transitionGeneration &+= 1
+        return transitionGeneration
+    }
+
+    private func currentGeneration() -> UInt64 {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return transitionGeneration
+    }
+
+    /// Call from `AppDelegate.applicationDidFinishLaunching` to restore Desktop icons & DND
+    /// if Brim crashed or was force-quit while Screen-Share Safe Mode was active.
+    static func restoreCrashedSafeModeIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: safeModeActiveKey) else { return }
+
+        _ = shared.nextGeneration()
+        let savedDND = defaults.bool(forKey: savedDNDActiveKey)
+        let hasSavedDesktop = defaults.object(forKey: savedCreateDesktopKey) != nil
+        let savedCreateDesktop = hasSavedDesktop ? defaults.bool(forKey: savedCreateDesktopKey) : true
+
+        DoNotDisturb.isEnabled = savedDND
+        defaults.set(false, forKey: safeModeActiveKey)
+        defaults.removeObject(forKey: savedCreateDesktopKey)
+        defaults.removeObject(forKey: savedDNDActiveKey)
+
+        shared.isActive = false
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+
+        if savedCreateDesktop {
+            workQueue.async {
+                setFinderCreateDesktop(true)
+            }
         }
     }
 
@@ -485,41 +786,64 @@ final class ScreenShareSafeModeController {
 
     func activate(completion: ((Bool) -> Void)? = nil) {
         guard !isActive else { completion?(true); return }
+        let generation = nextGeneration()
+        let defaults = UserDefaults.standard
         let priorDnd = DoNotDisturb.isEnabled
-        UserDefaults.standard.set(priorDnd, forKey: Self.priorDndKey)
+        defaults.set(priorDnd, forKey: Self.savedDNDActiveKey)
         DoNotDisturb.isEnabled = true
 
         isActive = true
-        UserDefaults.standard.set(true, forKey: Self.activeKey)
+        defaults.set(true, forKey: Self.safeModeActiveKey)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
+        MeetingMediaPauser.shared.pausePlayingMediaIfEnabled()
 
-        workQueue.async {
-            let currentlyShowingDesktop = Self.isFinderDesktopVisible()
-            if currentlyShowingDesktop {
-                UserDefaults.standard.set(true, forKey: Self.hidDesktopKey)
-                Self.setFinderCreateDesktop(false)
-            } else {
-                UserDefaults.standard.set(false, forKey: Self.hidDesktopKey)
+        Self.workQueue.async { [weak self] in
+            guard let self, self.currentGeneration() == generation else {
+                DispatchQueue.main.async { completion?(false) }
+                return
             }
+            let currentlyShowingDesktop = Self.isFinderDesktopVisible()
+
+            self.stateLock.lock()
+            let stillCurrent = (self.transitionGeneration == generation)
+            if stillCurrent {
+                defaults.set(currentlyShowingDesktop, forKey: Self.savedCreateDesktopKey)
+            }
+            self.stateLock.unlock()
+
+            guard stillCurrent else {
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
+
+            if currentlyShowingDesktop && self.currentGeneration() == generation {
+                Self.setFinderCreateDesktop(false)
+            }
+            let activeNow = self.currentGeneration() == generation
             DispatchQueue.main.async {
-                completion?(true)
+                completion?(activeNow)
             }
         }
     }
 
     func deactivate(completion: ((Bool) -> Void)? = nil) {
         guard isActive else { completion?(false); return }
-        let priorDnd = UserDefaults.standard.bool(forKey: Self.priorDndKey)
-        let hidDesktop = UserDefaults.standard.bool(forKey: Self.hidDesktopKey)
+        _ = nextGeneration()
+        let defaults = UserDefaults.standard
+        let priorDnd = defaults.bool(forKey: Self.savedDNDActiveKey)
+        let hasSavedDesktop = defaults.object(forKey: Self.savedCreateDesktopKey) != nil
+        let savedCreateDesktop = hasSavedDesktop ? defaults.bool(forKey: Self.savedCreateDesktopKey) : false
 
         DoNotDisturb.isEnabled = priorDnd
         isActive = false
-        UserDefaults.standard.set(false, forKey: Self.activeKey)
-        UserDefaults.standard.set(false, forKey: Self.hidDesktopKey)
+        defaults.set(false, forKey: Self.safeModeActiveKey)
+        defaults.removeObject(forKey: Self.savedCreateDesktopKey)
+        defaults.removeObject(forKey: Self.savedDNDActiveKey)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
+        MeetingMediaPauser.shared.resumePausedMediaIfNeeded()
 
-        workQueue.async {
-            if hidDesktop {
+        Self.workQueue.async {
+            if savedCreateDesktop {
                 Self.setFinderCreateDesktop(true)
             }
             DispatchQueue.main.async {
@@ -530,13 +854,18 @@ final class ScreenShareSafeModeController {
 
     private func restoreSynchronouslyIfNeeded() {
         guard isActive else { return }
-        let priorDnd = UserDefaults.standard.bool(forKey: Self.priorDndKey)
-        let hidDesktop = UserDefaults.standard.bool(forKey: Self.hidDesktopKey)
+        _ = nextGeneration()
+        let defaults = UserDefaults.standard
+        let priorDnd = defaults.bool(forKey: Self.savedDNDActiveKey)
+        let hasSavedDesktop = defaults.object(forKey: Self.savedCreateDesktopKey) != nil
+        let savedCreateDesktop = hasSavedDesktop ? defaults.bool(forKey: Self.savedCreateDesktopKey) : false
+
         DoNotDisturb.isEnabled = priorDnd
         isActive = false
-        UserDefaults.standard.set(false, forKey: Self.activeKey)
-        UserDefaults.standard.set(false, forKey: Self.hidDesktopKey)
-        if hidDesktop {
+        defaults.set(false, forKey: Self.safeModeActiveKey)
+        defaults.removeObject(forKey: Self.savedCreateDesktopKey)
+        defaults.removeObject(forKey: Self.savedDNDActiveKey)
+        if savedCreateDesktop {
             Self.setFinderCreateDesktop(true)
         }
     }
@@ -592,19 +921,26 @@ struct UpcomingMeeting {
 // MARK: - NotchMeetingModeBarItem
 
 final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
-    private let eventStore = EKEventStore()
+    /// Lazy-allocated EventKit store — only instantiated once authorized or requested by the user.
+    private var _eventStore: EKEventStore?
     private let calendarQueue = DispatchQueue(label: "nz.caylum.brim.meetingCalendar", qos: .utility)
     private let hardwareMonitor = MeetingHardwareMonitor()
 
     private var eventStoreObserver: NSObjectProtocol?
     private var openObserver: NSObjectProtocol?
     private var safeModeObserver: NSObjectProtocol?
+    private var micMuteObserver: NSObjectProtocol?
     private var scheduledTransition: DispatchWorkItem?
     private var popover: NSPopover?
     private weak var popoverVC: MeetingModePopoverViewController?
 
     private var hardwareState = CallHardwareState(isMicRunning: false, isMicMuted: false, isCameraRunning: false)
     private var upcomingMeetings: [UpcomingMeeting] = []
+
+    /// Restores Desktop icons & DND if Brim previously crashed or was force-quit in Safe Mode.
+    static func restoreCrashedSafeModeIfNeeded() {
+        ScreenShareSafeModeController.restoreCrashedSafeModeIfNeeded()
+    }
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
@@ -620,12 +956,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             guard let self else { return }
             self.hardwareState = state
             self.updateButtonSummary()
-            self.popoverVC?.update(
-                hardware: state,
-                safeMode: ScreenShareSafeModeController.shared.isActive,
-                calendarAuthorized: Self.isCalendarAuthorized(),
-                meetings: self.upcomingMeetings
-            )
+            self.pushPopoverState()
         }
         hardwareMonitor.readStateAsync { [weak self] state in
             guard let self else { return }
@@ -633,12 +964,21 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             self.updateButtonSummary()
         }
 
-        eventStoreObserver = NotificationCenter.default.addObserver(
-            forName: .EKEventStoreChanged,
-            object: eventStore,
+        micMuteObserver = NotificationCenter.default.addObserver(
+            forName: .brimMicMuteStateDidChange,
+            object: nil,
             queue: .main
-        ) { [weak self] _ in
-            self?.refreshCalendarIfAuthorized()
+        ) { [weak self] note in
+            guard let self,
+                  let muted = note.userInfo?["muted"] as? Bool,
+                  self.hardwareState.isMicMuted != muted else { return }
+            self.hardwareState = CallHardwareState(
+                isMicRunning: self.hardwareState.isMicRunning,
+                isMicMuted: muted,
+                isCameraRunning: self.hardwareState.isCameraRunning
+            )
+            self.updateButtonSummary()
+            self.pushPopoverState()
         }
 
         openObserver = NotificationCenter.default.addObserver(
@@ -656,12 +996,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         ) { [weak self] _ in
             guard let self else { return }
             self.updateButtonSummary()
-            self.popoverVC?.update(
-                hardware: self.hardwareState,
-                safeMode: ScreenShareSafeModeController.shared.isActive,
-                calendarAuthorized: Self.isCalendarAuthorized(),
-                meetings: self.upcomingMeetings
-            )
+            self.pushPopoverState()
         }
 
         refreshCalendarIfAuthorized()
@@ -675,11 +1010,53 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
     deinit {
         scheduledTransition?.cancel()
         scheduledTransition = nil
-        popover?.delegate = nil
-        popover?.close()
+        if let pop = popover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+        }
         if let eventStoreObserver { NotificationCenter.default.removeObserver(eventStoreObserver) }
         if let openObserver { NotificationCenter.default.removeObserver(openObserver) }
         if let safeModeObserver { NotificationCenter.default.removeObserver(safeModeObserver) }
+        if let micMuteObserver { NotificationCenter.default.removeObserver(micMuteObserver) }
+    }
+
+    private func ensureEventStore() -> EKEventStore {
+        if let existing = _eventStore {
+            return existing
+        }
+        let store = EKEventStore()
+        _eventStore = store
+        if eventStoreObserver == nil {
+            eventStoreObserver = NotificationCenter.default.addObserver(
+                forName: .EKEventStoreChanged,
+                object: store,
+                queue: .main
+            ) { [weak self] _ in
+                self?.refreshCalendarIfAuthorized()
+            }
+        }
+        return store
+    }
+
+    private func pushPopoverState() {
+        popoverVC?.update(
+            hardware: hardwareState,
+            safeMode: ScreenShareSafeModeController.shared.isActive,
+            calendarAuthorized: Self.isCalendarAuthorized(),
+            meetings: upcomingMeetings,
+            autoPauseMedia: MeetingMediaPauser.shared.isEnabled,
+            micHotkeyEnabled: MeetingMicHotKeyManager.shared.isEnabled
+        )
+    }
+
+    private func toggleMicMuteFromAnywhere() {
+        hardwareMonitor.toggleMicMute { [weak self] state in
+            guard let self else { return }
+            self.hardwareState = state
+            self.updateButtonSummary()
+            self.pushPopoverState()
+        }
     }
 
     static func isCalendarAuthorized() -> Bool {
@@ -695,12 +1072,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             guard let self else { return }
             self.hardwareState = state
             self.updateButtonSummary()
-            self.popoverVC?.update(
-                hardware: state,
-                safeMode: ScreenShareSafeModeController.shared.isActive,
-                calendarAuthorized: Self.isCalendarAuthorized(),
-                meetings: self.upcomingMeetings
-            )
+            self.pushPopoverState()
         }
         refreshCalendarIfAuthorized()
     }
@@ -713,12 +1085,13 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             updateButtonSummary()
             return
         }
+        let store = ensureEventStore()
         calendarQueue.async { [weak self] in
             guard let self else { return }
             let now = Date()
             let endOfWindow = Calendar.current.date(byAdding: .hour, value: 18, to: now) ?? now.addingTimeInterval(64_800)
-            let predicate = self.eventStore.predicateForEvents(withStart: now.addingTimeInterval(-3600), end: endOfWindow, calendars: nil)
-            let events = self.eventStore.events(matching: predicate)
+            let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-3600), end: endOfWindow, calendars: nil)
+            let events = store.events(matching: predicate)
                 .filter { !$0.isAllDay && $0.endDate > now }
                 .sorted { $0.startDate < $1.startDate }
 
@@ -737,31 +1110,24 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
                 self.upcomingMeetings = mapped
                 self.scheduleNextTransition(for: mapped)
                 self.updateButtonSummary()
-                self.popoverVC?.update(
-                    hardware: self.hardwareState,
-                    safeMode: ScreenShareSafeModeController.shared.isActive,
-                    calendarAuthorized: true,
-                    meetings: mapped
-                )
+                self.pushPopoverState()
             }
         }
     }
 
-    /// Schedules a single one-shot DispatchWorkItem at the next meaningful boundary (15m before start, start, or end). Zero polling.
+    /// Schedules a single one-shot DispatchWorkItem at the next meaningful boundary. Zero polling.
     private func scheduleNextTransition(for meetings: [UpcomingMeeting]) {
         scheduledTransition?.cancel()
         scheduledTransition = nil
         guard let next = meetings.first else { return }
         let now = Date()
-        let boundaries = [
-            next.startDate.addingTimeInterval(-15 * 60),
-            next.startDate.addingTimeInterval(-5 * 60),
-            next.startDate,
-            next.endDate,
-        ].filter { $0 > now.addingTimeInterval(1) }
+        let boundaryOffsets: [TimeInterval] = [-15 * 60, -10 * 60, -5 * 60, -3 * 60, -2 * 60, -1 * 60, 0]
+        var boundaries = boundaryOffsets.map { next.startDate.addingTimeInterval($0) }
+        boundaries.append(next.endDate)
+        let future = boundaries.filter { $0 > now.addingTimeInterval(1) }
 
-        guard let target = boundaries.min() else { return }
-        let delay = min(target.timeIntervalSinceNow + 1.0, 12 * 3600)
+        guard let target = future.min() else { return }
+        let delay = min(target.timeIntervalSinceNow + 0.5, 12 * 3600)
         let work = DispatchWorkItem { [weak self] in
             self?.refreshCalendarIfAuthorized()
         }
@@ -770,8 +1136,14 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
     }
 
     private func requestCalendarAccess() {
-        let handleGrant: (Bool) -> Void = { [weak self] granted in
+        let store = ensureEventStore()
+        let pop = popover
+        NotchApprovalHold.begin()
+        NotchApprovalHold.protectPopover(pop, during: true)
+        let handleGrant: (Bool) -> Void = { [weak self, weak pop] granted in
             DispatchQueue.main.async {
+                NotchApprovalHold.protectPopover(self?.popover ?? pop, during: false)
+                NotchApprovalHold.end()
                 guard let self else { return }
                 if granted {
                     self.refreshCalendarIfAuthorized()
@@ -782,9 +1154,9 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         }
 
         if #available(macOS 14.0, *) {
-            eventStore.requestFullAccessToEvents { granted, _ in handleGrant(granted) }
+            store.requestFullAccessToEvents { granted, _ in handleGrant(granted) }
         } else {
-            eventStore.requestAccess(to: .event) { granted, _ in handleGrant(granted) }
+            store.requestAccess(to: .event) { granted, _ in handleGrant(granted) }
         }
     }
 
@@ -818,9 +1190,9 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         if let next = imminent {
             let label: String
             if next.isInProgress {
-                label = next.link != nil ? "Join Now" : "In Call"
+                label = "Live"
             } else {
-                label = next.link != nil ? "Join · \(max(1, next.minutesUntilStart))m" : "In \(max(1, next.minutesUntilStart))m"
+                label = "in \(max(1, next.minutesUntilStart))m"
             }
             attributedTitle = meetingAttributedTitle(label, color: meetingAccent)
             image = meetingSymbol("video.fill", description: "Upcoming Meeting", size: 14, color: meetingAccent)
@@ -849,6 +1221,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         // Option-click directly joins an imminent meeting link if present
         if NSEvent.modifierFlags.contains(.option),
            let link = upcomingMeetings.first(where: { $0.isImminent })?.link {
+            MeetingMediaPauser.shared.pausePlayingMediaIfEnabled()
             NSWorkspace.shared.open(link.url)
             return
         }
@@ -871,34 +1244,31 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             safeMode: ScreenShareSafeModeController.shared.isActive,
             calendarAuthorized: Self.isCalendarAuthorized(),
             meetings: upcomingMeetings,
+            autoPauseMedia: MeetingMediaPauser.shared.isEnabled,
+            micHotkeyEnabled: MeetingMicHotKeyManager.shared.isEnabled,
             onToggleMicMute: { [weak self] in
-                self?.hardwareMonitor.toggleMicMute { state in
-                    self?.hardwareState = state
-                    self?.updateButtonSummary()
-                    self?.popoverVC?.update(
-                        hardware: state,
-                        safeMode: ScreenShareSafeModeController.shared.isActive,
-                        calendarAuthorized: Self.isCalendarAuthorized(),
-                        meetings: self?.upcomingMeetings ?? []
-                    )
-                }
+                self?.toggleMicMuteFromAnywhere()
             },
             onToggleSafeMode: { [weak self] in
                 ScreenShareSafeModeController.shared.toggle { _ in
                     guard let self else { return }
                     self.updateButtonSummary()
-                    self.popoverVC?.update(
-                        hardware: self.hardwareState,
-                        safeMode: ScreenShareSafeModeController.shared.isActive,
-                        calendarAuthorized: Self.isCalendarAuthorized(),
-                        meetings: self.upcomingMeetings
-                    )
+                    self.pushPopoverState()
                 }
+            },
+            onToggleAutoPauseMedia: { [weak self] enabled in
+                MeetingMediaPauser.shared.isEnabled = enabled
+                self?.pushPopoverState()
+            },
+            onToggleMicHotkey: { [weak self] enabled in
+                MeetingMicHotKeyManager.shared.isEnabled = enabled
+                self?.pushPopoverState()
             },
             onRequestCalendar: { [weak self] in
                 self?.requestCalendarAccess()
             },
             onJoinMeeting: { [weak self] url in
+                MeetingMediaPauser.shared.pausePlayingMediaIfEnabled()
                 NSWorkspace.shared.open(url)
                 self?.popover?.performClose(nil)
             }
@@ -910,44 +1280,73 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentViewController = vc
+        vc.hostPopover = pop
         popover = pop
         popoverVC = vc
         pop.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+        NotchPopoverRegistry.shared.register(pop, activity: .quickPopover)
     }
 
     func popoverDidClose(_ notification: Notification) {
-        popoverVC = nil
-        popover = nil
+        if let closed = notification.object as? NSPopover {
+            NotchPopoverRegistry.shared.unregister(closed)
+            if closed === popover {
+                popoverVC = nil
+                popover = nil
+            }
+        }
     }
 }
 
 // MARK: - Meeting Mode Popover UI
 
 private final class MeetingModePopoverViewController: NSViewController {
+    weak var hostPopover: NSPopover?
     private var hardware: CallHardwareState
     private var safeMode: Bool
     private var calendarAuthorized: Bool
     private var meetings: [UpcomingMeeting]
+    private var autoPauseMedia: Bool
+    private var micHotkeyEnabled: Bool
 
     private let onToggleMicMute: () -> Void
     private let onToggleSafeMode: () -> Void
+    private let onToggleAutoPauseMedia: (Bool) -> Void
+    private let onToggleMicHotkey: (Bool) -> Void
     private let onRequestCalendar: () -> Void
     private let onJoinMeeting: (URL) -> Void
 
+    private let joinBannerCard = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.containerRadius)
+    private let joinBannerTitle = NSTextField(labelWithString: "")
+    private let joinBannerSubtitle = NSTextField(labelWithString: "")
+    private let joinBannerButton = NotchPopoverStyle.makeActionButton(title: "Join", style: .compact)
+    private var joinBannerURL: URL?
+    private var callCardTopToHeaderConstraint: NSLayoutConstraint!
+    private var callCardTopToBannerConstraint: NSLayoutConstraint!
+
+    private let hardwareDot = NSView()
     private let hardwareStatusLabel = NSTextField(labelWithString: "")
-    private let micMuteButton = FirstMouseButton(title: "Mute Mic", target: nil, action: nil)
-    private let safeModeButton = FirstMouseButton(title: "Enable Safe Mode", target: nil, action: nil)
+    private let micMuteButton = NotchPopoverStyle.makeActionButton(title: "Mute", style: .compact)
+    private let safeModeButton = NotchPopoverStyle.makeActionButton(title: "On", style: .compact)
     private let safeModeDetailLabel = NSTextField(labelWithString: "")
+    private let autoPauseCheckbox = FirstMouseButton(checkboxWithTitle: "Auto-pause Music/Spotify on calls", target: nil, action: nil)
+    private let micHotkeyCheckbox = FirstMouseButton(checkboxWithTitle: "Mic-mute hotkey (⌥⇧M)", target: nil, action: nil)
     private let meetingsStack = NSStackView()
-    private let calendarHintLabel = NSTextField(labelWithString: "")
+    private let calendarHintLabel = NSTextField(wrappingLabelWithString: "")
+    private var calendarHintHeightConstraint: NSLayoutConstraint!
+    private var calendarHintTopConstraint: NSLayoutConstraint!
 
     init(
         hardware: CallHardwareState,
         safeMode: Bool,
         calendarAuthorized: Bool,
         meetings: [UpcomingMeeting],
+        autoPauseMedia: Bool,
+        micHotkeyEnabled: Bool,
         onToggleMicMute: @escaping () -> Void,
         onToggleSafeMode: @escaping () -> Void,
+        onToggleAutoPauseMedia: @escaping (Bool) -> Void,
+        onToggleMicHotkey: @escaping (Bool) -> Void,
         onRequestCalendar: @escaping () -> Void,
         onJoinMeeting: @escaping (URL) -> Void
     ) {
@@ -955,8 +1354,12 @@ private final class MeetingModePopoverViewController: NSViewController {
         self.safeMode = safeMode
         self.calendarAuthorized = calendarAuthorized
         self.meetings = meetings
+        self.autoPauseMedia = autoPauseMedia
+        self.micHotkeyEnabled = micHotkeyEnabled
         self.onToggleMicMute = onToggleMicMute
         self.onToggleSafeMode = onToggleSafeMode
+        self.onToggleAutoPauseMedia = onToggleAutoPauseMedia
+        self.onToggleMicHotkey = onToggleMicHotkey
         self.onRequestCalendar = onRequestCalendar
         self.onJoinMeeting = onJoinMeeting
         super.init(nibName: nil, bundle: nil)
@@ -967,75 +1370,156 @@ private final class MeetingModePopoverViewController: NSViewController {
     }
 
     override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 336, height: 288))
+        let width: CGFloat = NotchPopoverStyle.standardWidth
+        let inset = NotchPopoverStyle.contentInset
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 320))
         root.wantsLayer = true
         root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
 
-        let title = NSTextField(labelWithString: "Meeting & Screen-Share")
-        title.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        title.textColor = NSColor(white: 1.0, alpha: 0.94)
-        title.translatesAutoresizingMaskIntoConstraints = false
+        let header = NotchPopoverStyle.makeHeader(
+            title: "Meeting Mode",
+            showsDivider: true
+        )
 
-        let badge = NSTextField(labelWithString: "Local · 0% idle")
-        badge.font = NSFont.systemFont(ofSize: 10, weight: .medium)
-        badge.textColor = NSColor(white: 1.0, alpha: 0.45)
-        badge.translatesAutoresizingMaskIntoConstraints = false
+        // 0. Direct Join Banner (concentric 14pt card + 6pt button at 8pt inset)
+        joinBannerCard.layer?.backgroundColor = meetingAccent.withAlphaComponent(0.16).cgColor
+        joinBannerCard.layer?.borderWidth = 1.0
+        joinBannerCard.layer?.borderColor = meetingAccent.withAlphaComponent(0.55).cgColor
+        joinBannerCard.isHidden = true
 
-        // 1. Live Call Hardware Card
+        joinBannerTitle.font = NotchPopoverStyle.bodyMediumFont
+        joinBannerTitle.textColor = NotchPopoverStyle.primaryText
+        joinBannerTitle.lineBreakMode = .byTruncatingTail
+        joinBannerTitle.translatesAutoresizingMaskIntoConstraints = false
+
+        joinBannerSubtitle.font = NotchPopoverStyle.secondaryFont
+        joinBannerSubtitle.textColor = meetingAccent
+        joinBannerSubtitle.translatesAutoresizingMaskIntoConstraints = false
+
+        joinBannerButton.target = self
+        joinBannerButton.action = #selector(joinBannerTapped)
+        joinBannerButton.layer?.cornerRadius = NotchPopoverStyle.compactRadius
+        joinBannerButton.layer?.cornerCurve = .continuous
+        joinBannerButton.layer?.backgroundColor = meetingAccent.cgColor
+        joinBannerButton.layer?.borderWidth = 0
+        joinBannerButton.restingBackgroundColor = meetingAccent
+        joinBannerButton.hoverBackgroundColor = meetingAccent.withAlphaComponent(0.88)
+        joinBannerButton.pressedBackgroundColor = meetingAccent.withAlphaComponent(0.76)
+        joinBannerButton.restingBorderColor = .clear
+        joinBannerButton.hoverBorderColor = .clear
+        joinBannerButton.attributedTitle = NSAttributedString(
+            string: "Join",
+            attributes: [
+                .foregroundColor: NSColor.black,
+                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+            ]
+        )
+
+        joinBannerCard.addSubview(joinBannerTitle)
+        joinBannerCard.addSubview(joinBannerSubtitle)
+        joinBannerCard.addSubview(joinBannerButton)
+        NSLayoutConstraint.activate([
+            joinBannerCard.heightAnchor.constraint(equalToConstant: 46),
+            joinBannerTitle.topAnchor.constraint(equalTo: joinBannerCard.topAnchor, constant: 8),
+            joinBannerTitle.leadingAnchor.constraint(equalTo: joinBannerCard.leadingAnchor, constant: 10),
+            joinBannerTitle.trailingAnchor.constraint(lessThanOrEqualTo: joinBannerButton.leadingAnchor, constant: -8),
+            joinBannerSubtitle.topAnchor.constraint(equalTo: joinBannerTitle.bottomAnchor, constant: 1),
+            joinBannerSubtitle.leadingAnchor.constraint(equalTo: joinBannerTitle.leadingAnchor),
+            joinBannerButton.trailingAnchor.constraint(equalTo: joinBannerCard.trailingAnchor, constant: -8),
+            joinBannerButton.centerYAnchor.constraint(equalTo: joinBannerCard.centerYAnchor),
+            joinBannerButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 60),
+            joinBannerButton.heightAnchor.constraint(equalToConstant: 28),
+        ])
+
+        // 1. Live Call Hardware Card (12pt groupRadius)
         let callCard = makeCard()
-        hardwareStatusLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        hardwareDot.wantsLayer = true
+        hardwareDot.layer?.cornerRadius = 3
+        hardwareDot.translatesAutoresizingMaskIntoConstraints = false
+
+        hardwareStatusLabel.font = NotchPopoverStyle.bodyMediumFont
         hardwareStatusLabel.translatesAutoresizingMaskIntoConstraints = false
 
         micMuteButton.target = self
         micMuteButton.action = #selector(toggleMic)
-        micMuteButton.bezelStyle = .rounded
-        micMuteButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        micMuteButton.translatesAutoresizingMaskIntoConstraints = false
 
+        callCard.addSubview(hardwareDot)
         callCard.addSubview(hardwareStatusLabel)
         callCard.addSubview(micMuteButton)
         NSLayoutConstraint.activate([
             callCard.heightAnchor.constraint(equalToConstant: 40),
-            hardwareStatusLabel.leadingAnchor.constraint(equalTo: callCard.leadingAnchor, constant: 10),
+            hardwareDot.leadingAnchor.constraint(equalTo: callCard.leadingAnchor, constant: 10),
+            hardwareDot.centerYAnchor.constraint(equalTo: callCard.centerYAnchor),
+            hardwareDot.widthAnchor.constraint(equalToConstant: 6),
+            hardwareDot.heightAnchor.constraint(equalToConstant: 6),
+            hardwareStatusLabel.leadingAnchor.constraint(equalTo: hardwareDot.trailingAnchor, constant: 8),
             hardwareStatusLabel.centerYAnchor.constraint(equalTo: callCard.centerYAnchor),
+            hardwareStatusLabel.trailingAnchor.constraint(lessThanOrEqualTo: micMuteButton.leadingAnchor, constant: -8),
             micMuteButton.trailingAnchor.constraint(equalTo: callCard.trailingAnchor, constant: -8),
             micMuteButton.centerYAnchor.constraint(equalTo: callCard.centerYAnchor),
+            micMuteButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 58),
+            micMuteButton.heightAnchor.constraint(equalToConstant: 24),
         ])
 
-        // 2. Screen-Share Safe Mode Card
+        // 2. Screen-Share Safe Mode Card (12pt groupRadius)
         let safeCard = makeCard()
-        let safeTitle = NSTextField(labelWithString: "Screen-Share Safe Mode")
-        safeTitle.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
-        safeTitle.textColor = NSColor(white: 1.0, alpha: 0.92)
+        let safeTitle = NSTextField(labelWithString: "Safe Mode")
+        safeTitle.font = NotchPopoverStyle.bodyMediumFont
+        safeTitle.textColor = NotchPopoverStyle.primaryText
         safeTitle.translatesAutoresizingMaskIntoConstraints = false
 
-        safeModeDetailLabel.font = NSFont.systemFont(ofSize: 10)
-        safeModeDetailLabel.textColor = NSColor(white: 1.0, alpha: 0.55)
+        safeModeDetailLabel.font = NotchPopoverStyle.secondaryFont
+        safeModeDetailLabel.textColor = NotchPopoverStyle.secondaryText
         safeModeDetailLabel.translatesAutoresizingMaskIntoConstraints = false
 
         safeModeButton.target = self
         safeModeButton.action = #selector(toggleSafe)
-        safeModeButton.bezelStyle = .rounded
-        safeModeButton.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        safeModeButton.translatesAutoresizingMaskIntoConstraints = false
 
         safeCard.addSubview(safeTitle)
         safeCard.addSubview(safeModeDetailLabel)
         safeCard.addSubview(safeModeButton)
         NSLayoutConstraint.activate([
-            safeCard.heightAnchor.constraint(equalToConstant: 50),
+            safeCard.heightAnchor.constraint(equalToConstant: 48),
             safeTitle.topAnchor.constraint(equalTo: safeCard.topAnchor, constant: 8),
             safeTitle.leadingAnchor.constraint(equalTo: safeCard.leadingAnchor, constant: 10),
             safeModeDetailLabel.topAnchor.constraint(equalTo: safeTitle.bottomAnchor, constant: 2),
             safeModeDetailLabel.leadingAnchor.constraint(equalTo: safeTitle.leadingAnchor),
             safeModeButton.trailingAnchor.constraint(equalTo: safeCard.trailingAnchor, constant: -8),
             safeModeButton.centerYAnchor.constraint(equalTo: safeCard.centerYAnchor),
+            safeModeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 58),
+            safeModeButton.heightAnchor.constraint(equalToConstant: 24),
         ])
 
+        // 2b. Compact Options Card
+        let optionsCard = makeCard()
+        autoPauseCheckbox.target = self
+        autoPauseCheckbox.action = #selector(toggleAutoPause)
+        autoPauseCheckbox.font = NotchPopoverStyle.secondaryFont
+        autoPauseCheckbox.translatesAutoresizingMaskIntoConstraints = false
+
+        micHotkeyCheckbox.target = self
+        micHotkeyCheckbox.action = #selector(toggleMicHotkey)
+        micHotkeyCheckbox.font = NotchPopoverStyle.secondaryFont
+        micHotkeyCheckbox.translatesAutoresizingMaskIntoConstraints = false
+
+        optionsCard.addSubview(autoPauseCheckbox)
+        optionsCard.addSubview(micHotkeyCheckbox)
+        NSLayoutConstraint.activate([
+            autoPauseCheckbox.topAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 8),
+            autoPauseCheckbox.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: 10),
+            autoPauseCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
+            micHotkeyCheckbox.topAnchor.constraint(equalTo: autoPauseCheckbox.bottomAnchor, constant: 5),
+            micHotkeyCheckbox.leadingAnchor.constraint(equalTo: autoPauseCheckbox.leadingAnchor),
+            micHotkeyCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
+            micHotkeyCheckbox.bottomAnchor.constraint(equalTo: optionsCard.bottomAnchor, constant: -8),
+        ])
+
+        let sectionDivider = NotchPopoverStyle.makeDivider()
+
         // 3. Up Next Meetings Section
-        let upNextHeader = NSTextField(labelWithString: "UP NEXT (MACOS CALENDAR)")
+        let upNextHeader = NSTextField(labelWithString: "UP NEXT")
         upNextHeader.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
-        upNextHeader.textColor = NSColor(white: 1.0, alpha: 0.45)
+        upNextHeader.textColor = NotchPopoverStyle.mutedHintText
         upNextHeader.translatesAutoresizingMaskIntoConstraints = false
 
         meetingsStack.orientation = .vertical
@@ -1043,56 +1527,116 @@ private final class MeetingModePopoverViewController: NSViewController {
         meetingsStack.spacing = 6
         meetingsStack.translatesAutoresizingMaskIntoConstraints = false
 
-        calendarHintLabel.font = NSFont.systemFont(ofSize: 10)
+        calendarHintLabel.font = NotchPopoverStyle.secondaryFont
         calendarHintLabel.textColor = NSColor.systemOrange
+        calendarHintLabel.preferredMaxLayoutWidth = width - inset * 2
         calendarHintLabel.isHidden = true
         calendarHintLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        root.addSubview(title)
-        root.addSubview(badge)
+        root.addSubview(header)
+        root.addSubview(joinBannerCard)
         root.addSubview(callCard)
         root.addSubview(safeCard)
+        root.addSubview(optionsCard)
+        root.addSubview(sectionDivider)
         root.addSubview(upNextHeader)
         root.addSubview(meetingsStack)
         root.addSubview(calendarHintLabel)
 
+        callCardTopToHeaderConstraint = callCard.topAnchor.constraint(equalTo: header.bottomAnchor, constant: inset)
+        callCardTopToBannerConstraint = callCard.topAnchor.constraint(equalTo: joinBannerCard.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing)
+        calendarHintTopConstraint = calendarHintLabel.topAnchor.constraint(equalTo: meetingsStack.bottomAnchor, constant: 6)
+        calendarHintHeightConstraint = calendarHintLabel.heightAnchor.constraint(equalToConstant: 0)
+
         NSLayoutConstraint.activate([
-            title.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
-            title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            root.widthAnchor.constraint(equalToConstant: width),
 
-            badge.centerYAnchor.constraint(equalTo: title.centerYAnchor),
-            badge.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            header.topAnchor.constraint(equalTo: root.topAnchor),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
 
-            callCard.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10),
-            callCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
-            callCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            joinBannerCard.topAnchor.constraint(equalTo: header.bottomAnchor, constant: inset),
+            joinBannerCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            joinBannerCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
-            safeCard.topAnchor.constraint(equalTo: callCard.bottomAnchor, constant: 8),
-            safeCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
-            safeCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            callCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            callCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
-            upNextHeader.topAnchor.constraint(equalTo: safeCard.bottomAnchor, constant: 12),
-            upNextHeader.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            safeCard.topAnchor.constraint(equalTo: callCard.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
+            safeCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            safeCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+
+            optionsCard.topAnchor.constraint(equalTo: safeCard.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
+            optionsCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            optionsCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+
+            sectionDivider.topAnchor.constraint(equalTo: optionsCard.bottomAnchor, constant: 10),
+            sectionDivider.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sectionDivider.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+
+            upNextHeader.topAnchor.constraint(equalTo: sectionDivider.bottomAnchor, constant: 9),
+            upNextHeader.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
 
             meetingsStack.topAnchor.constraint(equalTo: upNextHeader.bottomAnchor, constant: 6),
-            meetingsStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
-            meetingsStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            meetingsStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            meetingsStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
-            calendarHintLabel.topAnchor.constraint(equalTo: meetingsStack.bottomAnchor, constant: 6),
-            calendarHintLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            calendarHintLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            calendarHintLabel.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -10),
+            calendarHintTopConstraint,
+            calendarHintHeightConstraint,
+            calendarHintLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            calendarHintLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            calendarHintLabel.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
         ])
 
         view = root
         refreshUI()
     }
 
-    func update(hardware: CallHardwareState, safeMode: Bool, calendarAuthorized: Bool, meetings: [UpcomingMeeting]) {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        updatePreferredSize()
+    }
+
+    private func updatePreferredSize() {
+        guard isViewLoaded else { return }
+        let width = NotchPopoverStyle.standardWidth
+        let inset = NotchPopoverStyle.contentInset
+        let section = NotchPopoverStyle.sectionSpacing
+        view.layoutSubtreeIfNeeded()
+        var measuredHeight = view.fittingSize.height
+        if !measuredHeight.isFinite || measuredHeight < 120 {
+            let bannerBlock: CGFloat = joinBannerCard.isHidden ? inset : (inset + 46 + section)
+            let callAndSafe: CGFloat = 40 + section + 48 + section + 46
+            let dividerAndHeader: CGFloat = 10 + NotchPopoverStyle.separatorHeight + 9 + 14 + 6
+            let meetingCount = calendarAuthorized ? min(3, meetings.count) : 1
+            let rowsHeight: CGFloat = calendarAuthorized
+                ? (meetings.isEmpty ? 64 : CGFloat(meetingCount) * 44 + CGFloat(max(0, meetingCount - 1)) * 6)
+                : 40
+            let hintHeight: CGFloat = calendarHintLabel.isHidden ? 0 : (6 + 28)
+            measuredHeight = NotchPopoverStyle.headerHeight + bannerBlock + callAndSafe + dividerAndHeader + rowsHeight + hintHeight + inset
+        }
+        NotchPopoverStyle.updatePopoverSize(
+            for: self,
+            popover: hostPopover,
+            width: width,
+            height: ceil(measuredHeight)
+        )
+    }
+
+    func update(
+        hardware: CallHardwareState,
+        safeMode: Bool,
+        calendarAuthorized: Bool,
+        meetings: [UpcomingMeeting],
+        autoPauseMedia: Bool,
+        micHotkeyEnabled: Bool
+    ) {
         self.hardware = hardware
         self.safeMode = safeMode
         self.calendarAuthorized = calendarAuthorized
         self.meetings = meetings
+        self.autoPauseMedia = autoPauseMedia
+        self.micHotkeyEnabled = micHotkeyEnabled
         guard isViewLoaded else { return }
         refreshUI()
     }
@@ -1100,79 +1644,125 @@ private final class MeetingModePopoverViewController: NSViewController {
     func showCalendarDeniedHint() {
         calendarHintLabel.stringValue = "Calendar access denied — enable in System Settings → Privacy → Calendars."
         calendarHintLabel.isHidden = false
+        calendarHintHeightConstraint.isActive = false
+        calendarHintTopConstraint.constant = 6
+        updatePreferredSize()
     }
 
     private func refreshUI() {
+        // Direct Join banner for imminent meeting with a link
+        if let imminent = meetings.first(where: { $0.isImminent && $0.link != nil }),
+           let link = imminent.link {
+            joinBannerURL = link.url
+            joinBannerTitle.stringValue = imminent.title.isEmpty ? "Upcoming Meeting" : imminent.title
+            joinBannerSubtitle.stringValue = imminent.isInProgress
+                ? "Live now · \(link.provider)"
+                : "Starts in \(max(1, imminent.minutesUntilStart))m · \(link.provider)"
+            joinBannerCard.isHidden = false
+            callCardTopToHeaderConstraint.isActive = false
+            callCardTopToBannerConstraint.isActive = true
+        } else {
+            joinBannerURL = nil
+            joinBannerCard.isHidden = true
+            callCardTopToBannerConstraint.isActive = false
+            callCardTopToHeaderConstraint.isActive = true
+        }
+
         // Call hardware state
         var activeParts: [String] = []
         if hardware.isMicRunning { activeParts.append("Mic live") }
         if hardware.isCameraRunning { activeParts.append("Cam live") }
         if hardware.isMicMuted {
-            hardwareStatusLabel.stringValue = activeParts.isEmpty ? "Mic muted" : "\(activeParts.joined(separator: " · ")) (Muted)"
-            hardwareStatusLabel.textColor = NSColor.systemRed
-            micMuteButton.title = "Unmute Mic"
-            micMuteButton.contentTintColor = NSColor.systemRed
+            hardwareDot.layer?.backgroundColor = NSColor.systemRed.cgColor
+            hardwareStatusLabel.stringValue = activeParts.isEmpty ? "Muted" : "\(activeParts.joined(separator: " · ")) · Muted"
+            hardwareStatusLabel.textColor = NotchPopoverStyle.destructiveTint
+            micMuteButton.title = "Unmute"
+            NotchPopoverStyle.styleActionButton(micMuteButton, style: .destructive)
         } else if !activeParts.isEmpty {
-            hardwareStatusLabel.stringValue = "● \(activeParts.joined(separator: " · "))"
+            hardwareDot.layer?.backgroundColor = NSColor.systemGreen.cgColor
+            hardwareStatusLabel.stringValue = activeParts.joined(separator: " · ")
             hardwareStatusLabel.textColor = NSColor.systemGreen
-            micMuteButton.title = "Mute Mic"
-            micMuteButton.contentTintColor = nil
+            micMuteButton.title = "Mute"
+            NotchPopoverStyle.styleActionButton(micMuteButton, style: .compact)
         } else {
-            hardwareStatusLabel.stringValue = "No active call · Mic idle"
-            hardwareStatusLabel.textColor = NSColor(white: 1.0, alpha: 0.72)
-            micMuteButton.title = "Mute Mic"
-            micMuteButton.contentTintColor = nil
+            hardwareDot.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.30).cgColor
+            hardwareStatusLabel.stringValue = "No active call"
+            hardwareStatusLabel.textColor = NotchPopoverStyle.secondaryText
+            micMuteButton.title = "Mute"
+            NotchPopoverStyle.styleActionButton(micMuteButton, style: .compact)
         }
 
         // Safe Mode state
         if safeMode {
-            safeModeDetailLabel.stringValue = "Active — Desktop hidden · DND enabled"
+            safeModeDetailLabel.stringValue = "Desktop hidden · DND on"
             safeModeDetailLabel.textColor = meetingAccent
             safeModeButton.title = "Turn Off"
-            safeModeButton.contentTintColor = NSColor.systemOrange
+            NotchPopoverStyle.styleActionButton(safeModeButton, style: .compact, active: true)
         } else {
-            safeModeDetailLabel.stringValue = "Hides Desktop icons + enables DND"
-            safeModeDetailLabel.textColor = NSColor(white: 1.0, alpha: 0.55)
+            safeModeDetailLabel.stringValue = "Hide Desktop · Enable DND"
+            safeModeDetailLabel.textColor = NotchPopoverStyle.secondaryText
             safeModeButton.title = "Turn On"
-            safeModeButton.contentTintColor = meetingAccent
+            NotchPopoverStyle.styleActionButton(safeModeButton, style: .compact, active: false)
+        }
+
+        // Options state
+        autoPauseCheckbox.state = autoPauseMedia ? .on : .off
+        micHotkeyCheckbox.state = micHotkeyEnabled ? .on : .off
+
+        // Only show Calendar-access guidance when permission is missing/denied
+        if calendarAuthorized {
+            calendarHintLabel.stringValue = ""
+            calendarHintLabel.isHidden = true
+            calendarHintHeightConstraint.isActive = true
+            calendarHintTopConstraint.constant = 0
         }
 
         // Calendar list
         meetingsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if !calendarAuthorized {
             let row = makeCard()
-            let note = NSTextField(labelWithString: "Reads local Calendar only · no login")
-            note.font = NSFont.systemFont(ofSize: 10.5)
-            note.textColor = NSColor(white: 1.0, alpha: 0.65)
+            let note = NSTextField(labelWithString: "Allow Calendar access for meetings")
+            note.font = NotchPopoverStyle.secondaryFont
+            note.textColor = NotchPopoverStyle.secondaryText
+            note.lineBreakMode = .byTruncatingTail
             note.translatesAutoresizingMaskIntoConstraints = false
 
-            let connectBtn = FirstMouseButton(title: "Connect", target: self, action: #selector(requestCal))
-            connectBtn.bezelStyle = .rounded
-            connectBtn.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-            connectBtn.translatesAutoresizingMaskIntoConstraints = false
+            let connectBtn = NotchPopoverStyle.makeActionButton(
+                title: "Connect",
+                style: .compact,
+                target: self,
+                action: #selector(requestCal)
+            )
 
             row.addSubview(note)
             row.addSubview(connectBtn)
             NSLayoutConstraint.activate([
-                row.heightAnchor.constraint(equalToConstant: 38),
+                row.heightAnchor.constraint(equalToConstant: 40),
                 note.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 10),
+                note.trailingAnchor.constraint(lessThanOrEqualTo: connectBtn.leadingAnchor, constant: -8),
                 note.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 connectBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
                 connectBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                connectBtn.heightAnchor.constraint(equalToConstant: 24),
             ])
             meetingsStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: meetingsStack.widthAnchor).isActive = true
+            updatePreferredSize()
             return
         }
 
         if meetings.isEmpty {
-            let empty = NSTextField(labelWithString: "No more meetings on your calendar today.")
-            empty.font = NSFont.systemFont(ofSize: 11)
-            empty.textColor = NSColor(white: 1.0, alpha: 0.50)
+            let empty = NotchPopoverStyle.makeEmptyState(
+                symbolName: "calendar",
+                title: "No more meetings today"
+            )
             meetingsStack.addArrangedSubview(empty)
+            empty.widthAnchor.constraint(equalTo: meetingsStack.widthAnchor).isActive = true
+            updatePreferredSize()
             return
         }
 
+        let imminentID = meetings.first(where: { $0.isImminent && $0.link != nil })?.title
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
         for (idx, meeting) in meetings.prefix(3).enumerated() {
@@ -1184,22 +1774,22 @@ private final class MeetingModePopoverViewController: NSViewController {
             dot.translatesAutoresizingMaskIntoConstraints = false
 
             let nameLabel = NSTextField(labelWithString: meeting.title.isEmpty ? "Untitled Event" : meeting.title)
-            nameLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-            nameLabel.textColor = NSColor(white: 1.0, alpha: 0.94)
+            nameLabel.font = NotchPopoverStyle.bodyMediumFont
+            nameLabel.textColor = NotchPopoverStyle.primaryText
             nameLabel.lineBreakMode = .byTruncatingTail
             nameLabel.translatesAutoresizingMaskIntoConstraints = false
 
             let timeText: String
             if meeting.isInProgress {
-                timeText = "Now · ends \(fmt.string(from: meeting.endDate))"
+                timeText = "Live · ends \(fmt.string(from: meeting.endDate))"
             } else if meeting.minutesUntilStart <= 60 {
-                timeText = "In \(max(1, meeting.minutesUntilStart))m · \(fmt.string(from: meeting.startDate))"
+                timeText = "in \(max(1, meeting.minutesUntilStart))m · \(fmt.string(from: meeting.startDate))"
             } else {
                 timeText = "\(fmt.string(from: meeting.startDate)) – \(fmt.string(from: meeting.endDate))"
             }
             let subLabel = NSTextField(labelWithString: timeText)
-            subLabel.font = NSFont.systemFont(ofSize: 10)
-            subLabel.textColor = meeting.isImminent ? meetingAccent : NSColor(white: 1.0, alpha: 0.55)
+            subLabel.font = NotchPopoverStyle.secondaryFont
+            subLabel.textColor = meeting.isImminent ? meetingAccent : NotchPopoverStyle.secondaryText
             subLabel.translatesAutoresizingMaskIntoConstraints = false
 
             row.addSubview(dot)
@@ -1208,30 +1798,34 @@ private final class MeetingModePopoverViewController: NSViewController {
 
             var trailingAnchor = row.trailingAnchor
             var trailingConst: CGFloat = -10
-            if let link = meeting.link {
-                let joinBtn = FirstMouseButton(title: "Join \(link.provider)", target: self, action: #selector(joinTapped(_:)))
+            let isBannerMeeting = meeting.isImminent && meeting.link != nil && meeting.title == imminentID && idx == meetings.firstIndex(where: { $0.isImminent && $0.link != nil })
+            if let link = meeting.link, !isBannerMeeting {
+                let joinBtn = NotchPopoverStyle.makeActionButton(
+                    title: "Join",
+                    style: .compact,
+                    target: self,
+                    action: #selector(joinTapped(_:))
+                )
                 joinBtn.tag = idx
-                joinBtn.bezelStyle = .rounded
-                joinBtn.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
-                joinBtn.contentTintColor = meetingAccent
-                joinBtn.translatesAutoresizingMaskIntoConstraints = false
+                joinBtn.toolTip = "Join \(link.provider)"
                 row.addSubview(joinBtn)
                 NSLayoutConstraint.activate([
                     joinBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
                     joinBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                    joinBtn.heightAnchor.constraint(equalToConstant: 24),
                 ])
                 trailingAnchor = joinBtn.leadingAnchor
                 trailingConst = -8
             }
 
             NSLayoutConstraint.activate([
-                row.heightAnchor.constraint(equalToConstant: 42),
+                row.heightAnchor.constraint(equalToConstant: 44),
                 dot.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 10),
                 dot.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 dot.widthAnchor.constraint(equalToConstant: 6),
                 dot.heightAnchor.constraint(equalToConstant: 6),
 
-                nameLabel.topAnchor.constraint(equalTo: row.topAnchor, constant: 6),
+                nameLabel.topAnchor.constraint(equalTo: row.topAnchor, constant: 7),
                 nameLabel.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 8),
                 nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: trailingConst),
 
@@ -1243,20 +1837,22 @@ private final class MeetingModePopoverViewController: NSViewController {
             meetingsStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: meetingsStack.widthAnchor).isActive = true
         }
+        updatePreferredSize()
     }
 
     private func makeCard() -> NSView {
-        let card = NSView()
-        card.translatesAutoresizingMaskIntoConstraints = false
-        card.wantsLayer = true
-        card.layer?.cornerRadius = 8
-        card.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.055).cgColor
-        return card
+        NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.groupRadius)
     }
 
     @objc private func toggleMic() { onToggleMicMute() }
     @objc private func toggleSafe() { onToggleSafeMode() }
+    @objc private func toggleAutoPause() { onToggleAutoPauseMedia(autoPauseCheckbox.state == .on) }
+    @objc private func toggleMicHotkey() { onToggleMicHotkey(micHotkeyCheckbox.state == .on) }
     @objc private func requestCal() { onRequestCalendar() }
+    @objc private func joinBannerTapped() {
+        guard let url = joinBannerURL else { return }
+        onJoinMeeting(url)
+    }
 
     @objc private func joinTapped(_ sender: NSButton) {
         guard meetings.indices.contains(sender.tag),

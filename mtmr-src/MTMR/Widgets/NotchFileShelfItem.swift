@@ -6,6 +6,7 @@
 import Cocoa
 import ImageIO
 import PDFKit
+import QuickLookThumbnailing
 import UniformTypeIdentifiers
 import Vision
 
@@ -13,7 +14,75 @@ import Vision
 
 enum NotchFileUtilities {
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "webp", "tiff", "tif", "bmp", "gif"]
+    static let archiveExtensions: Set<String> = ["zip", "jar", "epub"]
     static let workQueue = DispatchQueue(label: "nz.caylum.brim.fileUtilities", qos: .userInitiated)
+
+    // MARK: Format Conversion Types
+
+    enum ShelfImageFormat: String, CaseIterable {
+        case png
+        case jpg
+        case heic
+        case webp
+
+        var displayName: String {
+            switch self {
+            case .png: return "PNG"
+            case .jpg: return "JPG"
+            case .heic: return "HEIC"
+            case .webp: return "WebP"
+            }
+        }
+
+        var fileExtension: String {
+            switch self {
+            case .png: return "png"
+            case .jpg: return "jpg"
+            case .heic: return "heic"
+            case .webp: return "webp"
+            }
+        }
+
+        var typeIdentifier: String {
+            switch self {
+            case .png: return UTType.png.identifier
+            case .jpg: return UTType.jpeg.identifier
+            case .heic: return UTType.heic.identifier
+            case .webp: return UTType.webP.identifier
+            }
+        }
+
+        var preservesAlpha: Bool {
+            switch self {
+            case .png, .webp, .heic: return true
+            case .jpg: return false
+            }
+        }
+
+        var isLossy: Bool {
+            switch self {
+            case .png: return false
+            case .jpg, .heic, .webp: return true
+            }
+        }
+    }
+
+    enum ImageConversionResult {
+        case success(URL)
+        case unsupportedFormat(ShelfImageFormat)
+        case failed(String)
+    }
+
+    struct ArchivePeekEntry {
+        let name: String
+        let sizeText: String?
+    }
+
+    struct ArchivePeekResult {
+        let entries: [ArchivePeekEntry]
+        let totalCount: Int
+        let truncated: Bool
+    }
 
     static func isImageFile(_ url: URL) -> Bool {
         imageExtensions.contains(url.pathExtension.lowercased())
@@ -21,6 +90,28 @@ enum NotchFileUtilities {
 
     static func isPDFFile(_ url: URL) -> Bool {
         url.pathExtension.lowercased() == "pdf"
+    }
+
+    static func isArchiveFile(_ url: URL) -> Bool {
+        archiveExtensions.contains(url.pathExtension.lowercased())
+    }
+
+    static func supportedImageDestinationIdentifiers() -> Set<String> {
+        guard let types = CGImageDestinationCopyTypeIdentifiers() as? [String] else {
+            return []
+        }
+        return Set(types)
+    }
+
+    static func isFormatSupported(_ format: ShelfImageFormat) -> Bool {
+        let supported = supportedImageDestinationIdentifiers()
+        if supported.contains(format.typeIdentifier) {
+            return true
+        }
+        if format == .webp && supported.contains("org.webmproject.webp") {
+            return true
+        }
+        return false
     }
 
     static func outputDirectory() -> URL {
@@ -44,8 +135,8 @@ enum NotchFileUtilities {
         }
 
         let baseName = url.deletingPathExtension().lastPathComponent
-        let stamp = Int(Date().timeIntervalSince1970) % 10000
-        let outURL = outputDirectory().appendingPathComponent("\(baseName)-clean-\(stamp).jpg")
+        let suffix = String(UUID().uuidString.prefix(6)).lowercased()
+        let outURL = outputDirectory().appendingPathComponent("\(baseName)-clean-\(suffix).jpg")
         guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
             return nil
         }
@@ -59,6 +150,132 @@ enum NotchFileUtilities {
         CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return outURL
+    }
+
+    /// Converts an image file to PNG, JPG, HEIC, or WebP via ImageIO while stripping EXIF/GPS/IPTC metadata.
+    /// Preserves alpha for PNG/WebP/HEIC and checks encoder availability before writing.
+    static func convertImage(
+        url: URL,
+        to format: ShelfImageFormat,
+        maxDimension: CGFloat = 4096,
+        quality: CGFloat = 0.88
+    ) -> ImageConversionResult {
+        guard isFormatSupported(format) else {
+            return .unsupportedFormat(format)
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return .failed("Could not read source image")
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxDimension),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let rawImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary)
+            ?? CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return .failed("Could not decode image")
+        }
+
+        let finalImage: CGImage
+        let alpha = rawImage.alphaInfo
+        let hasAlpha = (alpha == .first || alpha == .last || alpha == .premultipliedFirst || alpha == .premultipliedLast)
+        if !format.preservesAlpha, hasAlpha,
+           let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+           let ctx = CGContext(
+               data: nil,
+               width: rawImage.width,
+               height: rawImage.height,
+               bitsPerComponent: 8,
+               bytesPerRow: 0,
+               space: colorSpace,
+               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+           ) {
+            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: rawImage.width, height: rawImage.height))
+            ctx.draw(rawImage, in: CGRect(x: 0, y: 0, width: rawImage.width, height: rawImage.height))
+            finalImage = ctx.makeImage() ?? rawImage
+        } else {
+            finalImage = rawImage
+        }
+
+        let supported = supportedImageDestinationIdentifiers()
+        let destinationType: String
+        if supported.contains(format.typeIdentifier) {
+            destinationType = format.typeIdentifier
+        } else if format == .webp && supported.contains("org.webmproject.webp") {
+            destinationType = "org.webmproject.webp"
+        } else {
+            return .unsupportedFormat(format)
+        }
+
+        let baseName = url.deletingPathExtension().lastPathComponent
+        let suffix = String(UUID().uuidString.prefix(6)).lowercased()
+        let outURL = outputDirectory().appendingPathComponent("\(baseName)-\(suffix).\(format.fileExtension)")
+        guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, destinationType as CFString, 1, nil) else {
+            return .unsupportedFormat(format)
+        }
+        var props: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: kCFNull as Any,
+            kCGImagePropertyGPSDictionary: kCFNull as Any,
+            kCGImagePropertyIPTCDictionary: kCFNull as Any,
+        ]
+        if format.isLossy {
+            props[kCGImageDestinationLossyCompressionQuality] = quality
+        }
+        CGImageDestinationAddImage(dest, finalImage, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            try? FileManager.default.removeItem(at: outURL)
+            return .failed("Failed to encode \(format.displayName)")
+        }
+        return .success(outURL)
+    }
+
+    /// Converts HEIC / PNG / WebP / TIFF images to a clean JPEG (preserves original resolution up to 4096px, 0.88 quality).
+    static func convertImageToJPG(url: URL, maxDimension: CGFloat = 4096, quality: CGFloat = 0.88) -> URL? {
+        if case .success(let outURL) = convertImage(url: url, to: .jpg, maxDimension: maxDimension, quality: quality) {
+            return outURL
+        }
+        return nil
+    }
+
+    /// Combines 1+ image files into a single PDF natively using PDFKit.
+    static func imagesToPDF(urls: [URL]) -> URL? {
+        guard !urls.isEmpty else { return nil }
+        let pdf = PDFDocument()
+        var pageIndex = 0
+        for url in urls {
+            let nsImage: NSImage?
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+                let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+                let pw = (props?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+                let ph = (props?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+                let maxEdge = (pw == 0 || ph == 0) ? 4096 : min(max(pw, ph), 4096)
+                let thumbOptions: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+                    kCGImageSourceShouldCacheImmediately: true,
+                ]
+                if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) {
+                    nsImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                } else {
+                    nsImage = NSImage(contentsOf: url)
+                }
+            } else {
+                nsImage = NSImage(contentsOf: url)
+            }
+            guard let image = nsImage, let page = PDFPage(image: image) else { continue }
+            pdf.insert(page, at: pageIndex)
+            pageIndex += 1
+        }
+        guard pageIndex > 0 else { return nil }
+        let suffix = String(UUID().uuidString.prefix(6)).lowercased()
+        let filename = urls.count == 1
+            ? "\(urls[0].deletingPathExtension().lastPathComponent)-\(suffix).pdf"
+            : "Images-\(suffix).pdf"
+        let outURL = outputDirectory().appendingPathComponent(filename)
+        return pdf.write(to: outURL) ? outURL : nil
     }
 
     /// Merges 2+ PDF files natively with PDFKit (zero third-party tools or cloud upload).
@@ -158,6 +375,154 @@ enum NotchFileUtilities {
         }
     }
 
+    // MARK: Archive Peek (No Extraction)
+
+    /// Lists entries inside a `.zip`, `.jar`, or `.epub` archive without extracting to disk.
+    static func peekArchive(url: URL, limit: Int = 60, completion: @escaping (ArchivePeekResult?) -> Void) {
+        workQueue.async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+            proc.arguments = ["-l", url.path]
+            let outPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = FileHandle.nullDevice
+
+            do {
+                try proc.run()
+                let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                guard proc.terminationStatus == 0 || proc.terminationStatus == 1,
+                      let output = String(data: data, encoding: .utf8) else {
+                    DispatchQueue.main.async { completion(nil) }
+                    return
+                }
+
+                let rawLines = output.components(separatedBy: .newlines)
+                var parsed: [ArchivePeekEntry] = []
+                var inBody = false
+                for line in rawLines {
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    if trimmed.hasPrefix("----") {
+                        if inBody { break }
+                        inBody = true
+                        continue
+                    }
+                    guard inBody, !trimmed.isEmpty else { continue }
+                    // Expected unzip -l row: "<bytes>  <MM-DD-YYYY> <HH:MM>   <path>"
+                    let scanner = Scanner(string: trimmed)
+                    scanner.charactersToBeSkipped = .whitespaces
+                    var byteCount: Int64 = 0
+                    guard scanner.scanInt64(&byteCount) else { continue }
+                    guard let _ = scanner.scanUpToCharacters(from: .whitespaces),
+                          let _ = scanner.scanUpToCharacters(from: .whitespaces) else {
+                        continue
+                    }
+                    let restStart = scanner.currentIndex
+                    let name = String(trimmed[restStart...]).trimmingCharacters(in: .whitespaces)
+                    guard !name.isEmpty,
+                          !name.hasPrefix("__MACOSX/"),
+                          !name.hasSuffix("/.DS_Store"),
+                          name != ".DS_Store" else {
+                        continue
+                    }
+                    let sizeText = name.hasSuffix("/")
+                        ? "folder"
+                        : ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)
+                    parsed.append(ArchivePeekEntry(name: name, sizeText: sizeText))
+                }
+
+                let totalCount = parsed.count
+                let capped = totalCount > limit ? Array(parsed.prefix(limit)) : parsed
+                let result = ArchivePeekResult(entries: capped, totalCount: totalCount, truncated: totalCount > limit)
+                DispatchQueue.main.async { completion(result) }
+            } catch {
+                DispatchQueue.main.async { completion(nil) }
+            }
+        }
+    }
+
+    // MARK: Custom Apple Shortcuts (On-Demand Only)
+
+    /// Lists installed Apple Shortcuts via `/usr/bin/shortcuts list` on a background queue.
+    static func listInstalledShortcuts(completion: @escaping ([String]) -> Void) {
+        workQueue.async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+            proc.arguments = ["list"]
+            let outPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = FileHandle.nullDevice
+            do {
+                try proc.run()
+                let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                guard proc.terminationStatus == 0,
+                      let output = String(data: data, encoding: .utf8) else {
+                    DispatchQueue.main.async { completion([]) }
+                    return
+                }
+                let names = Array(
+                    Set(
+                        output
+                            .components(separatedBy: .newlines)
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+                    )
+                ).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+                DispatchQueue.main.async { completion(names) }
+            } catch {
+                DispatchQueue.main.async { completion([]) }
+            }
+        }
+    }
+
+    /// Runs an Apple Shortcut with the given staged file URLs as `-i` input.
+    static func runShortcut(named name: String, with files: [URL], completion: @escaping (Result<String, Error>) -> Void) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !trimmedName.hasPrefix("-") else {
+            let err = NSError(
+                domain: "nz.caylum.brim.shortcut",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Invalid shortcut name"]
+            )
+            DispatchQueue.main.async { completion(.failure(err)) }
+            return
+        }
+        workQueue.async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+            var args = ["run", trimmedName]
+            if !files.isEmpty {
+                args.append("-i")
+                args.append(contentsOf: files.map(\.path))
+            }
+            proc.arguments = args
+            let errPipe = Pipe()
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = errPipe
+            do {
+                try proc.run()
+                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                if proc.terminationStatus == 0 {
+                    DispatchQueue.main.async { completion(.success(trimmedName)) }
+                } else {
+                    let message = String(data: errData, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let fallback = message.isEmpty ? "Shortcut failed (exit \(proc.terminationStatus))" : message
+                    let err = NSError(
+                        domain: "nz.caylum.brim.shortcut",
+                        code: Int(proc.terminationStatus),
+                        userInfo: [NSLocalizedDescriptionKey: fallback]
+                    )
+                    DispatchQueue.main.async { completion(.failure(err)) }
+                }
+            } catch {
+                DispatchQueue.main.async { completion(.failure(error)) }
+            }
+        }
+    }
+
     /// Runs on-device Apple Vision OCR on a CGImage and returns recognized text.
     static func recognizeText(from cgImage: CGImage, completion: @escaping (String?) -> Void) {
         workQueue.async {
@@ -198,6 +563,84 @@ enum NotchFileUtilities {
             }
             recognizeText(from: cgImage, completion: completion)
         }
+    }
+}
+
+// MARK: - Shelf Store (TTL & Preferences)
+
+final class NotchShelfStore {
+    static let autoExpire24hKey = "brim.fileShelf.autoExpire24h"
+    static let clearAfterDragOutKey = "brim.fileShelf.clearAfterDragOut"
+    static let customShortcutNameKey = "brim.fileShelf.customShortcutName"
+    static let expirationInterval: TimeInterval = 24 * 60 * 60
+
+    private let defaults: UserDefaults
+    private(set) var stagedDates: [UUID: Date] = [:]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    var autoExpire24h: Bool {
+        get { defaults.bool(forKey: Self.autoExpire24hKey) }
+        set { defaults.set(newValue, forKey: Self.autoExpire24hKey) }
+    }
+
+    var clearAfterDragOut: Bool {
+        get { defaults.bool(forKey: Self.clearAfterDragOutKey) }
+        set { defaults.set(newValue, forKey: Self.clearAfterDragOutKey) }
+    }
+
+    var customShortcutName: String? {
+        get {
+            let trimmed = defaults.string(forKey: Self.customShortcutNameKey)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        set {
+            let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if trimmed.isEmpty {
+                defaults.removeObject(forKey: Self.customShortcutNameKey)
+            } else {
+                defaults.set(trimmed, forKey: Self.customShortcutNameKey)
+            }
+        }
+    }
+
+    func recordStaged(_ id: UUID, at date: Date = Date()) {
+        stagedDates[id] = date
+    }
+
+    func stagedDate(for id: UUID) -> Date? {
+        stagedDates[id]
+    }
+
+    func removeTimestamp(for id: UUID) {
+        stagedDates.removeValue(forKey: id)
+    }
+
+    func clearTimestamps() {
+        stagedDates.removeAll()
+    }
+
+    func isExpired(_ id: UUID, now: Date = Date()) -> Bool {
+        guard let stagedAt = stagedDates[id] else { return false }
+        return now.timeIntervalSince(stagedAt) >= Self.expirationInterval
+    }
+
+    /// Lazily removes items older than 24h when `autoExpire24h` is enabled (zero background polling).
+    func pruneExpired(from items: [NotchShelfItem], now: Date = Date()) -> [NotchShelfItem] {
+        guard autoExpire24h else { return items }
+        var kept: [NotchShelfItem] = []
+        kept.reserveCapacity(items.count)
+        for item in items {
+            if isExpired(item.id, now: now) {
+                stagedDates.removeValue(forKey: item.id)
+            } else {
+                kept.append(item)
+            }
+        }
+        return kept
     }
 }
 
@@ -346,7 +789,8 @@ private final class ShelfActionButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let pillRect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: pillRect, xRadius: 6, yRadius: 6)
+        let r = NotchPopoverStyle.microRadius
+        let path = NSBezierPath(roundedRect: pillRect, xRadius: r, yRadius: r)
         let accent = NotchPalette.current.rim
         if isHighlighted {
             accent.withAlphaComponent(0.30).setFill()
@@ -413,7 +857,10 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private static let barHeight: CGFloat = 30
     private static let chipHeight: CGFloat = 22
     private static let chipGap: CGFloat = 4
-    private static let outerPaddingX: CGFloat = 5
+    private static let tightChipGap: CGFloat = 2
+    private static let minChipWidth: CGFloat = 24
+    private static let overflowBadgeWidth: CGFloat = 24
+    private static let outerPaddingX: CGFloat = 4
     private static let pinButtonSize: CGFloat = 22
     private static let pinLeadingGap: CGFloat = 5
     private static let dragThreshold: CGFloat = 3
@@ -421,6 +868,13 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private(set) var items: [NotchShelfItem] = [] {
         didSet {
             chipRects = []
+            displayedItemIndices = []
+            overflowBadgeRect = nil
+            overflowHiddenIndices = []
+            isOverflowHovered = false
+            if let hovered = hoveredChipIndex, !items.indices.contains(hovered) {
+                hoveredChipIndex = nil
+            }
             invalidateIntrinsicContentSize()
             needsLayout = true
             needsDisplay = true
@@ -457,16 +911,43 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     private var chipRects: [NSRect] = []
+    private var displayedItemIndices: [Int] = []
+    private var overflowBadgeRect: NSRect?
+    private var overflowHiddenIndices: [Int] = []
+    private var isOverflowHovered = false {
+        didSet {
+            if isOverflowHovered != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
     private var pendingDragIndex: Int?
     private var pendingDragStart: NSPoint?
+    private var activeDraggedItemID: UUID?
+    private let store = NotchShelfStore()
+    private var notchOpenObserver: NSObjectProtocol?
+
+    internal var debugChipRects: [NSRect] { chipRects }
+    internal var debugOverflowBadgeRect: NSRect? { overflowBadgeRect }
+    internal var debugDisplayedItemNames: [String] {
+        displayedItemIndices.compactMap { items.indices.contains($0) ? items[$0].displayName : nil }
+    }
+    internal var debugToolsButtonMinX: CGFloat { toolsButton.frame.minX }
 
     private let pinButton = ShelfActionButton()
     private let recentButton = ShelfActionButton()
     private let toolsButton = ShelfActionButton()
     private var recentPopover: NSPopover?
+    private var quickLookPopover: NSPopover?
+    private var quickLookItemID: UUID?
     private let recentScanQueue = DispatchQueue(label: "nz.caylum.brim.shelfRecent", qos: .userInitiated)
+    private var recentScanGeneration: UInt = 0
     private var statusBadgeText: String?
     private var statusResetWorkItem: DispatchWorkItem?
+    private var screenshotWatchSource: DispatchSourceFileSystemObject?
+    private var screenshotWatchDirectory: URL?
+    private var pendingScreenshotScanWorkItem: DispatchWorkItem?
+    private var knownScreenshotNames: Set<String> = []
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -504,6 +985,15 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         setContentHuggingPriority(.required, for: .vertical)
         setContentHuggingPriority(.defaultHigh, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        // Lazily prune expired shelf items whenever the notch opens (0% idle CPU, zero polling timer).
+        notchOpenObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("StudioSimulatorDidOpen"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.pruneExpiredItemsIfNeeded()
+        }
     }
 
     required init?(coder _: NSCoder) {
@@ -511,12 +1001,168 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     deinit {
-        recentPopover?.delegate = nil
-        recentPopover?.close()
+        if let observer = notchOpenObserver {
+            NotificationCenter.default.removeObserver(observer)
+            notchOpenObserver = nil
+        }
+        recentScanGeneration &+= 1
+        screenshotWatchSource?.cancel()
+        screenshotWatchSource = nil
+        screenshotWatchDirectory = nil
+        if let pop = recentPopover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+        }
+        if let pop = quickLookPopover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+        }
         flashWorkItem?.cancel()
         flashWorkItem = nil
         statusResetWorkItem?.cancel()
         statusResetWorkItem = nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window is StudioSimulator {
+            startScreenshotWatcher()
+        } else {
+            stopScreenshotWatcher()
+        }
+    }
+
+    private func startScreenshotWatcher() {
+        let folder = NotchRecentScanner.screenshotFolderURL()
+        if screenshotWatchSource != nil,
+           screenshotWatchDirectory?.standardizedFileURL == folder.standardizedFileURL {
+            return
+        }
+        stopScreenshotWatcher()
+
+        let fd = open(folder.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: .write,
+            queue: recentScanQueue
+        )
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, let source else { return }
+            self.scheduleScreenshotFolderScan(in: folder, source: source)
+        }
+        source.setCancelHandler {
+            close(fd)
+        }
+
+        screenshotWatchDirectory = folder
+        screenshotWatchSource = source
+        // Enqueue baseline snapshot on serial recentScanQueue before resuming source so
+        // pre-existing files are never auto-staged on launch.
+        recentScanQueue.async { [weak self, weak source] in
+            guard let self, let source, !source.isCancelled else { return }
+            self.knownScreenshotNames = Self.currentDirectoryEntryNames(in: folder)
+        }
+        source.resume()
+    }
+
+    private func stopScreenshotWatcher() {
+        let oldSource = screenshotWatchSource
+        screenshotWatchSource = nil
+        screenshotWatchDirectory = nil
+        oldSource?.cancel()
+        guard oldSource != nil else { return }
+        recentScanQueue.async { [weak self] in
+            self?.pendingScreenshotScanWorkItem?.cancel()
+            self?.pendingScreenshotScanWorkItem = nil
+        }
+    }
+
+    private func scheduleScreenshotFolderScan(in folder: URL, source: DispatchSourceFileSystemObject) {
+        pendingScreenshotScanWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self, weak source] in
+            guard let self, let source, !source.isCancelled else { return }
+            self.pendingScreenshotScanWorkItem = nil
+            self.scanForNewScreenshots(in: folder, source: source)
+        }
+        pendingScreenshotScanWorkItem = work
+        recentScanQueue.asyncAfter(deadline: .now() + 0.2, execute: work)
+    }
+
+    private static let screenshotResourceKeys: Set<URLResourceKey> = [
+        .contentModificationDateKey,
+        .addedToDirectoryDateKey,
+        .isRegularFileKey,
+        .isHiddenKey,
+        .fileSizeKey,
+    ]
+
+    private static func currentDirectoryEntryNames(in folder: URL) -> Set<String> {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return []
+        }
+        return Set(urls.map(\.lastPathComponent))
+    }
+
+    private func scanForNewScreenshots(in folder: URL, source: DispatchSourceFileSystemObject) {
+        guard !source.isCancelled else { return }
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: Array(Self.screenshotResourceKeys),
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return
+        }
+
+        let now = Date()
+        var currentNames = Set<String>()
+        var candidates: [(url: URL, date: Date)] = []
+
+        for url in urls {
+            let name = url.lastPathComponent
+            currentNames.insert(name)
+            guard !knownScreenshotNames.contains(name) else { continue }
+
+            let ext = url.pathExtension.lowercased()
+            guard NotchFileUtilities.isImageFile(url) || ext == "mov" || ext == "mp4" else { continue }
+            guard let values = try? url.resourceValues(forKeys: Self.screenshotResourceKeys),
+                  values.isRegularFile == true,
+                  values.isHidden != true,
+                  (values.fileSize ?? 0) > 0 else {
+                continue
+            }
+            let addedDate = values.addedToDirectoryDate ?? values.contentModificationDate ?? Date.distantPast
+            guard now.timeIntervalSince(addedDate) <= 20 else { continue }
+            candidates.append((url: url, date: addedDate))
+        }
+
+        knownScreenshotNames = currentNames
+        guard !candidates.isEmpty, !source.isCancelled else { return }
+
+        candidates.sort { $0.date < $1.date }
+        let newURLs = candidates.map(\.url)
+        DispatchQueue.main.async { [weak self, weak source] in
+            guard let self, let source, !source.isCancelled, self.window is StudioSimulator else { return }
+            let shelfItems: [NotchShelfItem] = newURLs.map { url in
+                let icon = NSWorkspace.shared.icon(forFile: url.path)
+                icon.size = NSSize(width: 16, height: 16)
+                return .file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)
+            }
+            self.addItems(shelfItems)
+            self.flashMintConfirmation()
+        }
+    }
+
+    /// Lights up the Drop files border when StudioSimulator detects a file dragged near the top edge.
+    func setDragHighlight(_ active: Bool) {
+        isDragOver = active
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -572,21 +1218,102 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private func recomputeChipRects() {
         guard !items.isEmpty else {
             chipRects = []
+            displayedItemIndices = []
+            overflowBadgeRect = nil
+            overflowHiddenIndices = []
             return
         }
         let trailingAnchor = toolsButton.isHidden ? recentButton.frame.minX : toolsButton.frame.minX
-        let available = max(0, trailingAnchor - Self.pinLeadingGap - Self.outerPaddingX)
-        let gapTotal = CGFloat(max(0, items.count - 1)) * Self.chipGap
-        let idealWidth = currentChipWidth(forCount: items.count)
-        let fittedWidth = min(idealWidth, max(24, (available - gapTotal) / CGFloat(items.count)))
+        let maxRight = max(Self.outerPaddingX, trailingAnchor - Self.pinLeadingGap)
+        let available = max(0, maxRight - Self.outerPaddingX)
         let y = (bounds.height - Self.chipHeight) / 2
+        let count = items.count
+        let idealWidth = currentChipWidth(forCount: count)
+
+        let regularGapTotal = CGFloat(max(0, count - 1)) * Self.chipGap
+        let tightGapTotal = CGFloat(max(0, count - 1)) * Self.tightChipGap
+
+        if available >= CGFloat(count) * Self.minChipWidth + regularGapTotal {
+            let fittedWidth = min(idealWidth, (available - regularGapTotal) / CGFloat(count))
+            layoutAllChips(width: fittedWidth, gap: Self.chipGap, y: y, maxRight: maxRight)
+            return
+        }
+
+        if available >= CGFloat(count) * Self.minChipWidth + tightGapTotal {
+            let fittedWidth = min(idealWidth, (available - tightGapTotal) / CGFloat(count))
+            layoutAllChips(width: fittedWidth, gap: Self.tightChipGap, y: y, maxRight: maxRight)
+            return
+        }
+
+        // Not all items fit at minChipWidth: reserve a compact +N overflow badge on the left
+        // and display the newest k items right next to the trailing action buttons.
+        guard available > 0 else {
+            chipRects = []
+            displayedItemIndices = []
+            overflowBadgeRect = nil
+            overflowHiddenIndices = Array(items.indices)
+            return
+        }
+
+        let remainingAfterBadge = available - Self.overflowBadgeWidth
+        let fitRegular = max(0, Int(floor(remainingAfterBadge / (Self.minChipWidth + Self.chipGap))))
+        let fitTight = max(0, Int(floor(remainingAfterBadge / (Self.minChipWidth + Self.tightChipGap))))
+        let useGap: CGFloat = (fitRegular >= 1 && fitRegular >= fitTight) ? Self.chipGap : Self.tightChipGap
+        let maxFit = useGap == Self.chipGap ? fitRegular : fitTight
+
+        guard maxFit >= 1 else {
+            let badgeWidth = min(Self.overflowBadgeWidth, available)
+            overflowBadgeRect = NSRect(x: Self.outerPaddingX, y: y, width: badgeWidth, height: Self.chipHeight)
+            chipRects = []
+            displayedItemIndices = []
+            overflowHiddenIndices = Array(items.indices)
+            return
+        }
+
+        let visibleCount = min(count - 1, maxFit)
+        let hiddenCount = count - visibleCount
+        let badgeWidth = Self.overflowBadgeWidth
+        let badgeRect = NSRect(
+            x: Self.outerPaddingX,
+            y: y,
+            width: min(badgeWidth, max(0, maxRight - Self.outerPaddingX)),
+            height: Self.chipHeight
+        )
+        let chipAreaStart = badgeRect.maxX + useGap
+        let chipAreaWidth = max(0, maxRight - chipAreaStart)
+        let chipGapTotal = CGFloat(max(0, visibleCount - 1)) * useGap
+        let visibleIdeal = currentChipWidth(forCount: visibleCount)
+        let fittedWidth = min(visibleIdeal, max(0, (chipAreaWidth - chipGapTotal) / CGFloat(visibleCount)))
 
         var rects: [NSRect] = []
-        var x = Self.outerPaddingX
-        for _ in items {
-            rects.append(NSRect(x: x, y: y, width: fittedWidth, height: Self.chipHeight))
-            x += fittedWidth + Self.chipGap
+        var visibleIndices: [Int] = []
+        var x = chipAreaStart
+        for idx in hiddenCount..<count {
+            let clampedWidth = min(fittedWidth, max(0, maxRight - x))
+            rects.append(NSRect(x: x, y: y, width: clampedWidth, height: Self.chipHeight))
+            visibleIndices.append(idx)
+            x += clampedWidth + useGap
         }
+
+        overflowBadgeRect = badgeRect
+        overflowHiddenIndices = Array(0..<hiddenCount)
+        displayedItemIndices = visibleIndices
+        chipRects = rects
+    }
+
+    private func layoutAllChips(width: CGFloat, gap: CGFloat, y: CGFloat, maxRight: CGFloat) {
+        var rects: [NSRect] = []
+        var indices: [Int] = []
+        var x = Self.outerPaddingX
+        for idx in items.indices {
+            let clampedWidth = min(width, max(0, maxRight - x))
+            rects.append(NSRect(x: x, y: y, width: clampedWidth, height: Self.chipHeight))
+            indices.append(idx)
+            x += clampedWidth + gap
+        }
+        overflowBadgeRect = nil
+        overflowHiddenIndices = []
+        displayedItemIndices = indices
         chipRects = rects
     }
 
@@ -608,16 +1335,23 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        hoveredChipIndex = chipIndex(at: point)
+        isOverflowHovered = overflowBadgeRect?.contains(point) == true
+        hoveredChipIndex = isOverflowHovered ? nil : chipIndex(at: point)
         updateToolTip(for: hoveredChipIndex)
     }
 
     override func mouseExited(with event: NSEvent) {
+        isOverflowHovered = false
         hoveredChipIndex = nil
         toolTip = items.isEmpty ? "Drop files, links, images, or text snippets" : nil
     }
 
     private func updateToolTip(for index: Int?) {
+        if isOverflowHovered, !overflowHiddenIndices.isEmpty {
+            let hiddenCount = overflowHiddenIndices.count
+            toolTip = "\(hiddenCount) more staged item\(hiddenCount == 1 ? "" : "s") — click to preview, copy, AirDrop, or bring to front"
+            return
+        }
         guard let index, items.indices.contains(index) else {
             toolTip = items.isEmpty ? "Drop files, links, images, or text snippets" : nil
             return
@@ -626,10 +1360,18 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     private func chipIndex(at point: NSPoint) -> Int? {
-        for (index, rect) in chipRects.enumerated() where rect.contains(point) {
-            return index
+        for (slot, rect) in chipRects.enumerated() where rect.contains(point) {
+            return displayedItemIndices.indices.contains(slot) ? displayedItemIndices[slot] : nil
         }
         return nil
+    }
+
+    private func chipRect(forItemIndex itemIndex: Int) -> NSRect? {
+        guard let slot = displayedItemIndices.firstIndex(of: itemIndex),
+              chipRects.indices.contains(slot) else {
+            return nil
+        }
+        return chipRects[slot]
     }
 
     private func closeBadgeRect(for chipRect: NSRect) -> NSRect {
@@ -640,7 +1382,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         let pillRect = bounds.insetBy(dx: 0.75, dy: 0.75)
-        let radius = min(9, pillRect.height / 2)
+        let radius = min(NotchPopoverStyle.controlRadius, pillRect.height / 2)
         let containerPath = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
 
         if isDragOver || isFlashingAccent {
@@ -672,24 +1414,99 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         if items.isEmpty {
             drawEmptyState()
         } else {
-            if chipRects.count != items.count {
+            let needsRecompute = (displayedItemIndices.isEmpty && overflowBadgeRect == nil)
+                || chipRects.count != displayedItemIndices.count
+                || (displayedItemIndices.count + overflowHiddenIndices.count != items.count)
+            if needsRecompute {
                 recomputeChipRects()
             }
-            for (index, item) in items.enumerated() where index < chipRects.count {
-                drawChip(item, in: chipRects[index], isHovered: hoveredChipIndex == index)
+            if let badgeRect = overflowBadgeRect, !overflowHiddenIndices.isEmpty {
+                drawOverflowBadge(count: overflowHiddenIndices.count, in: badgeRect, isHovered: isOverflowHovered)
+            }
+            for (slot, itemIndex) in displayedItemIndices.enumerated()
+            where slot < chipRects.count && items.indices.contains(itemIndex) {
+                drawChip(items[itemIndex], in: chipRects[slot], isHovered: hoveredChipIndex == itemIndex)
             }
         }
+
+        if let statusText = statusBadgeText, !statusText.isEmpty {
+            drawStatusOverlay(statusText)
+        }
+    }
+
+    private func drawStatusOverlay(_ text: String) {
+        let trailingAnchor = toolsButton.isHidden ? recentButton.frame.minX : toolsButton.frame.minX
+        let maxWidth = max(60, trailingAnchor - Self.outerPaddingX - Self.pinLeadingGap)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: NotchPopoverStyle.accent,
+        ]
+        let attrStr = NSAttributedString(string: text, attributes: attrs)
+        let measured = attrStr.size()
+        let badgeWidth = min(maxWidth, measured.width + 14)
+        let badgeHeight: CGFloat = 18
+        let rect = NSRect(
+            x: Self.outerPaddingX,
+            y: (bounds.height - badgeHeight) / 2,
+            width: badgeWidth,
+            height: badgeHeight
+        )
+        let path = NSBezierPath(roundedRect: rect, xRadius: NotchPopoverStyle.microRadius, yRadius: NotchPopoverStyle.microRadius)
+        NSColor(white: 0.08, alpha: 0.94).setFill()
+        path.fill()
+        NotchPopoverStyle.accent.withAlphaComponent(0.55).setStroke()
+        path.lineWidth = 0.75
+        path.stroke()
+
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingTail
+        var drawAttrs = attrs
+        drawAttrs[.paragraphStyle] = para
+        let drawStr = NSAttributedString(string: text, attributes: drawAttrs)
+        drawStr.draw(in: NSRect(
+            x: rect.minX + 7,
+            y: rect.midY - measured.height / 2,
+            width: max(0, rect.width - 14),
+            height: measured.height
+        ))
+    }
+
+    private func drawOverflowBadge(count: Int, in rect: NSRect, isHovered: Bool) {
+        let path = NSBezierPath(roundedRect: rect, xRadius: NotchPopoverStyle.microRadius, yRadius: NotchPopoverStyle.microRadius)
+        let accent = NotchPalette.current.rim
+        let fill = isHovered ? accent.withAlphaComponent(0.28) : NSColor(white: 1.0, alpha: 0.14)
+        fill.setFill()
+        path.fill()
+        let stroke = isHovered ? accent.withAlphaComponent(0.75) : NSColor(white: 1.0, alpha: 0.22)
+        stroke.setStroke()
+        path.lineWidth = 0.75
+        path.stroke()
+
+        let text = NSAttributedString(
+            string: "+\(count)",
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
+                .foregroundColor: isHovered ? accent : NSColor(white: 1.0, alpha: 0.90),
+            ]
+        )
+        let size = text.size()
+        text.draw(in: NSRect(
+            x: rect.midX - size.width / 2,
+            y: rect.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        ))
     }
 
     private func drawEmptyState() {
         let dropAreaMaxX = max(Self.outerPaddingX, recentButton.frame.minX - Self.pinLeadingGap)
         let contentRect = NSRect(x: Self.outerPaddingX + 4, y: 0, width: dropAreaMaxX - Self.outerPaddingX - 4, height: bounds.height)
 
-        let iconSize: CGFloat = 14
-        let labelText = "Drop files"
+        let iconSize: CGFloat = 13
+        let labelText = contentRect.width >= 104 ? "Drop a file here" : "Drop files"
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
-            .foregroundColor: isDragOver ? NotchPalette.current.rim : NSColor.white,
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: isDragOver ? NotchPopoverStyle.accent : NotchPopoverStyle.primaryText,
         ]
         let attributed = NSAttributedString(string: labelText, attributes: attrs)
         let textSize = attributed.size()
@@ -714,7 +1531,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     private func drawChip(_ item: NotchShelfItem, in rect: NSRect, isHovered: Bool) {
-        let chipPath = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+        let chipPath = NSBezierPath(roundedRect: rect, xRadius: NotchPopoverStyle.microRadius, yRadius: NotchPopoverStyle.microRadius)
         let topAlpha: CGFloat = isHovered ? 0.24 : 0.14
         let bottomAlpha: CGFloat = isHovered ? 0.15 : 0.08
         NSGradient(
@@ -815,12 +1632,24 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     func addItems(_ newItems: [NotchShelfItem]) {
         guard !newItems.isEmpty else { return }
+        pruneExpiredItemsIfNeeded()
+        NotchPopoverRegistry.shared.recordFileActivity()
+        let now = Date()
         var updated = items
         for item in newItems {
+            let removed = updated.filter { $0.matches(item) }
+            for old in removed {
+                store.removeTimestamp(for: old.id)
+            }
             updated.removeAll { $0.matches(item) }
             updated.append(item)
+            store.recordStaged(item.id, at: now)
         }
         if updated.count > Self.maxItems {
+            let evicted = updated.prefix(updated.count - Self.maxItems)
+            for old in evicted {
+                store.removeTimestamp(for: old.id)
+            }
             updated.removeFirst(updated.count - Self.maxItems)
         }
         items = updated
@@ -828,15 +1657,62 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     func removeItem(at index: Int) {
         guard items.indices.contains(index) else { return }
+        let removedID = items[index].id
+        store.removeTimestamp(for: removedID)
+        if quickLookItemID == removedID {
+            quickLookPopover?.performClose(nil)
+        }
         var updated = items
         updated.remove(at: index)
         items = updated
         hoveredChipIndex = nil
     }
 
+    func replaceFileItem(id: UUID, with newURL: URL) {
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
+        let icon = NSWorkspace.shared.icon(forFile: newURL.path)
+        icon.size = NSSize(width: 16, height: 16)
+        var updated = items
+        updated[idx] = .file(id: id, url: newURL, icon: icon, displayName: newURL.lastPathComponent)
+        items = updated
+    }
+
     @objc func clearAll() {
+        quickLookPopover?.performClose(nil)
+        quickLookItemID = nil
+        store.clearTimestamps()
         items = []
         hoveredChipIndex = nil
+    }
+
+    @discardableResult
+    private func pruneExpiredItemsIfNeeded() -> Int {
+        guard store.autoExpire24h, !items.isEmpty else { return 0 }
+        let kept = store.pruneExpired(from: items)
+        let removedCount = items.count - kept.count
+        if removedCount > 0 {
+            if let qid = quickLookItemID, !kept.contains(where: { $0.id == qid }) {
+                quickLookPopover?.performClose(nil)
+                quickLookItemID = nil
+            }
+            items = kept
+            showStatus("Expired \(removedCount) item\(removedCount == 1 ? "" : "s")")
+        }
+        return removedCount
+    }
+
+    private func showStatus(_ text: String, duration: TimeInterval = 2.2) {
+        statusResetWorkItem?.cancel()
+        statusBadgeText = text
+        needsDisplay = true
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.statusBadgeText = nil
+            self.statusResetWorkItem = nil
+            self.needsDisplay = true
+        }
+        statusResetWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
     private func flashMintConfirmation() {
@@ -854,15 +1730,20 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard let index = chipIndex(at: point), index < chipRects.count else {
+        if let badgeRect = overflowBadgeRect, badgeRect.contains(point), !overflowHiddenIndices.isEmpty {
+            pendingDragIndex = nil
+            pendingDragStart = nil
+            openOverflowMenu(relativeTo: badgeRect)
+            return
+        }
+        guard let index = chipIndex(at: point), let rect = chipRect(forItemIndex: index) else {
             pendingDragIndex = nil
             pendingDragStart = nil
             return
         }
-        let chipRect = chipRects[index]
-        let closeRect = chipRect.width >= 44
-            ? closeBadgeRect(for: chipRect)
-            : NSRect(x: chipRect.maxX - 11, y: chipRect.maxY - 11, width: 11, height: 11)
+        let closeRect = rect.width >= 44
+            ? closeBadgeRect(for: rect)
+            : NSRect(x: rect.maxX - 11, y: rect.maxY - 11, width: 11, height: 11)
         if hoveredChipIndex == index && closeRect.contains(point) {
             removeItem(at: index)
             pendingDragIndex = nil
@@ -884,10 +1765,12 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         let dy = current.y - start.y
         guard hypot(dx, dy) >= Self.dragThreshold else { return }
 
+        NotchPopoverRegistry.shared.recordFileActivity()
         pendingDragIndex = nil
         pendingDragStart = nil
 
         let item = items[index]
+        activeDraggedItemID = item.id
         let draggingItem = NSDraggingItem(pasteboardWriter: item.pasteboardWriter)
         let previewImage = renderDragPreview(for: item)
         let dragFrame = NSRect(
@@ -903,27 +1786,227 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        let clickedIndex = pendingDragIndex
         pendingDragIndex = nil
         pendingDragStart = nil
+        guard let index = clickedIndex,
+              items.indices.contains(index),
+              let rect = chipRect(forItemIndex: index) else {
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        if rect.insetBy(dx: -4, dy: -4).contains(point) {
+            openQuickLookPopover(forItemAt: index)
+        }
+    }
+
+    private func openQuickLookPopover(
+        forItemAt index: Int,
+        initialMode: NotchShelfQuickLookPopoverVC.Mode = .preview
+    ) {
+        pruneExpiredItemsIfNeeded()
+        guard items.indices.contains(index), window != nil else { return }
+        guard let anchorRect = chipRect(forItemIndex: index) ?? overflowBadgeRect else { return }
+        let item = items[index]
+        if initialMode == .preview, let existing = quickLookPopover, existing.isShown, quickLookItemID == item.id {
+            existing.performClose(nil)
+            return
+        }
+        recentPopover?.performClose(nil)
+        quickLookPopover?.performClose(nil)
+
+        let vc = NotchShelfQuickLookPopoverVC(
+            item: item,
+            initialMode: initialMode,
+            onCopy: { [weak self] in
+                self?.copyItemToPasteboard(item)
+                self?.flashMintConfirmation()
+            },
+            onAirDrop: {
+                Self.airDropShelfItem(item)
+            },
+            onRename: { [weak self] newURL in
+                self?.replaceFileItem(id: item.id, with: newURL)
+                self?.flashMintConfirmation()
+                self?.showStatus("Renamed ✓")
+            },
+            onStatus: { [weak self] msg in
+                self?.showStatus(msg)
+            },
+            onRemove: { [weak self] in
+                guard let self else { return }
+                if let currentIdx = self.items.firstIndex(where: { $0.id == item.id }) {
+                    self.removeItem(at: currentIdx)
+                }
+                self.quickLookPopover?.performClose(nil)
+            },
+            onDismiss: { [weak self] in
+                self?.quickLookPopover?.performClose(nil)
+            },
+            onBuildExtraMenu: { [weak self] in
+                guard let self else { return nil }
+                return self.buildItemUtilityMenu(for: item)
+            }
+        )
+
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.animates = true
+        pop.delegate = self
+        pop.appearance = NSAppearance(named: .darkAqua)
+        pop.contentViewController = vc
+        quickLookPopover = pop
+        quickLookItemID = item.id
+        pop.show(relativeTo: anchorRect, of: self, preferredEdge: .minY)
+        NotchPopoverRegistry.shared.register(pop, activity: .clipboardAndFiles)
+    }
+
+    private func openOverflowMenu(relativeTo badgeRect: NSRect) {
+        let menu = NSMenu()
+        for idx in overflowHiddenIndices.reversed() where items.indices.contains(idx) {
+            let item = items[idx]
+            let entry = NSMenuItem(title: item.displayName, action: nil, keyEquivalent: "")
+            let iconCopy = item.icon.copy() as? NSImage ?? item.icon
+            iconCopy.size = NSSize(width: 14, height: 14)
+            entry.image = iconCopy
+
+            let submenu = NSMenu()
+            let bringFront = submenu.addItem(withTitle: "Bring to Front", action: #selector(bringItemToFrontAction(_:)), keyEquivalent: "")
+            bringFront.tag = idx
+            bringFront.target = self
+            bringFront.image = NSImage(systemSymbolName: "arrow.right.to.line", accessibilityDescription: nil)
+
+            let preview = submenu.addItem(withTitle: "Open Preview", action: #selector(previewFocusedItemAction(_:)), keyEquivalent: "")
+            preview.tag = idx
+            preview.target = self
+            preview.image = NSImage(systemSymbolName: "arrow.up.forward.square", accessibilityDescription: nil)
+
+            let copy = submenu.addItem(withTitle: "Copy", action: #selector(copyOverflowItemAction(_:)), keyEquivalent: "")
+            copy.tag = idx
+            copy.target = self
+            copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+
+            let airDrop = submenu.addItem(withTitle: "AirDrop", action: #selector(airDropOverflowItemAction(_:)), keyEquivalent: "")
+            airDrop.tag = idx
+            airDrop.target = self
+            airDrop.image = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right", accessibilityDescription: nil)
+
+            submenu.addItem(.separator())
+
+            let remove = submenu.addItem(withTitle: "Remove", action: #selector(removeFocusedItemAction(_:)), keyEquivalent: "")
+            remove.tag = idx
+            remove.target = self
+            remove.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+
+            entry.submenu = submenu
+            menu.addItem(entry)
+        }
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+            let clear = menu.addItem(withTitle: "Clear Shelf", action: #selector(clearAll), keyEquivalent: "")
+            clear.target = self
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: badgeRect.minX, y: badgeRect.minY - 4), in: self)
+    }
+
+    @objc private func bringItemToFrontAction(_ sender: NSMenuItem) {
+        let idx = sender.tag
+        guard items.indices.contains(idx) else { return }
+        var updated = items
+        let moved = updated.remove(at: idx)
+        updated.append(moved)
+        items = updated
+        flashMintConfirmation()
+    }
+
+    @objc private func copyOverflowItemAction(_ sender: NSMenuItem) {
+        let idx = sender.tag
+        guard items.indices.contains(idx) else { return }
+        copyItemToPasteboard(items[idx])
+        flashMintConfirmation()
+    }
+
+    @objc private func airDropOverflowItemAction(_ sender: NSMenuItem) {
+        let idx = sender.tag
+        guard items.indices.contains(idx) else { return }
+        Self.airDropShelfItem(items[idx])
+    }
+
+    private func copyItemToPasteboard(_ item: NotchShelfItem) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects([item.pasteboardWriter])
+    }
+
+    private static func airDropShelfItem(_ item: NotchShelfItem) {
+        switch item {
+        case .file(_, let url, _, _):
+            NotchAirDropView.performAirDrop(items: [url])
+        case .image(_, _, let data, let pbType, let name):
+            if let img = NSImage(data: data) {
+                NotchAirDropView.performAirDrop(items: [img])
+            } else {
+                let ext = pbType == .tiff ? "tiff" : "png"
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(Int(Date().timeIntervalSince1970)).\(ext)")
+                if (try? data.write(to: tmp)) != nil {
+                    NotchAirDropView.performAirDrop(items: [tmp])
+                } else {
+                    NSSound.beep()
+                }
+            }
+        case .text(_, let value, _):
+            if let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "http" || scheme == "https" {
+                NotchAirDropView.performAirDrop(items: [url])
+            } else {
+                NotchAirDropView.performAirDrop(items: [value])
+            }
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if let badgeRect = overflowBadgeRect, badgeRect.contains(point), !overflowHiddenIndices.isEmpty {
+            openOverflowMenu(relativeTo: badgeRect)
+            return
+        }
         let clickedIndex = chipIndex(at: point)
         let menu = buildSmartActionsMenu(focusedIndex: clickedIndex)
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
     @objc private func toggleRecentPopoverAction() {
+        pruneExpiredItemsIfNeeded()
         if let recentPopover, recentPopover.isShown {
+            recentScanGeneration &+= 1
             recentPopover.performClose(nil)
             return
         }
-        guard window != nil else { return }
+        guard window != nil, (window as? StudioSimulator)?.isNotchOpen != false else { return }
+        recentScanGeneration &+= 1
+        let gen = recentScanGeneration
+        NotchPopoverRegistry.shared.beginPendingPopover()
         recentScanQueue.async { [weak self] in
+            guard self != nil else {
+                DispatchQueue.main.async {
+                    NotchPopoverRegistry.shared.endPendingPopover()
+                }
+                return
+            }
             let files = NotchRecentScanner.scanRecentFiles(limit: 6)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.window != nil else { return }
+                defer { NotchPopoverRegistry.shared.endPendingPopover() }
+                guard let self,
+                      self.recentScanGeneration == gen,
+                      self.window != nil,
+                      (self.window as? StudioSimulator)?.isNotchOpen != false else { return }
+                if let existing = self.recentPopover {
+                    NotchPopoverRegistry.shared.unregister(existing)
+                    existing.delegate = nil
+                    existing.close()
+                    self.recentPopover = nil
+                }
                 let vc = NotchRecentTrayPopoverViewController(
                     files: files,
                     onStageToShelf: { [weak self] url in
@@ -943,17 +2026,35 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 pop.delegate = self
                 pop.appearance = NSAppearance(named: .darkAqua)
                 pop.contentViewController = vc
+                vc.hostPopover = pop
                 self.recentPopover = pop
                 pop.show(relativeTo: self.recentButton.bounds, of: self.recentButton, preferredEdge: .minY)
+                NotchPopoverRegistry.shared.register(pop, activity: .clipboardAndFiles)
             }
         }
     }
 
     func popoverDidClose(_ notification: Notification) {
-        recentPopover = nil
+        if let closed = notification.object as? NSPopover {
+            NotchPopoverRegistry.shared.unregister(closed)
+            if closed === recentPopover {
+                recentPopover = nil
+            } else if closed === quickLookPopover {
+                quickLookPopover = nil
+                quickLookItemID = nil
+            }
+        } else {
+            if let recentPopover { NotchPopoverRegistry.shared.unregister(recentPopover) }
+            if let quickLookPopover { NotchPopoverRegistry.shared.unregister(quickLookPopover) }
+            recentPopover = nil
+            quickLookPopover = nil
+            quickLookItemID = nil
+        }
     }
 
     @objc private func openSmartActionsMenu(_ sender: NSButton) {
+        pruneExpiredItemsIfNeeded()
+        NotchPopoverRegistry.shared.recordFileActivity()
         let menu = buildSmartActionsMenu(focusedIndex: nil)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: sender)
     }
@@ -968,6 +2069,43 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         let pdfFiles = fileURLs.filter(NotchFileUtilities.isPDFFile)
         let hasPastedImage = items.contains { if case .image = $0 { return true }; return false }
 
+        if let idx = focusedIndex, items.indices.contains(idx) {
+            let preview = menu.addItem(withTitle: "Open Preview", action: #selector(previewFocusedItemAction(_:)), keyEquivalent: "")
+            preview.tag = idx
+            preview.target = self
+            preview.image = NSImage(systemSymbolName: "arrow.up.forward.square", accessibilityDescription: nil)
+
+            if case .file(_, let url, _, _) = items[idx] {
+                if NotchFileUtilities.isArchiveFile(url) {
+                    let peek = menu.addItem(withTitle: "Peek Archive Contents", action: #selector(peekArchiveFocusedItemAction(_:)), keyEquivalent: "")
+                    peek.tag = idx
+                    peek.target = self
+                    peek.image = NSImage(systemSymbolName: "doc.zipper", accessibilityDescription: nil)
+                }
+                let rename = menu.addItem(withTitle: "Rename…", action: #selector(renameFocusedItemAction(_:)), keyEquivalent: "")
+                rename.tag = idx
+                rename.target = self
+                rename.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)
+            }
+            menu.addItem(.separator())
+        } else if let firstArchiveIdx = items.firstIndex(where: {
+            if case .file(_, let url, _, _) = $0 { return NotchFileUtilities.isArchiveFile(url) }
+            return false
+        }) {
+            let peek = menu.addItem(withTitle: "Peek Archive Contents", action: #selector(peekArchiveFocusedItemAction(_:)), keyEquivalent: "")
+            peek.tag = firstArchiveIdx
+            peek.target = self
+            peek.image = NSImage(systemSymbolName: "doc.zipper", accessibilityDescription: nil)
+        }
+
+        if focusedIndex == nil,
+           let singleFileIdx = items.count == 1 ? items.firstIndex(where: { if case .file = $0 { return true }; return false }) : nil {
+            let rename = menu.addItem(withTitle: "Rename…", action: #selector(renameFocusedItemAction(_:)), keyEquivalent: "")
+            rename.tag = singleFileIdx
+            rename.target = self
+            rename.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)
+        }
+
         if !imageFiles.isEmpty {
             let shrink = menu.addItem(
                 withTitle: imageFiles.count == 1 ? "Shrink Image & Strip EXIF" : "Shrink \(imageFiles.count) Images & Strip EXIF",
@@ -976,6 +2114,33 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             )
             shrink.target = self
             shrink.image = NSImage(systemSymbolName: "photo.badge.arrow.down", accessibilityDescription: nil)
+
+            let convertSubmenu = NSMenu()
+            for format in NotchFileUtilities.ShelfImageFormat.allCases {
+                let isSupported = NotchFileUtilities.isFormatSupported(format)
+                let title = isSupported
+                    ? "Convert to \(format.displayName)"
+                    : "Convert to \(format.displayName) (Unavailable)"
+                let item = convertSubmenu.addItem(
+                    withTitle: title,
+                    action: #selector(convertImagesFormatAction(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = format.rawValue
+                item.image = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+            }
+            let convertEntry = menu.addItem(withTitle: "Convert Image Format", action: nil, keyEquivalent: "")
+            convertEntry.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+            convertEntry.submenu = convertSubmenu
+
+            let toPDF = menu.addItem(
+                withTitle: imageFiles.count == 1 ? "Convert Image to PDF" : "Convert \(imageFiles.count) Images to PDF",
+                action: #selector(convertImagesToPDFAction),
+                keyEquivalent: ""
+            )
+            toPDF.target = self
+            toPDF.image = NSImage(systemSymbolName: "doc.richtext", accessibilityDescription: nil)
         }
 
         if !imageFiles.isEmpty || hasPastedImage {
@@ -1004,7 +2169,46 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             airDrop.image = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right", accessibilityDescription: nil)
         }
 
+        if let shortcutName = store.customShortcutName, !fileURLs.isEmpty {
+            let runShortcut = menu.addItem(
+                withTitle: "Run \"\(shortcutName)\"",
+                action: #selector(runCustomShortcutAction),
+                keyEquivalent: ""
+            )
+            runShortcut.target = self
+            runShortcut.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        }
+
         if !menu.items.isEmpty { menu.addItem(.separator()) }
+
+        // Custom Shortcut slot configuration
+        let shortcutMenu = NSMenu()
+        if let current = store.customShortcutName {
+            let currentItem = shortcutMenu.addItem(withTitle: current, action: nil, keyEquivalent: "")
+            currentItem.state = .on
+            currentItem.isEnabled = false
+            shortcutMenu.addItem(.separator())
+        }
+        let pickShortcut = shortcutMenu.addItem(withTitle: "Choose Shortcut…", action: #selector(chooseCustomShortcutAction), keyEquivalent: "")
+        pickShortcut.target = self
+        if store.customShortcutName != nil {
+            let clearShortcut = shortcutMenu.addItem(withTitle: "Clear Custom Shortcut", action: #selector(clearCustomShortcutAction), keyEquivalent: "")
+            clearShortcut.target = self
+        }
+        let shortcutEntry = menu.addItem(withTitle: "Custom Drop Shortcut", action: nil, keyEquivalent: "")
+        shortcutEntry.image = NSImage(systemSymbolName: "bolt.circle", accessibilityDescription: nil)
+        shortcutEntry.submenu = shortcutMenu
+
+        // Shelf Options (persisted in UserDefaults)
+        let expireItem = menu.addItem(withTitle: "Auto-Expire Items (24h)", action: #selector(toggleAutoExpire24hAction), keyEquivalent: "")
+        expireItem.target = self
+        expireItem.state = store.autoExpire24h ? .on : .off
+
+        let clearOnDragItem = menu.addItem(withTitle: "Clear After Drag Out", action: #selector(toggleClearAfterDragOutAction), keyEquivalent: "")
+        clearOnDragItem.target = self
+        clearOnDragItem.state = store.clearAfterDragOut ? .on : .off
+
+        menu.addItem(.separator())
 
         if let idx = focusedIndex, items.indices.contains(idx) {
             let remove = menu.addItem(withTitle: "Remove \"\(items[idx].displayName)\"", action: #selector(removeFocusedItemAction(_:)), keyEquivalent: "")
@@ -1021,8 +2225,298 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         return menu
     }
 
+    private func buildItemUtilityMenu(for targetItem: NotchShelfItem) -> NSMenu? {
+        let menu = NSMenu()
+        let fileURLs: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0 { return url }
+            return nil
+        }
+        let imageFiles = fileURLs.filter(NotchFileUtilities.isImageFile)
+        let pdfFiles = fileURLs.filter(NotchFileUtilities.isPDFFile)
+
+        switch targetItem {
+        case .file(_, let url, _, _) where NotchFileUtilities.isImageFile(url):
+            let shrink = menu.addItem(
+                withTitle: "Shrink & Strip EXIF",
+                action: #selector(shrinkStagedImagesAction),
+                keyEquivalent: ""
+            )
+            shrink.target = self
+            shrink.image = NSImage(systemSymbolName: "photo.badge.arrow.down", accessibilityDescription: nil)
+
+            let convertSubmenu = NSMenu()
+            for format in NotchFileUtilities.ShelfImageFormat.allCases {
+                let isSupported = NotchFileUtilities.isFormatSupported(format)
+                let title = isSupported
+                    ? "Convert to \(format.displayName)"
+                    : "Convert to \(format.displayName) (Unavailable)"
+                let entry = convertSubmenu.addItem(
+                    withTitle: title,
+                    action: #selector(convertImagesFormatAction(_:)),
+                    keyEquivalent: ""
+                )
+                entry.target = self
+                entry.representedObject = format.rawValue
+                entry.image = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+            }
+            let convertEntry = menu.addItem(withTitle: "Convert Format", action: nil, keyEquivalent: "")
+            convertEntry.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+            convertEntry.submenu = convertSubmenu
+
+            let toPDF = menu.addItem(
+                withTitle: imageFiles.count > 1 ? "Convert \(imageFiles.count) Images to PDF" : "Convert to PDF",
+                action: #selector(convertImagesToPDFAction),
+                keyEquivalent: ""
+            )
+            toPDF.target = self
+            toPDF.image = NSImage(systemSymbolName: "doc.richtext", accessibilityDescription: nil)
+
+            let ocr = menu.addItem(withTitle: "Grab Text (Vision OCR)", action: #selector(ocrStagedImageAction), keyEquivalent: "")
+            ocr.target = self
+            ocr.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil)
+
+        case .image:
+            let ocr = menu.addItem(withTitle: "Grab Text (Vision OCR)", action: #selector(ocrStagedImageAction), keyEquivalent: "")
+            ocr.target = self
+            ocr.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil)
+
+        case .file(_, let url, _, _) where NotchFileUtilities.isPDFFile(url) && pdfFiles.count >= 2:
+            let merge = menu.addItem(withTitle: "Merge \(pdfFiles.count) PDFs", action: #selector(mergeStagedPDFsAction), keyEquivalent: "")
+            merge.target = self
+            merge.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+
+        default:
+            break
+        }
+
+        if case .file = targetItem {
+            let zip = menu.addItem(
+                withTitle: fileURLs.count > 1 ? "Zip \(fileURLs.count) Files" : "Zip File",
+                action: #selector(zipStagedFilesAction),
+                keyEquivalent: ""
+            )
+            zip.target = self
+            zip.image = NSImage(systemSymbolName: "doc.zipper", accessibilityDescription: nil)
+
+            if let shortcutName = store.customShortcutName {
+                let runShortcut = menu.addItem(
+                    withTitle: "Run \"\(shortcutName)\"",
+                    action: #selector(runCustomShortcutAction),
+                    keyEquivalent: ""
+                )
+                runShortcut.target = self
+                runShortcut.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+            }
+            let chooseShortcut = menu.addItem(
+                withTitle: store.customShortcutName == nil ? "Set Custom Shortcut…" : "Change Shortcut…",
+                action: #selector(chooseCustomShortcutAction),
+                keyEquivalent: ""
+            )
+            chooseShortcut.target = self
+            chooseShortcut.image = NSImage(systemSymbolName: "bolt.circle", accessibilityDescription: nil)
+        }
+
+        return menu.items.isEmpty ? nil : menu
+    }
+
+    @objc private func previewFocusedItemAction(_ sender: NSMenuItem) {
+        openQuickLookPopover(forItemAt: sender.tag, initialMode: .preview)
+    }
+
+    @objc private func peekArchiveFocusedItemAction(_ sender: NSMenuItem) {
+        openQuickLookPopover(forItemAt: sender.tag, initialMode: .peekArchive)
+    }
+
+    @objc private func renameFocusedItemAction(_ sender: NSMenuItem) {
+        openQuickLookPopover(forItemAt: sender.tag, initialMode: .rename)
+    }
+
     @objc private func removeFocusedItemAction(_ sender: NSMenuItem) {
         removeItem(at: sender.tag)
+    }
+
+    @objc private func toggleAutoExpire24hAction() {
+        store.autoExpire24h.toggle()
+        if store.autoExpire24h {
+            let removed = pruneExpiredItemsIfNeeded()
+            if removed == 0 {
+                showStatus("24h auto-expire on")
+            }
+        } else {
+            showStatus("24h auto-expire off")
+        }
+    }
+
+    @objc private func toggleClearAfterDragOutAction() {
+        store.clearAfterDragOut.toggle()
+        showStatus(store.clearAfterDragOut ? "Clear on drag on" : "Clear on drag off")
+    }
+
+    @objc private func chooseCustomShortcutAction() {
+        showStatus("Loading shortcuts…", duration: 1.5)
+        NotchFileUtilities.listInstalledShortcuts { [weak self] names in
+            guard let self else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Custom Drop Shortcut"
+            alert.informativeText = names.isEmpty
+                ? "No Apple Shortcuts were found. Enter a shortcut name manually or create one in the Shortcuts app."
+                : "Choose an Apple Shortcut to run on staged shelf files."
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+
+            let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+            let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            textField.placeholderString = "Shortcut name"
+            if names.isEmpty {
+                textField.stringValue = self.store.customShortcutName ?? ""
+                alert.accessoryView = textField
+            } else {
+                popup.addItems(withTitles: names)
+                if let current = self.store.customShortcutName, let idx = names.firstIndex(of: current) {
+                    popup.selectItem(at: idx)
+                }
+                alert.accessoryView = popup
+            }
+
+            let response: NSApplication.ModalResponse = {
+                NotchApprovalHold.begin()
+                defer { NotchApprovalHold.end() }
+                return alert.runModal()
+            }()
+            guard response == .alertFirstButtonReturn else { return }
+            let chosen = names.isEmpty ? textField.stringValue : (popup.titleOfSelectedItem ?? "")
+            let trimmed = chosen.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            self.store.customShortcutName = trimmed
+            self.showStatus("Shortcut: \(trimmed)")
+        }
+    }
+
+    @objc private func clearCustomShortcutAction() {
+        store.customShortcutName = nil
+        showStatus("Shortcut cleared")
+    }
+
+    @objc private func runCustomShortcutAction() {
+        guard let shortcutName = store.customShortcutName else { return }
+        let files: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0 { return url }
+            return nil
+        }
+        guard !files.isEmpty else {
+            showStatus("No staged files")
+            return
+        }
+        showStatus("Running \(shortcutName)…", duration: 4.0)
+        NotchFileUtilities.runShortcut(named: shortcutName, with: files) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let name):
+                self.flashMintConfirmation()
+                self.showStatus("Ran \(name) ✓")
+            case .failure(let error):
+                NSSound.beep()
+                self.showStatus(error.localizedDescription, duration: 3.0)
+            }
+        }
+    }
+
+    @objc private func convertImagesFormatAction(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let format = NotchFileUtilities.ShelfImageFormat(rawValue: raw) else {
+            return
+        }
+        let targets: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0, NotchFileUtilities.isImageFile(url) { return url }
+            return nil
+        }
+        guard !targets.isEmpty else { return }
+        guard NotchFileUtilities.isFormatSupported(format) else {
+            NSSound.beep()
+            showStatus("\(format.displayName) encoder unsupported", duration: 3.0)
+            return
+        }
+
+        NotchFileUtilities.workQueue.async { [weak self] in
+            var outputs: [URL] = []
+            var unsupported = false
+            var lastError: String?
+            for url in targets {
+                switch NotchFileUtilities.convertImage(url: url, to: format) {
+                case .success(let outURL):
+                    outputs.append(outURL)
+                case .unsupportedFormat:
+                    unsupported = true
+                case .failed(let msg):
+                    lastError = msg
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if !outputs.isEmpty {
+                    let shelfItems = outputs.map { url -> NotchShelfItem in
+                        let icon = NSWorkspace.shared.icon(forFile: url.path)
+                        icon.size = NSSize(width: 16, height: 16)
+                        return .file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)
+                    }
+                    self.addItems(shelfItems)
+                    self.flashMintConfirmation()
+                    self.showStatus("Converted → \(format.displayName)")
+                } else if unsupported {
+                    NSSound.beep()
+                    self.showStatus("\(format.displayName) encoder unsupported", duration: 3.0)
+                } else {
+                    NSSound.beep()
+                    self.showStatus(lastError ?? "Conversion failed", duration: 2.8)
+                }
+            }
+        }
+    }
+
+    @objc private func convertImagesToJPGAction() {
+        let allImages: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0, NotchFileUtilities.isImageFile(url) { return url }
+            return nil
+        }
+        guard !allImages.isEmpty else { return }
+        let nonJpeg = allImages.filter {
+            let ext = $0.pathExtension.lowercased()
+            return ext != "jpg" && ext != "jpeg"
+        }
+        let targets = nonJpeg.isEmpty ? allImages : nonJpeg
+        NotchFileUtilities.workQueue.async { [weak self] in
+            let outputs = targets.compactMap { NotchFileUtilities.convertImageToJPG(url: $0) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !outputs.isEmpty else { return }
+                let shelfItems = outputs.map { url -> NotchShelfItem in
+                    let icon = NSWorkspace.shared.icon(forFile: url.path)
+                    icon.size = NSSize(width: 16, height: 16)
+                    return .file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)
+                }
+                self.addItems(shelfItems)
+                self.flashMintConfirmation()
+                self.showStatus("Converted → JPG")
+            }
+        }
+    }
+
+    @objc private func convertImagesToPDFAction() {
+        let targets: [URL] = items.compactMap {
+            if case .file(_, let url, _, _) = $0, NotchFileUtilities.isImageFile(url) { return url }
+            return nil
+        }
+        guard !targets.isEmpty else { return }
+        NotchFileUtilities.workQueue.async { [weak self] in
+            guard let pdfURL = NotchFileUtilities.imagesToPDF(urls: targets) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let icon = NSWorkspace.shared.icon(forFile: pdfURL.path)
+                icon.size = NSSize(width: 16, height: 16)
+                self.addItems([.file(id: UUID(), url: pdfURL, icon: icon, displayName: pdfURL.lastPathComponent)])
+                self.flashMintConfirmation()
+            }
+        }
     }
 
     @objc private func shrinkStagedImagesAction() {
@@ -1144,7 +2638,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         let size = NSSize(width: min(160, 28 + text.size().width + 8), height: 24)
         let preview = NSImage(size: size)
         preview.lockFocus()
-        let path = NSBezierPath(roundedRect: NSRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
+        let r = NotchPopoverStyle.controlRadius
+        let path = NSBezierPath(roundedRect: NSRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), xRadius: r, yRadius: r)
         NSColor(white: 0.14, alpha: 0.92).setFill()
         path.fill()
         NotchPalette.current.rim.withAlphaComponent(0.65).setStroke()
@@ -1160,6 +2655,17 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         return .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        defer { activeDraggedItemID = nil }
+        guard store.clearAfterDragOut, operation != [] else { return }
+        guard let draggedID = activeDraggedItemID,
+              let idx = items.firstIndex(where: { $0.id == draggedID }) else {
+            return
+        }
+        removeItem(at: idx)
+        showStatus("Cleared after drag")
     }
 
     // MARK: NSDraggingDestination
@@ -1193,6 +2699,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         isDragOver = false
         let extracted = Self.extractItems(from: sender.draggingPasteboard)
         guard !extracted.isEmpty else { return false }
+        NotchPopoverRegistry.shared.recordFileActivity()
         addItems(extracted)
         flashMintConfirmation()
         return true
@@ -1375,7 +2882,7 @@ final class NotchAirDropView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let pillRect = bounds.insetBy(dx: 0.75, dy: 0.75)
-        let radius = min(9, pillRect.height / 2)
+        let radius = min(NotchPopoverStyle.controlRadius, pillRect.height / 2)
         let path = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
 
         if isDragOver || isPressed {
@@ -1495,5 +3002,657 @@ final class NotchAirDropView: NSView {
 
     private func canAccept(_ pasteboard: NSPasteboard) -> Bool {
         pasteboard.availableType(from: Self.acceptedTypes) != nil
+    }
+}
+
+// MARK: - Shelf Chip Quick Look Preview Popover
+
+final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate {
+    enum Mode {
+        case preview
+        case rename
+        case peekArchive
+    }
+
+    /// Bounded thumbnail cache (countLimit = 48) so repeated Quick Look previews stay instant without unbounded RAM growth.
+    private static let thumbnailCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 48
+        return cache
+    }()
+
+    private var item: NotchShelfItem
+    private let initialMode: Mode
+    private let onCopy: () -> Void
+    private let onAirDrop: () -> Void
+    private let onRename: ((URL) -> Void)?
+    private let onStatus: ((String) -> Void)?
+    private let onRemove: () -> Void
+    private let onDismiss: () -> Void
+    private let onBuildExtraMenu: (() -> NSMenu?)?
+
+    private let previewImageView = NSImageView()
+    private let previewTextView = NSTextView()
+    private let previewScrollView = NSScrollView()
+    private var missingStateView: NSView?
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let renameField = FirstMouseTextField()
+    private let metaLabel = NSTextField(wrappingLabelWithString: "")
+    private let statusLabel = NSTextField(labelWithString: "")
+    private var statusResetWorkItem: DispatchWorkItem?
+    private var isPeekingArchive = false
+    private var isRenaming = false
+
+    init(
+        item: NotchShelfItem,
+        initialMode: Mode = .preview,
+        onCopy: @escaping () -> Void,
+        onAirDrop: @escaping () -> Void,
+        onRename: ((URL) -> Void)? = nil,
+        onStatus: ((String) -> Void)? = nil,
+        onRemove: @escaping () -> Void,
+        onDismiss: @escaping () -> Void,
+        onBuildExtraMenu: (() -> NSMenu?)? = nil
+    ) {
+        self.item = item
+        self.initialMode = initialMode
+        self.onCopy = onCopy
+        self.onAirDrop = onAirDrop
+        self.onRename = onRename
+        self.onStatus = onStatus
+        self.onRemove = onRemove
+        self.onDismiss = onDismiss
+        self.onBuildExtraMenu = onBuildExtraMenu
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        statusResetWorkItem?.cancel()
+        statusResetWorkItem = nil
+        renameField.delegate = nil
+    }
+
+    override func loadView() {
+        let width: CGFloat = NotchPopoverStyle.standardWidth
+        let height: CGFloat = 312
+        let inset = NotchPopoverStyle.contentInset
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+
+        statusLabel.font = NotchPopoverStyle.secondaryFont
+        statusLabel.textColor = NotchPopoverStyle.accent
+        statusLabel.alignment = .right
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let overflowButton = NotchPopoverStyle.makeOverflowMenuButton(
+            symbolName: "ellipsis.circle",
+            accessibilityLabel: "More Actions"
+        ) { [weak self] in
+            self?.buildOverflowMenu() ?? NSMenu()
+        }
+
+        let headerSubtitle: String
+        switch item {
+        case .file: headerSubtitle = "File"
+        case .image: headerSubtitle = "Image"
+        case .text: headerSubtitle = "Text"
+        }
+        let header = NotchPopoverStyle.makeHeader(
+            title: "File Shelf",
+            subtitle: headerSubtitle,
+            trailingViews: [statusLabel, overflowButton],
+            showsDivider: true
+        )
+        root.addSubview(header)
+
+        let previewBox = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.groupRadius)
+        previewBox.layer?.masksToBounds = true
+        previewBox.layer?.backgroundColor = NSColor(white: 0.05, alpha: 1.0).cgColor
+        root.addSubview(previewBox)
+
+        previewImageView.imageScaling = .scaleProportionallyUpOrDown
+        previewImageView.imageAlignment = .alignCenter
+        previewImageView.translatesAutoresizingMaskIntoConstraints = false
+        previewBox.addSubview(previewImageView)
+
+        previewScrollView.translatesAutoresizingMaskIntoConstraints = false
+        previewScrollView.drawsBackground = false
+        previewScrollView.hasVerticalScroller = true
+        previewScrollView.autohidesScrollers = true
+        previewScrollView.borderType = .noBorder
+        previewTextView.isEditable = false
+        previewTextView.isSelectable = true
+        previewTextView.drawsBackground = false
+        previewTextView.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        previewTextView.textColor = NotchPopoverStyle.primaryText
+        previewTextView.textContainerInset = NSSize(width: 8, height: 8)
+        previewTextView.isVerticallyResizable = true
+        previewTextView.isHorizontallyResizable = false
+        previewTextView.autoresizingMask = [.width]
+        previewTextView.textContainer?.widthTracksTextView = true
+        previewScrollView.documentView = previewTextView
+        previewScrollView.isHidden = true
+        previewBox.addSubview(previewScrollView)
+
+        let emptyState = NotchPopoverStyle.makeEmptyState(
+            symbolName: "doc.questionmark",
+            title: "File not found",
+            subtitle: "This item may have been moved or deleted."
+        )
+        emptyState.isHidden = true
+        previewBox.addSubview(emptyState)
+        missingStateView = emptyState
+
+        titleLabel.stringValue = item.displayName
+        titleLabel.font = NotchPopoverStyle.titleFont
+        titleLabel.textColor = NotchPopoverStyle.primaryText
+        titleLabel.lineBreakMode = .byTruncatingMiddle
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(titleLabel)
+
+        renameField.font = NotchPopoverStyle.bodyMediumFont
+        renameField.textColor = NotchPopoverStyle.primaryText
+        renameField.backgroundColor = NSColor(white: 0.16, alpha: 1.0)
+        renameField.focusRingType = .exterior
+        renameField.isBezeled = true
+        renameField.bezelStyle = .roundedBezel
+        renameField.placeholderString = "New file name"
+        renameField.delegate = self
+        renameField.isHidden = true
+        renameField.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(renameField)
+
+        metaLabel.font = NotchPopoverStyle.secondaryFont
+        metaLabel.textColor = NotchPopoverStyle.secondaryText
+        metaLabel.maximumNumberOfLines = 2
+        metaLabel.lineBreakMode = .byTruncatingMiddle
+        metaLabel.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(metaLabel)
+
+        let divider = NotchPopoverStyle.makeDivider()
+        root.addSubview(divider)
+
+        let openButton = NotchPopoverStyle.makeActionButton(
+            title: "Open",
+            symbolName: "arrow.up.forward.square",
+            style: .primary,
+            target: self,
+            action: #selector(handleQuickLook)
+        )
+        let copyButton = NotchPopoverStyle.makeActionButton(
+            title: "Copy",
+            symbolName: "doc.on.doc",
+            style: .secondary,
+            target: self,
+            action: #selector(handleCopy)
+        )
+        let airDropButton = NotchPopoverStyle.makeActionButton(
+            title: "AirDrop",
+            symbolName: "antenna.radiowaves.left.and.right",
+            style: .secondary,
+            target: self,
+            action: #selector(handleAirDrop)
+        )
+
+        let buttonRow = NSStackView(views: [openButton, copyButton, airDropButton])
+        buttonRow.orientation = .horizontal
+        buttonRow.distribution = .fillEqually
+        buttonRow.spacing = 6
+        buttonRow.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(buttonRow)
+
+        NSLayoutConstraint.activate([
+            root.widthAnchor.constraint(equalToConstant: width),
+
+            header.topAnchor.constraint(equalTo: root.topAnchor),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+
+            previewBox.topAnchor.constraint(equalTo: header.bottomAnchor, constant: inset),
+            previewBox.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            previewBox.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            previewBox.heightAnchor.constraint(equalToConstant: 152),
+
+            previewImageView.topAnchor.constraint(equalTo: previewBox.topAnchor, constant: 8),
+            previewImageView.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor, constant: 8),
+            previewImageView.trailingAnchor.constraint(equalTo: previewBox.trailingAnchor, constant: -8),
+            previewImageView.bottomAnchor.constraint(equalTo: previewBox.bottomAnchor, constant: -8),
+
+            previewScrollView.topAnchor.constraint(equalTo: previewBox.topAnchor),
+            previewScrollView.leadingAnchor.constraint(equalTo: previewBox.leadingAnchor),
+            previewScrollView.trailingAnchor.constraint(equalTo: previewBox.trailingAnchor),
+            previewScrollView.bottomAnchor.constraint(equalTo: previewBox.bottomAnchor),
+
+            emptyState.centerXAnchor.constraint(equalTo: previewBox.centerXAnchor),
+            emptyState.centerYAnchor.constraint(equalTo: previewBox.centerYAnchor),
+            emptyState.leadingAnchor.constraint(greaterThanOrEqualTo: previewBox.leadingAnchor, constant: inset),
+            emptyState.trailingAnchor.constraint(lessThanOrEqualTo: previewBox.trailingAnchor, constant: -inset),
+
+            titleLabel.topAnchor.constraint(equalTo: previewBox.bottomAnchor, constant: 10),
+            titleLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            titleLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+
+            renameField.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            renameField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            renameField.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+
+            metaLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 3),
+            metaLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            metaLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+
+            divider.topAnchor.constraint(equalTo: metaLabel.bottomAnchor, constant: 10),
+            divider.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+
+            buttonRow.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 8),
+            buttonRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            buttonRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            buttonRow.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
+            buttonRow.heightAnchor.constraint(equalToConstant: 28),
+        ])
+
+        view = root
+        populatePreview()
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        switch initialMode {
+        case .preview:
+            break
+        case .rename:
+            beginRename()
+        case .peekArchive:
+            if case .file(_, let url, _, _) = item, NotchFileUtilities.isArchiveFile(url) {
+                loadArchivePeek(for: url)
+            }
+        }
+    }
+
+    private func buildOverflowMenu() -> NSMenu {
+        let menu = NSMenu()
+        if case .file(_, let url, _, _) = item {
+            if NotchFileUtilities.isArchiveFile(url) {
+                let peekItem = menu.addItem(
+                    withTitle: isPeekingArchive ? "Show Preview Icon" : "Peek Archive Contents",
+                    action: #selector(handleTogglePeekArchive),
+                    keyEquivalent: ""
+                )
+                peekItem.target = self
+                peekItem.image = NSImage(systemSymbolName: isPeekingArchive ? "photo" : "doc.zipper", accessibilityDescription: nil)
+            }
+            let renameItem = menu.addItem(
+                withTitle: isRenaming ? "Cancel Rename" : "Rename…",
+                action: #selector(handleToggleRename),
+                keyEquivalent: ""
+            )
+            renameItem.target = self
+            renameItem.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)
+        }
+
+        if let extraMenu = onBuildExtraMenu?(), !extraMenu.items.isEmpty {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for extra in extraMenu.items {
+                extraMenu.removeItem(extra)
+                menu.addItem(extra)
+            }
+        }
+
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let removeItem = menu.addItem(withTitle: "Remove from Shelf", action: #selector(handleRemove), keyEquivalent: "")
+        removeItem.target = self
+        removeItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+        return menu
+    }
+
+    private func populatePreview() {
+        missingStateView?.isHidden = true
+        switch item {
+        case .file(_, let url, let icon, _):
+            let fm = FileManager.default
+            if !fm.fileExists(atPath: url.path) {
+                previewImageView.isHidden = true
+                previewScrollView.isHidden = true
+                missingStateView?.isHidden = false
+                metaLabel.stringValue = url.deletingLastPathComponent().path
+                return
+            }
+
+            previewImageView.isHidden = false
+            previewScrollView.isHidden = true
+            previewImageView.imageScaling = .scaleProportionallyDown
+            previewImageView.image = icon
+
+            var parts: [String] = []
+            if let values = try? url.resourceValues(forKeys: [.fileSizeKey, .localizedTypeDescriptionKey, .isDirectoryKey]) {
+                if values.isDirectory == true {
+                    parts.append("Folder")
+                } else {
+                    if let size = values.fileSize {
+                        parts.append(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+                    }
+                    if let typeDesc = values.localizedTypeDescription, !typeDesc.isEmpty {
+                        parts.append(typeDesc)
+                    }
+                }
+            }
+            let summary = parts.isEmpty ? url.pathExtension.uppercased() : parts.joined(separator: " · ")
+            metaLabel.stringValue = "\(summary)\n\(url.deletingLastPathComponent().path)"
+
+            loadFileThumbnail(for: url)
+
+        case .image(_, let thumb, let data, _, _):
+            previewImageView.isHidden = false
+            previewScrollView.isHidden = true
+            previewImageView.imageScaling = .scaleProportionallyDown
+            if let full = NSImage(data: data) {
+                previewImageView.image = full
+                let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+                metaLabel.stringValue = "\(Int(full.size.width))×\(Int(full.size.height)) · \(sizeStr)"
+            } else {
+                previewImageView.image = thumb
+                metaLabel.stringValue = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+            }
+
+        case .text(_, let value, _):
+            previewImageView.isHidden = true
+            previewScrollView.isHidden = false
+            previewTextView.string = value.count > 2000 ? String(value.prefix(2000)) + "\n…" : value
+            let lines = value.components(separatedBy: .newlines).count
+            metaLabel.stringValue = "\(value.count) characters · \(lines) line\(lines == 1 ? "" : "s")"
+        }
+    }
+
+    private func loadFileThumbnail(for url: URL) {
+        let cacheKey = url.standardizedFileURL.path as NSString
+        if let cached = Self.thumbnailCache.object(forKey: cacheKey) {
+            previewImageView.image = cached
+            return
+        }
+
+        if NotchFileUtilities.isImageFile(url) {
+            NotchFileUtilities.workQueue.async { [weak self] in
+                let opts: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 560,
+                    kCGImageSourceShouldCacheImmediately: true,
+                ]
+                var result: NSImage?
+                if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                   let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) {
+                    result = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                } else {
+                    result = NSImage(contentsOf: url)
+                }
+                guard let image = result else { return }
+                Self.thumbnailCache.setObject(image, forKey: cacheKey)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.isPeekingArchive else { return }
+                    self.previewImageView.image = image
+                }
+            }
+            return
+        }
+
+        if NotchFileUtilities.isPDFFile(url) {
+            NotchFileUtilities.workQueue.async { [weak self] in
+                guard let doc = PDFDocument(url: url),
+                      let page = doc.page(at: 0) else { return }
+                let thumb = page.thumbnail(of: NSSize(width: 260, height: 140), for: .mediaBox)
+                let count = doc.pageCount
+                Self.thumbnailCache.setObject(thumb, forKey: cacheKey)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.isPeekingArchive else { return }
+                    self.previewImageView.image = thumb
+                    let existing = self.metaLabel.stringValue
+                    if !existing.contains("page") {
+                        self.metaLabel.stringValue = "\(count) page\(count == 1 ? "" : "s") · \(existing)"
+                    }
+                }
+            }
+            return
+        }
+
+        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url,
+            size: NSSize(width: 260, height: 140),
+            scale: scale,
+            representationTypes: .all
+        )
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] rep, _ in
+            guard let img = rep?.nsImage else { return }
+            Self.thumbnailCache.setObject(img, forKey: cacheKey)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.isPeekingArchive else { return }
+                self.previewImageView.image = img
+            }
+        }
+    }
+
+    // MARK: Archive Peek (Inline, No Extraction)
+
+    @objc private func handleTogglePeekArchive() {
+        guard case .file(_, let url, _, _) = item, NotchFileUtilities.isArchiveFile(url) else { return }
+        if isPeekingArchive {
+            isPeekingArchive = false
+            previewScrollView.isHidden = true
+            previewImageView.isHidden = false
+            return
+        }
+        loadArchivePeek(for: url)
+    }
+
+    private func loadArchivePeek(for url: URL) {
+        isPeekingArchive = true
+        previewImageView.isHidden = true
+        previewScrollView.isHidden = false
+        previewTextView.string = "Reading archive contents…"
+
+        NotchFileUtilities.peekArchive(url: url, limit: 60) { [weak self] result in
+            guard let self, self.isPeekingArchive else { return }
+            guard let result else {
+                self.previewTextView.string = "Unable to inspect archive."
+                return
+            }
+            if result.entries.isEmpty {
+                self.previewTextView.string = "Archive is empty."
+                return
+            }
+            var lines: [String] = []
+            let summary = result.truncated
+                ? "Archive · showing \(result.entries.count) of \(result.totalCount) entries"
+                : "Archive · \(result.totalCount) entr\(result.totalCount == 1 ? "y" : "ies")"
+            lines.append(summary)
+            lines.append(String(repeating: "─", count: 36))
+            for entry in result.entries {
+                if let sizeText = entry.sizeText {
+                    lines.append("\(entry.name)  (\(sizeText))")
+                } else {
+                    lines.append(entry.name)
+                }
+            }
+            if result.truncated {
+                lines.append("… \(result.totalCount - result.entries.count) more entries")
+            }
+            self.previewTextView.string = lines.joined(separator: "\n")
+        }
+    }
+
+    // MARK: Inline Rename (FirstMouseTextField)
+
+    @objc private func handleToggleRename() {
+        if isRenaming {
+            cancelRename()
+        } else {
+            beginRename()
+        }
+    }
+
+    private func beginRename() {
+        guard case .file(_, let url, _, _) = item else { return }
+        isRenaming = true
+        let stem = url.deletingPathExtension().lastPathComponent
+        renameField.stringValue = stem.isEmpty ? url.lastPathComponent : stem
+        titleLabel.isHidden = true
+        renameField.isHidden = false
+        NSApp.activate(ignoringOtherApps: true)
+        view.window?.makeKey()
+        view.window?.makeFirstResponder(renameField)
+        renameField.selectText(nil)
+        NotchPopoverRegistry.shared.recordTypingActivity()
+    }
+
+    private func cancelRename() {
+        isRenaming = false
+        renameField.isHidden = true
+        titleLabel.isHidden = false
+    }
+
+    private func commitRename() {
+        guard case .file(let id, let url, let icon, _) = item else {
+            cancelRename()
+            return
+        }
+        let rawInput = renameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawInput.isEmpty, !rawInput.contains("/"), !rawInput.contains(":") else {
+            NSSound.beep()
+            flashStatus("Invalid name")
+            return
+        }
+
+        let originalExt = url.pathExtension
+        let finalName: String
+        if !originalExt.isEmpty && (rawInput as NSString).pathExtension.isEmpty {
+            finalName = "\(rawInput).\(originalExt)"
+        } else {
+            finalName = rawInput
+        }
+
+        let destURL = url.deletingLastPathComponent().appendingPathComponent(finalName)
+        if destURL.standardizedFileURL == url.standardizedFileURL {
+            cancelRename()
+            return
+        }
+        if FileManager.default.fileExists(atPath: destURL.path) {
+            NSSound.beep()
+            flashStatus("Name exists")
+            return
+        }
+
+        do {
+            try FileManager.default.moveItem(at: url, to: destURL)
+            item = .file(id: id, url: destURL, icon: icon, displayName: destURL.lastPathComponent)
+            titleLabel.stringValue = destURL.lastPathComponent
+            cancelRename()
+            populatePreview()
+            flashStatus("Renamed ✓")
+            onRename?(destURL)
+        } catch {
+            NSSound.beep()
+            flashStatus("Rename failed")
+            onStatus?(error.localizedDescription)
+        }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        if isRenaming {
+            NotchPopoverRegistry.shared.recordTypingActivity()
+        }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard control === renameField else { return false }
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            commitRename()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            cancelRename()
+            return true
+        }
+        return false
+    }
+
+    private func flashStatus(_ text: String) {
+        statusResetWorkItem?.cancel()
+        statusLabel.stringValue = text
+        let work = DispatchWorkItem { [weak self] in
+            self?.statusLabel.stringValue = ""
+            self?.statusResetWorkItem = nil
+        }
+        statusResetWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    private static func sanitizedTempStem(_ raw: String, fallback: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let cleaned = raw
+            .components(separatedBy: allowed.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: "-")
+        let stem = cleaned.isEmpty ? fallback : String(cleaned.prefix(48))
+        return stem
+    }
+
+    @objc private func handleQuickLook() {
+        switch item {
+        case .file(_, let url, _, _):
+            if !NSWorkspace.shared.open(url) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+            onDismiss()
+
+        case .image(_, _, let data, let pbType, let name):
+            let ext = pbType == .tiff ? "tiff" : "png"
+            let stem = Self.sanitizedTempStem((name as NSString).deletingPathExtension, fallback: "Shelf-Image")
+            let suffix = String(UUID().uuidString.prefix(6)).lowercased()
+            let tmp = NotchFileUtilities.outputDirectory().appendingPathComponent("\(stem)-\(suffix).\(ext)")
+            if (try? data.write(to: tmp)) != nil {
+                if !NSWorkspace.shared.open(tmp) {
+                    NSWorkspace.shared.activateFileViewerSelecting([tmp])
+                }
+            } else {
+                NSSound.beep()
+            }
+            onDismiss()
+
+        case .text(_, let value, _):
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let url = URL(string: trimmed),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "http" || scheme == "https" {
+                NSWorkspace.shared.open(url)
+                onDismiss()
+            } else {
+                let suffix = String(UUID().uuidString.prefix(6)).lowercased()
+                let tmp = NotchFileUtilities.outputDirectory().appendingPathComponent("Shelf-Text-\(suffix).txt")
+                if (try? value.write(to: tmp, atomically: true, encoding: .utf8)) != nil {
+                    if !NSWorkspace.shared.open(tmp) {
+                        NSWorkspace.shared.activateFileViewerSelecting([tmp])
+                    }
+                }
+                onDismiss()
+            }
+        }
+    }
+
+    @objc private func handleCopy() {
+        onCopy()
+        flashStatus("Copied ✓")
+    }
+
+    @objc private func handleAirDrop() {
+        onAirDrop()
+    }
+
+    @objc private func handleRemove() {
+        onRemove()
     }
 }

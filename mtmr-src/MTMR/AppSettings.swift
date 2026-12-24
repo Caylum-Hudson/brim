@@ -69,6 +69,9 @@ struct AppSettings {
     @UserDefault(key: "nz.caylum.touchbarstudio.simulatorHideAfterTap", defaultValue: false)
     static var simulatorHideAfterTap: Bool
 
+    @UserDefault(key: "nz.caylum.touchbarstudio.simulatorHideInFullScreen", defaultValue: false)
+    static var simulatorHideInFullScreen: Bool
+
     @UserDefault(key: "nz.caylum.touchbarstudio.touchBarEnabled", defaultValue: true)
     private static var storedTouchBarEnabled: Bool
 

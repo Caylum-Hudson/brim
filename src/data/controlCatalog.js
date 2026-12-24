@@ -5,9 +5,44 @@ const keyPress = 'Accessibility required';
 const lightKey = 'Accessibility required · Hardware dependent';
 const hardware = 'Hardware dependent';
 const builtIn = 'Built in';
+export const TIER_1_KEYS = new Set([
+  'notchFileShelf', 'notchClipboard', 'notchAirDrop', 'notchMeetingMode',
+  'notchAppVolume', 'music', 'audioOutput', 'notchKeepAwake',
+  'windowSnap', 'pomodoro', 'systemMonitor', 'timeButton',
+]);
+
+const TIER_3_KEYS = new Set([
+  'mute', 'volumeDown', 'volumeUp', 'brightnessDown', 'brightnessUp',
+  'illuminationDown', 'illuminationUp', 'sleep', 'cpu', 'ramUsage',
+  'gpuUsage', 'cpuTemperature', 'inputsource', 'spotlight',
+  'missionControl', 'appWindows', 'delete', 'exitTouchbar',
+]);
+
+const NOTCH_ONLY_KEYS = new Set(['notchAppVolume', 'notchKeepAwake', 'notchRunawayAlert']);
+const TOUCHBAR_ONLY_KEYS = new Set(['escape', 'exitTouchbar']);
+
+function getControlTier(key) {
+  if (TIER_1_KEYS.has(key)) return 1;
+  if (TIER_3_KEYS.has(key)) return 3;
+  return 2;
+}
+
+function getControlPlatform(packId, key) {
+  if (packId === 'notch' || NOTCH_ONLY_KEYS.has(key)) return 'notch';
+  if (TOUCHBAR_ONLY_KEYS.has(key)) return 'touchbar';
+  return 'both';
+}
+
 function pack(id, label, description, icon, tone, entries) {
   const controls = entries.map(([key, name, benefit, status = builtIn]) => ({
-    ...elementTypes[key], key, label: name, benefit, status, tone,
+    ...elementTypes[key],
+    key,
+    label: name,
+    benefit,
+    status,
+    tone,
+    tier: getControlTier(key),
+    platform: getControlPlatform(id, key),
   }));
   return { id, label, description, icon, tone, controls };
 }
@@ -37,6 +72,7 @@ export const controlCatalog = [
     ['dnd', 'Do Not Disturb', 'Silence notifications quickly from your bar.'],
     ['sleep', 'Sleep', 'Put your Mac to sleep in one tap.'],
     ['notchKeepAwake', 'Keep awake', 'Prevent Mac sleep for 30m, 1h, 2h, or indefinitely without installing Caffeine.'],
+    ['notchColorPicker', 'Color picker', 'Sample any pixel on screen with the native macOS loupe and copy HEX, RGB, or HSL.'],
   ]),
   pack('time-status', 'Time & status', 'Keep a clock, calendar, weather, focus timer or Mac readings in view.', 'timeButton', 'teal', [
     ['timeButton', 'Clock', 'Show the current time.'],
@@ -53,6 +89,7 @@ export const controlCatalog = [
     ['cpuTemperature', 'Temperature', 'Show live CPU temperature.', hardware],
     ['network', 'Network speed', 'Show live download and upload transfer speeds.'],
     ['inputsource', 'Input source', 'See your active keyboard input.'],
+    ['notchConvert', 'Quick convert', 'Convert timezones, units, currencies, and quick math right from the bar.'],
   ]),
   pack('navigation', 'Navigation', 'Open apps, snap windows, run Shortcuts and reach common keys.', 'dock', 'blue', [
     ['dock', 'Dock', 'Open apps from your Mac’s Dock with unread notification badges.'],
@@ -81,6 +118,20 @@ export const controlCatalog = [
     ['notchMiniMedia', 'Mini media', 'Compact play/pause and track controls inside the notch.'],
   ]),
 ];
+
+export function isControlSupportedForDevice(control, { deviceMode = 'notch', showNotchFeatures = true } = {}) {
+  if (control.platform === 'notch' && !showNotchFeatures) return false;
+  if (control.platform === 'touchbar' && deviceMode === 'notch') return false;
+  return true;
+}
+
+export function isPrimaryLibraryControl(control, { deviceMode = 'notch', developerMode = false } = {}) {
+  return Boolean(
+    developerMode
+    || control.tier <= 2
+    || (deviceMode === 'touchbar' && control.platform === 'touchbar'),
+  );
+}
 
 const controls = new Map(controlCatalog.flatMap(group => group.controls.map(control => [control.key, control])));
 export function getControlInfo(key, item) {

@@ -137,6 +137,10 @@ extension ItemType {
             return "com.toxblh.mtmr.notchRunawayAlert."
         case .notchMeetingMode:
             return "com.toxblh.mtmr.notchMeetingMode."
+        case .notchColorPicker:
+            return "com.toxblh.mtmr.notchColorPicker."
+        case .notchConvert:
+            return "com.toxblh.mtmr.notchConvert."
         }
     }
 
@@ -929,6 +933,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = NotchRunawayAlertBarItem(identifier: identifier)
         case .notchMeetingMode:
             barItem = NotchMeetingModeBarItem(identifier: identifier)
+        case .notchColorPicker:
+            barItem = NotchColorPickerBarItem(identifier: identifier)
+        case .notchConvert:
+            barItem = NotchConvertBarItem(identifier: identifier)
         }
 
         let isGroup: Bool = {

@@ -263,6 +263,8 @@ test('notch wing placement validates top-level types, rejects invalid zones and 
     'notchKeepAwake',
     'notchRunawayAlert',
     'notchMeetingMode',
+    'notchColorPicker',
+    'notchConvert',
   ];
 
   const ok = validWorkspace();

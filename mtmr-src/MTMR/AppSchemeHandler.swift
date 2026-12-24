@@ -153,7 +153,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected a JSON object."],statusCode:400)
                 return
             }
-            let allowedKeys: Set<String> = ["enabled", "mode", "notchStyle", "trigger", "hotkey", "hideAfterTap"]
+            let allowedKeys: Set<String> = ["enabled", "mode", "notchStyle", "trigger", "hotkey", "hideAfterTap", "hideInFullScreen"]
             if let unknown = json.keys.first(where: { !allowedKeys.contains($0) }) {
                 respondJSON(urlSchemeTask, dict: ["success": false, "error": "Unsupported simulator option: \(unknown)."], statusCode: 400)
                 return
@@ -207,8 +207,16 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 parsedHideAfterTap = b
             }
+            var parsedHideInFullScreen: Bool?
+            if let raw = json["hideInFullScreen"] {
+                guard let b = raw as? Bool else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected hideInFullScreen to be a boolean."], statusCode: 400)
+                    return
+                }
+                parsedHideInFullScreen = b
+            }
 
-            let configChanged = parsedMode != nil || parsedStyle != nil || parsedTrigger != nil || parsedHotkey != nil || parsedHideAfterTap != nil
+            let configChanged = parsedMode != nil || parsedStyle != nil || parsedTrigger != nil || parsedHotkey != nil || parsedHideAfterTap != nil || parsedHideInFullScreen != nil
             guard parsedEnabled != nil || configChanged else {
                 respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected an enabled boolean or simulator setting."],statusCode:400)
                 return
@@ -220,6 +228,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             if let parsedTrigger { AppSettings.simulatorTrigger = parsedTrigger }
             if let parsedHotkey { AppSettings.simulatorHotkey = parsedHotkey }
             if let parsedHideAfterTap { AppSettings.simulatorHideAfterTap = parsedHideAfterTap }
+            if let parsedHideInFullScreen { AppSettings.simulatorHideInFullScreen = parsedHideInFullScreen }
 
             let controller = TouchBarController.shared
             let wasEnabled = AppSettings.simulatorEnabled
@@ -237,6 +246,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 "simulatorTrigger": AppSettings.simulatorTrigger,
                 "simulatorHotkey": AppSettings.simulatorHotkey,
                 "simulatorHideAfterTap": AppSettings.simulatorHideAfterTap,
+                "simulatorHideInFullScreen": AppSettings.simulatorHideInFullScreen,
                 "enabled": AppSettings.touchBarEnabled,
                 "simulatorRenderer": controller.simulatorRenderer.map { $0 as Any } ?? NSNull(),
                 "layoutCapacity": controller.studioLayoutCapacity.map { $0 as Any } ?? NSNull()
@@ -344,6 +354,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 response["simulatorTrigger"] = AppSettings.simulatorTrigger
                 response["simulatorHotkey"] = AppSettings.simulatorHotkey
                 response["simulatorHideAfterTap"] = AppSettings.simulatorHideAfterTap
+                response["simulatorHideInFullScreen"] = AppSettings.simulatorHideInFullScreen
                 response["simulatorRenderer"] = controller.simulatorRenderer.map { $0 as Any } ?? NSNull()
                 response["layoutCapacity"] = controller.studioLayoutCapacity.map { $0 as Any } ?? NSNull()
                 response["studioGroupPath"] = controller.studioGroupPath

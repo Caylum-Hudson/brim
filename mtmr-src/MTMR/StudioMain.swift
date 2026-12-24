@@ -47,6 +47,10 @@ enum StudioMain {
             do { try StudioControlChecks.run(path:CommandLine.arguments[index+1]) } catch { fatalError(error.localizedDescription) }
             return
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--render-native-audit"), CommandLine.arguments.count > index + 1 {
+            StudioControlChecks.renderNativeAudit(to: CommandLine.arguments[index + 1])
+            return
+        }
         if CommandLine.arguments.contains("--self-test") {
             precondition(StudioStore.safeRegex("Safari|Music") != nil)
             precondition(StudioStore.safeRegex("(a+)+$") == nil)

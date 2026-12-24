@@ -55,6 +55,8 @@ const NOTCH_ITEM_META = {
   notchKeepAwake: { label: 'Awake', iconOnly: false },
   notchRunawayAlert: { label: 'CPU Guard', iconOnly: false },
   notchMeetingMode: { label: 'Meet', iconOnly: false },
+  notchColorPicker: { label: 'Color', iconOnly: false },
+  notchConvert: { label: 'Convert', iconOnly: false },
 };
 
 function NotchItemIcon({ type }) {
@@ -161,6 +163,20 @@ function NotchItemIcon({ type }) {
         <svg {...props}>
           <rect x="2" y="4.25" width="8.5" height="7.5" rx="1.6" />
           <path d="m10.5 6.75 3.5-2v6.5l-3.5-2" />
+        </svg>
+      );
+    case 'notchColorPicker':
+      return (
+        <svg {...props}>
+          <path d="m10.5 2.5 3 3-1.4 1.4-1-1-5.1 5.1H3.5V8.5l5.1-5.1-1-1L9 1l1.5 1.5Z" />
+          <path d="M2.5 13.5 4.25 11.75" />
+        </svg>
+      );
+    case 'notchConvert':
+      return (
+        <svg {...props}>
+          <path d="M13 5.5H3m0 0 2.5-2.5M3 5.5 5.5 8" />
+          <path d="M3 10.5h10m0 0L10.5 8M13 10.5 10.5 13" />
         </svg>
       );
     default:

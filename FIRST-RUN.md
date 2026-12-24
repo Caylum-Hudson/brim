@@ -2,11 +2,12 @@
 
 # Build your first bar with Brim
 
-Brim is a native **Touch Bar & Notch** studio for macOS 13 or later (Apple Silicon and Intel). Whether you're customizing a **physical MacBook Pro Touch Bar** or turning a **MacBook Notch (or external display)** into a 57-widget command shelf, this guide walks you through setup in a few minutes.
+Brim is a native **Touch Bar & Notch** studio for macOS 13 or later (Apple Silicon and Intel). Whether you're customizing a **physical MacBook Pro Touch Bar** or turning a **MacBook Notch (or external display)** into a **59-widget** command shelf with **0% idle CPU**, this guide walks you through setup in a few minutes.
 
 - [Install and first launch](#install-and-first-launch)
 - [Part 1: Using Brim on a Touch Bar Mac](#part-1-using-brim-on-a-touch-bar-mac)
 - [Part 2: Using Brim on a Notch Mac (or external display)](#part-2-using-brim-on-a-notch-mac-or-external-display)
+- [Power Tools & Keyboard Shortcuts](#power-tools--keyboard-shortcuts)
 - [Switch modes or upgrade from Touch Bar to Notch](#switch-modes-or-upgrade-from-touch-bar-to-notch)
 - [Start a Study or Work session](#start-a-study-or-work-session)
 - [Customize palettes, widget packs & per-app layouts](#customize-palettes-widget-packs--per-app-layouts)
@@ -23,9 +24,9 @@ Brim is a native **Touch Bar & Notch** studio for macOS 13 or later (Apple Silic
    ```
 2. Open **Brim.dmg**, drag **Brim** onto **Applications**, and eject the disk image. Quit any older copy before replacing it — your saved layouts carry over automatically.
 3. Launch **Brim** from **Applications**.
-4. The **Welcome to Brim** setup modal appears automatically on first launch. Pick **Mac with a Notch** or **Mac with a Touch Bar**, choose **Liquid Glass** or **Solid**, and click **Start editing**. You can reopen this guide anytime via **Tutorial** in the Studio toolbar.
+4. The **Welcome to Brim** 3-step interactive tutorial appears automatically on first launch (`1. Your Mac` → `2. Build & Edit` → `3. Power Tools`). Pick **Mac with a Notch** or **Mac with a Touch Bar**, choose **Liquid Glass** or **Solid**, and click **Start editing**. Reopen this walkthrough anytime via **Tutorial** in Studio or the **Tips** tab.
 
-![Welcome to Brim first-launch modal with Mac with a Notch vs Mac with a Touch Bar chooser](docs/screenshots/brim-tutorial.jpg)
+![Welcome to Brim 3-step first-launch tutorial modal with Mac with a Notch vs Mac with a Touch Bar chooser](docs/screenshots/brim-tutorial.jpg)
 
 > [!IMPORTANT]
 > Brim is a free, ad-hoc signed open-source build and isn’t notarized through a paid Apple Developer account yet. If macOS says it can’t verify the developer, review [Apple’s first-open instructions](https://support.apple.com/en-us/102445). After the first launch attempt, open **System Settings → Privacy & Security** and choose **Open Anyway** beside Brim if you trust this download. Stop immediately if macOS warns of damage or malware.
@@ -52,8 +53,9 @@ When you choose **Mac with a Touch Bar** during first launch (or in **Settings �
 
 ### 3. Apply and use on your hardware Touch Bar
 - Click **Apply & Save** (`⌘S`) and make sure the top-right switch reads **Touch Bar on**.
-- Tap **Focus** to start a work timer, tap again to reset, or press and hold while idle to start a break.
+- Tap **Focus timer** to start/stop a work timer, long-press for Rest, or right-click to enable **Do Not Disturb sync** and the **collapsed menu-bar countdown**.
 - Tap **Volume** or **Brightness** slider icons to temporarily expand a full-width precision slider, then tap **Back**.
+- Tap **Window snap** for Left Half, Right Half, Maximize, or Center — or click the thirds icon / long-press any snap key for **Left ⅓**, **Center ⅓**, **Right ⅓**, **Left ⅔**, **Right ⅔**, and **Move to Next Display**.
 - Toggle **Touch Bar on** off anytime to hand the bar back to macOS without losing your saved layouts.
 
 ### 4. Keep an app’s native Apple Touch Bar (`⌘B`)
@@ -74,23 +76,41 @@ When you open the **Studio** tab in Notch mode, Brim automatically opens your re
 
 While editing in Studio, the open notch is in **safe preview mode** — clicking widgets will **never** trigger live actions like Sleep, Mic Mute, or launching sessions:
 
-- **Drag widgets IN:** Grab any of the **57 widgets** in Studio and drag straight up out of the window into the **Left Wing**, **Right Wing**, or **Main Row** — glowing drop guides show exactly where it will land.
+- **Drag widgets IN:** Grab any of the **59 widgets** in Studio and drag straight up out of the window into the **Left Wing**, **Right Wing**, or **Main Row** — glowing drop guides show exactly where it will land.
 - **Click to select + press Delete:** Single-click any placed widget on the open notch to highlight it with an accent ring, then press **Delete** / **Backspace** (or click **Remove ⌫** in the toolbar) to remove it.
 - **Drag OUT to remove:** Grab any widget directly on the open notch and drag it down off the notch until you see the disappearing-item cursor, then release (`⌘Z` undoes).
 - **Drag ACROSS to reorder:** Drag any widget sideways on the open notch to reorder it or move it between Left Wing, Right Wing, and Main Row.
 - **Double-click to configure:** Double-click any widget on the notch (or click **Edit** in the selection bar) to open its properties sheet.
 - Click **Apply & Save** (`⌘S`) to save your changes. Leaving Studio without saving cleanly restores your previous saved bar.
 
-![Brim Studio in Notch mode with live notch layout toolbar and 57-widget library](docs/screenshots/brim-studio.jpg)
+![Brim Studio in Notch mode with live notch layout toolbar and 59-widget library](docs/screenshots/brim-studio.jpg)
 
-### 2. Everyday Notch gestures & power tools
+### 2. Everyday Notch gestures & single-popover focus
 - **Upward-only hover:** Move your pointer **up** into the notch from below to spring Brim open. Crossing sideways across menu-bar icons or dragging a window titlebar up to tile leaves Brim closed. You can also press **`⌥⇧T`** anytime from the keyboard.
-- **File Shelf + Smart Drop Actions (`notchFileShelf`):** Drag files or screenshots straight up to the top edge to park them while you switch apps, then drag them out into Mail, Slack, or Discord. Click the **wand button** (or right-click) to **Shrink & Strip EXIF/GPS**, **Merge PDFs**, **Zip & Share**, or **Grab Text (Vision OCR)**.
-- **Built-in Recent Files (inside File Shelf):** Click the clock icon beside the clipboard button in `Drop files` to view thumbnails of your 6 newest Screenshots & Downloads on demand (0% idle CPU) with direct drag-out, stage-to-shelf, Copy, OCR, AirDrop, and Move to Trash.
-- **Meeting & Screen-Share Mode (`notchMeetingMode`):** 1-click Zoom / Meet / Teams / Webex / FaceTime join from your local macOS Calendar (zero account logins), live CoreAudio mic/camera call status + instant mute, and 1-click **Screen-Share Safe Mode** (hides Desktop icons + turns on DND, and restores them cleanly when toggled off).
-- **Per-App Volume Mixer (`notchAppVolume`) & Audio Output Picker (`audioOutput`):** Adjust Master volume, live sliders & mute for Spotify, Music, VLC, Firefox, Chrome, Discord, and any other audio app (macOS 14.2+), see Bluetooth/AirPods battery, and switch outputs in one click.
-- **Rich 20-Item Clipboard (`notchClipboard`) & Scratchpad (`notchScratchpad`):** Search 20 clips (images, hex colour swatches, links), pin snippets, paste plain text (password managers are always skipped), and send Scratchpad notes straight to **Apple Notes**, **Reminders**, or **Daily Markdown** (`~/Documents/Brim Notes/YYYY-MM-DD.md`).
-- **Keep Awake (`notchKeepAwake`) & CPU Guard (`notchRunawayAlert`):** Keep your Mac awake for 30m / 1h / 2h / indefinitely with native `IOPMAssertion`, and spot runaway CPU apps (>85% CPU) on open with 1-click Quit or Option-click Force Quit.
+- **One popover at a time:** Opening any Notch popover automatically closes any other open popover, and collapsing the notch closes all popovers cleanly while pausing timers and GPU layers for **0% idle CPU**.
+
+---
+
+## Power Tools & Keyboard Shortcuts
+
+- **File Shelf (`notchFileShelf`):** Drag files or screenshots straight to the top edge to park them while switching apps. Use the wand menu or Quick Look popover to **Convert to PNG / JPG / HEIC / WebP**, **Shrink & Strip EXIF/GPS**, **Merge PDFs**, **Zip**, **Peek Archive** contents without extracting, **Inline Rename** before AirDrop, **Grab Text (Vision OCR)**, run a **Custom Apple Shortcut**, or enable **Auto-Expire (24h)** and **Clear After Drag Out**.
+- **Built-in Recent Tray (clock icon in File Shelf or standalone `notchRecentTray`):** Filter **All / Screenshots / Downloads**, pin frequent files to the top, one-click **Copy Image** or **OCR Copy**, and automatically ignore incomplete `.crdownload` / `.part` / temp downloads.
+- **Rich 20-Item Clipboard (`notchClipboard`):** Search 20 clips (images, hex colour swatches, links) with contextual smart actions (**Open URL**, **Strip `utm_*` tracking params**, **Copy HEX / RGB / HSL**, **Format JSON**), full keyboard navigation (`↑↓`, `↵` paste, `⇧↵` plain text, `⌘1`–`⌘9` quick-paste, `ESC`), per-app pause/ignore list, and ephemeral-by-default privacy (with opt-in **Keep Pinned Across Sleep/Quit**).
+- **3-Pad Scratchpad (`notchScratchpad`):** Switch across 3 quick pads, toggle **Edit / Checklist** mode to click `- [ ]` markdown checkboxes directly, and export to Apple Notes, Reminders, or auto-timestamped append (`## YYYY-MM-DD HH:mm`) to any configurable `.md` file.
+- **Meeting & Screen-Share Mode (`notchMeetingMode`):** Pre-meeting countdown badge (`in 3m` / `Live`) with 1-click Zoom / Meet / Teams / Webex / FaceTime join from local macOS Calendar (zero accounts), crash-safe **Screen-Share Safe Mode** (persists backup state on disk so Desktop icons & DND restore automatically even after a crash), optional auto-pause/resume for Spotify/Apple Music, and synced mic-mute state with opt-in **`⌥⇧M`** global hotkey.
+- **Per-App Volume Mixer (`notchAppVolume`) & Audio Output (`audioOutput`):** Master + per-app sliders/mute (macOS 14.2+), one-click **Calls** / **Focus** / **Reset** scenes, **Duck −50%** toggle, active output routing badge, and low Bluetooth/AirPods battery alert pill (`< 20%`).
+- **Color Picker (`notchColorPicker`) & Quick Converter (`notchConvert`):** Native screen loupe with 10-swatch history + **WCAG 2.1 AA/AAA** contrast checker (vs white, black, and previous pick); CSS **`px ↔ rem` / `em` / `pt`** converter (configurable root `px`), 6-city **World Clock**, and **offline-cached FX rates** with stale-rate badge and manual refresh.
+- **Keep Awake (`notchKeepAwake`) & CPU Guard (`notchRunawayAlert`):** Prevent Mac sleep for 30m / 1h / 2h / ∞, auto-stop when unplugged battery hits **20%**, or stay awake **while a chosen app is open**; monitor thermal state, memory pressure, energy impact, and sustained CPU spikes (12s threshold) with a per-app allowlist.
+- **Up Next (`upnext`), Window Snap (`windowSnap`) & Focus Timer (`pomodoro`):** Calendar events & Reminders clearly separated with 1-click meeting Join (`⇧`-click opens Calendar); thirds/two-thirds & Move to Next Display snapping; optional DND sync and subtle menu-bar countdown while collapsed.
+
+| Shortcut | What it does |
+| --- | --- |
+| `⌥⇧T` | Open or close Brim Notch from anywhere |
+| `⌥⇧M` | Toggle system microphone mute (opt-in inside Meeting Mode) |
+| `⌘S` | Apply & Save layout changes in Studio |
+| `⌘F` | Search widgets in Studio |
+| `⌘B` | Use Apple’s native Touch Bar in the current app |
+| `↑` `↓` `↵` `⇧↵` `⌘1`–`⌘9` `ESC` | Navigate, paste, paste plain text, or quick-paste inside Clipboard |
 
 ---
 
@@ -120,12 +140,12 @@ Open **Settings → Your Mac & Notch features** anytime to:
 ## Customize palettes, widget packs & per-app layouts
 
 - **Coordinated palettes:** Under **Settings → Appearance**, pick **Tide**, **Iris**, or **Daybreak** to theme both Brim Studio and the live Notch Drop-Down together (individual widget colours remain customizable). Toggle **Liquid Glass** or **Solid** to match your preference.
-- **Browse all 57 widgets:** Open **Browse** to search across all 5 packs (**Notch & Shelf**, **Sound & media**, **Display & keyboard**, **Time & status**, and **Navigation**), hide unused packs, or remove packs from the library without removing widgets already on your bar.
+- **Browse all 59 widgets:** Open **Browse** to search across all 5 packs (**Notch & Shelf**, **Sound & media**, **Display & keyboard**, **Time & status**, and **Navigation**), hide unused packs, or remove packs from the library without removing widgets already on your bar.
 - **Favorites & search:** Hover any widget in Studio and click the star to pin it first in its group, or press **`⌘F`** to filter widgets instantly.
 - **Per-app layouts:** Click **Default bar → + Add app layout…** in the top-left of Studio to give any installed Mac app its own custom Touch Bar or Notch layout. Brim switches automatically when you focus that app.
 - **Workspace backup:** Use **Settings → Workspace backup → Export workspace** / **Import workspace** to back up or move layouts between Macs.
 
-![Browse view showing all 5 widget packs covering 57 native widgets](docs/screenshots/brim-browse.jpg)
+![Browse view showing all 5 widget packs covering 59 native widgets](docs/screenshots/brim-browse.jpg)
 
 ---
 

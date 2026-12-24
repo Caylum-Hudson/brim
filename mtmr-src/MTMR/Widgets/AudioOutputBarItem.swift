@@ -8,13 +8,17 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         let name: String
         let transportType: UInt32
         let batterySummary: String?
+        let batteryPercent: Int?
     }
+
+    private static let lowBatteryThreshold = 20
 
     private static let audioQueue = DispatchQueue(label: "mtmr.audioOutput.query", qos: .utility)
     private var defaultDeviceListener: AudioObjectPropertyListenerBlock?
     private var devicesListListener: AudioObjectPropertyListenerBlock?
     private var openObserver: NSObjectProtocol?
     private var popover: NSPopover?
+    private var pickerGeneration: UInt = 0
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "Audio")
@@ -41,8 +45,12 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     }
 
     deinit {
-        popover?.delegate = nil
-        popover?.close()
+        pickerGeneration &+= 1
+        if let pop = popover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+        }
         removeCoreAudioListeners()
         if let openObserver {
             NotificationCenter.default.removeObserver(openObserver)
@@ -106,17 +114,30 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     }
 
     private func togglePopover() {
+        pickerGeneration &+= 1
         if let popover, popover.isShown {
             popover.performClose(nil)
             return
         }
-        guard view.window != nil else { return }
+        guard view.window != nil, (view.window as? StudioSimulator)?.isNotchOpen != false else { return }
+        let gen = pickerGeneration
+        NotchPopoverRegistry.shared.beginPendingPopover()
 
-        Self.audioQueue.async { [weak self] in
+        Self.audioQueue.async {
             let currentID = Self.defaultOutputDeviceID()
             let devices = Self.outputDevices()
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.view.window != nil else { return }
+                defer { NotchPopoverRegistry.shared.endPendingPopover() }
+                guard let self,
+                      self.pickerGeneration == gen,
+                      self.view.window != nil,
+                      (self.view.window as? StudioSimulator)?.isNotchOpen != false else { return }
+                if let existing = self.popover {
+                    NotchPopoverRegistry.shared.unregister(existing)
+                    existing.delegate = nil
+                    existing.close()
+                    self.popover = nil
+                }
                 let vc = AudioOutputPickerViewController(
                     devices: devices,
                     activeID: currentID,
@@ -136,15 +157,22 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 pop.contentViewController = vc
                 self.popover = pop
                 pop.show(relativeTo: self.view.bounds, of: self.view, preferredEdge: .minY)
+                NotchPopoverRegistry.shared.register(pop, activity: .quickPopover)
             }
         }
     }
 
     func popoverDidClose(_ notification: Notification) {
-        popover = nil
+        if let closed = (notification.object as? NSPopover) ?? popover {
+            NotchPopoverRegistry.shared.unregister(closed)
+            if closed === popover {
+                popover = nil
+            }
+        }
     }
 
     @objc func refresh() {
+        guard BrimActivityGate.shared.isScreenAwake else { return }
         Self.audioQueue.async { [weak self] in
             let currentID = Self.defaultOutputDeviceID()
             let device = currentID.flatMap { id in Self.outputDevices().first(where: { $0.id == id }) }
@@ -153,21 +181,39 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 guard let device else {
                     self.image = Self.symbolImage(named: "speaker.slash.fill", description: "No audio output")
                     self.title = "No Audio"
+                    self.backgroundColor = nil
                     self.view.setAccessibilityLabel("Audio Output: Unavailable")
                     self.view.toolTip = "No audio output device found"
                     return
                 }
                 let symbolName = Self.symbolName(for: device)
                 let shortName = Self.conciseName(for: device.name)
-                self.image = Self.symbolImage(named: symbolName, description: device.name)
-                if let battery = device.batterySummary {
-                    self.title = "\(shortName) \(battery)"
-                    self.view.toolTip = "Output: \(device.name) (\(battery)) — click to choose device"
+                if let pct = device.batteryPercent, pct < Self.lowBatteryThreshold {
+                    let alertColor: NSColor = pct <= 10 ? .systemRed : .systemOrange
+                    self.image = Self.symbolImage(named: symbolName, description: device.name, tint: alertColor)
+                    let label = "\(shortName) \(pct)%"
+                    self.attributedTitle = NSAttributedString(
+                        string: label,
+                        attributes: [
+                            .foregroundColor: alertColor,
+                            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+                        ]
+                    )
+                    self.backgroundColor = alertColor.withAlphaComponent(0.20)
+                    self.view.toolTip = "Low battery: \(device.name) (\(pct)%) — click to choose device"
+                    self.view.setAccessibilityLabel("Audio Output: \(device.name), low battery \(pct) percent")
                 } else {
-                    self.title = shortName
-                    self.view.toolTip = "Output: \(device.name) — click to choose device"
+                    self.image = Self.symbolImage(named: symbolName, description: device.name)
+                    self.backgroundColor = nil
+                    if let battery = device.batterySummary {
+                        self.title = "\(shortName) \(battery)"
+                        self.view.toolTip = "Output: \(device.name) (\(battery)) — click to choose device"
+                    } else {
+                        self.title = shortName
+                        self.view.toolTip = "Output: \(device.name) — click to choose device"
+                    }
+                    self.view.setAccessibilityLabel("Audio Output: \(device.name)")
                 }
-                self.view.setAccessibilityLabel("Audio Output: \(device.name)")
             }
         }
     }
@@ -193,16 +239,22 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         }
     }
 
-    private static func symbolImage(named name: String, description: String) -> NSImage? {
+    private static func symbolImage(named name: String, description: String, tint: NSColor? = nil) -> NSImage? {
         guard let img = NSImage(systemSymbolName: name, accessibilityDescription: description) else {
             return nil
         }
+        var config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        if let tint {
+            config = config.applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
+            let styled = img.withSymbolConfiguration(config) ?? img
+            styled.isTemplate = false
+            return styled
+        }
         img.isTemplate = true
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
         return img.withSymbolConfiguration(config) ?? img
     }
 
-    private static func symbolName(for device: OutputDevice) -> String {
+    static func symbolName(for device: OutputDevice) -> String {
         let lower = device.name.lowercased()
         if lower.contains("airpods") {
             return "airpodspro"
@@ -293,13 +345,19 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 || transport == kAudioDeviceTransportTypeBluetoothLE
                 || name.lowercased().contains("airpods")
             let battery = isBT ? matchBluetoothBattery(for: name, map: btBatteries) : nil
-            return OutputDevice(id: deviceID, name: name, transportType: transport, batterySummary: battery)
+            return OutputDevice(
+                id: deviceID,
+                name: name,
+                transportType: transport,
+                batterySummary: battery?.summary,
+                batteryPercent: battery?.percent
+            )
         }
     }
 
     /// Reads connected Bluetooth/AirPods battery percentages directly from IOKit HID registry (zero subprocesses, zero polling).
-    private static func bluetoothBatteryMap() -> [(name: String, summary: String)] {
-        var results: [(name: String, summary: String)] = []
+    private static func bluetoothBatteryMap() -> [(name: String, summary: String, percent: Int)] {
+        var results: [(name: String, summary: String, percent: Int)] = []
         guard let matching = IOServiceMatching("AppleDeviceManagementHIDEventService") else { return results }
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
@@ -314,23 +372,25 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                   let dict = propsRef?.takeRetainedValue() as? [String: Any] else { continue }
             guard let product = dict["Product"] as? String, !product.isEmpty else { continue }
             if let pct = dict["BatteryPercent"] as? Int, (0...100).contains(pct) {
-                results.append((name: product, summary: "\(pct)%"))
+                results.append((name: product, summary: "\(pct)%", percent: pct))
             } else if let left = dict["BatteryPercentLeft"] as? Int, let right = dict["BatteryPercentRight"] as? Int {
                 let minPct = min(left, right)
-                results.append((name: product, summary: "\(minPct)%"))
+                results.append((name: product, summary: "\(minPct)%", percent: minPct))
             }
         }
         return results
     }
 
-    private static func matchBluetoothBattery(for deviceName: String, map: [(name: String, summary: String)]) -> String? {
+    private static func matchBluetoothBattery(for deviceName: String, map: [(name: String, summary: String, percent: Int)]) -> (summary: String, percent: Int)? {
         let lower = deviceName.lowercased()
-        if let exact = map.first(where: { $0.name.lowercased() == lower }) { return exact.summary }
+        if let exact = map.first(where: { $0.name.lowercased() == lower }) {
+            return (exact.summary, exact.percent)
+        }
         if let partial = map.first(where: {
             let n = $0.name.lowercased()
             return lower.contains(n) || n.contains(lower)
         }) {
-            return partial.summary
+            return (partial.summary, partial.percent)
         }
         return nil
     }
@@ -442,6 +502,21 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     }
 }
 
+private final class AudioFlippedDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private final class AudioPassthroughView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private final class AudioCapsuleView: NSView {
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2.0
+    }
+}
+
 private final class AudioOutputPickerViewController: NSViewController {
     private let devices: [AudioOutputBarItem.OutputDevice]
     private let activeID: AudioDeviceID?
@@ -459,60 +534,227 @@ private final class AudioOutputPickerViewController: NSViewController {
     }
 
     override func loadView() {
-        let width: CGFloat = 276
-        let height: CGFloat = max(84, CGFloat(devices.count) * 32 + 48)
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        let width: CGFloat = NotchPopoverStyle.compactWidth
+        let inset: CGFloat = NotchPopoverStyle.contentInset
+        let rowHeight: CGFloat = NotchPopoverStyle.rowHeight
+        let rowSpacing: CGFloat = 4
+        let maxListHeight: CGFloat = min(NotchPopoverStyle.maxScrollableListHeight, 268)
+
+        let headerSubtitle = devices.isEmpty ? nil : "\(devices.count) device\(devices.count == 1 ? "" : "s")"
+        let header = NotchPopoverStyle.makeHeader(
+            title: "Sound Output",
+            subtitle: headerSubtitle,
+            showsDivider: true
+        )
+
+        let contentHeight: CGFloat
+        if devices.isEmpty {
+            contentHeight = 96
+        } else {
+            let naturalListHeight = CGFloat(devices.count) * rowHeight + CGFloat(max(0, devices.count - 1)) * rowSpacing
+            contentHeight = min(naturalListHeight, maxListHeight)
+        }
+        let totalHeight = NotchPopoverStyle.headerHeight + inset + contentHeight + inset
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: totalHeight))
         root.wantsLayer = true
         root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
-
-        let header = NSTextField(labelWithString: "Sound Output")
-        header.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        header.textColor = NSColor(white: 1.0, alpha: 0.92)
-        header.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(header)
 
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 4
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stack)
-
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
-            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-
-            stack.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -10),
+            header.topAnchor.constraint(equalTo: root.topAnchor),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
         ])
 
         if devices.isEmpty {
-            let empty = NSTextField(labelWithString: "No output devices available.")
-            empty.font = NSFont.systemFont(ofSize: 11.5)
-            empty.textColor = NSColor(white: 1.0, alpha: 0.5)
-            stack.addArrangedSubview(empty)
+            let empty = NotchPopoverStyle.makeEmptyState(
+                symbolName: "speaker.slash",
+                title: "No output devices",
+                subtitle: "Connect speakers or headphones."
+            )
+            root.addSubview(empty)
+            NSLayoutConstraint.activate([
+                empty.topAnchor.constraint(equalTo: header.bottomAnchor, constant: inset),
+                empty.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+                empty.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+                empty.centerYAnchor.constraint(equalTo: root.centerYAnchor, constant: NotchPopoverStyle.headerHeight / 2),
+            ])
         } else {
+            let scrollView = NSScrollView()
+            scrollView.drawsBackground = false
+            scrollView.hasVerticalScroller = true
+            scrollView.hasHorizontalScroller = false
+            scrollView.autohidesScrollers = true
+            scrollView.scrollerStyle = .overlay
+            scrollView.borderType = .noBorder
+            scrollView.translatesAutoresizingMaskIntoConstraints = false
+
+            let naturalListHeight = CGFloat(devices.count) * rowHeight + CGFloat(max(0, devices.count - 1)) * rowSpacing
+            let innerWidth = width - inset * 2
+            let docView = AudioFlippedDocumentView(frame: NSRect(x: 0, y: 0, width: innerWidth, height: naturalListHeight))
+
+            let stack = NSStackView()
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = rowSpacing
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            docView.addSubview(stack)
+
+            NSLayoutConstraint.activate([
+                stack.topAnchor.constraint(equalTo: docView.topAnchor),
+                stack.leadingAnchor.constraint(equalTo: docView.leadingAnchor),
+                stack.trailingAnchor.constraint(equalTo: docView.trailingAnchor),
+            ])
+
             for (idx, device) in devices.enumerated() {
-                let isActive = device.id == activeID
-                let prefix = isActive ? "✓ " : "   "
-                let suffix = device.batterySummary.map { " · \($0)" } ?? ""
-                let btn = FirstMouseButton(title: "\(prefix)\(device.name)\(suffix)", target: self, action: #selector(handlePick(_:)))
-                btn.tag = idx
-                btn.bezelStyle = .rounded
-                btn.alignment = .left
-                btn.lineBreakMode = .byTruncatingTail
-                btn.font = NSFont.systemFont(ofSize: 11.5, weight: isActive ? .semibold : .regular)
-                btn.contentTintColor = isActive ? NotchPalette.current.rim : NSColor(white: 1.0, alpha: 0.9)
-                btn.translatesAutoresizingMaskIntoConstraints = false
-                btn.heightAnchor.constraint(equalToConstant: 28).isActive = true
-                stack.addArrangedSubview(btn)
-                btn.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                let row = makeDeviceRow(device: device, index: idx, rowHeight: rowHeight)
+                stack.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             }
+
+            scrollView.documentView = docView
+            root.addSubview(scrollView)
+
+            NSLayoutConstraint.activate([
+                scrollView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: inset),
+                scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+                scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+                scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
+                scrollView.heightAnchor.constraint(equalToConstant: contentHeight),
+            ])
         }
 
+        preferredContentSize = NSSize(width: width, height: totalHeight)
         view = root
+    }
+
+    private func makeDeviceRow(device: AudioOutputBarItem.OutputDevice, index: Int, rowHeight: CGFloat) -> NSView {
+        let isActive = device.id == activeID
+        let pct = device.batteryPercent
+        let isLowBattery = (pct ?? 100) < 20
+
+        let btn = FirstMouseButton(title: "", target: self, action: #selector(handlePick(_:)))
+        btn.tag = index
+        btn.isBordered = false
+        btn.wantsLayer = true
+        btn.layer?.cornerRadius = NotchPopoverStyle.controlRadius
+        btn.layer?.cornerCurve = .continuous
+        btn.layer?.masksToBounds = true
+        btn.layer?.borderWidth = isActive ? 1.0 : 0
+        btn.restingBackgroundColor = isActive ? NotchPopoverStyle.selectedFill : .clear
+        btn.hoverBackgroundColor = isActive ? NotchPopoverStyle.accent.withAlphaComponent(0.28) : NotchPopoverStyle.surfaceHoverFill
+        btn.pressedBackgroundColor = isActive ? NotchPopoverStyle.accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
+        btn.restingBorderColor = isActive ? NotchPopoverStyle.selectedStroke : .clear
+        btn.hoverBorderColor = isActive ? NotchPopoverStyle.accent : .clear
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        btn.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
+        btn.setAccessibilityLabel(isActive ? "\(device.name), selected" : device.name)
+
+        let overlay = AudioPassthroughView()
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        btn.addSubview(overlay)
+
+        // Fixed-width checkmark column
+        let checkView = NSImageView()
+        if let checkImg = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+            let styled = checkImg.withSymbolConfiguration(cfg) ?? checkImg
+            styled.isTemplate = true
+            checkView.image = styled
+        }
+        checkView.contentTintColor = NotchPopoverStyle.accent
+        checkView.isHidden = !isActive
+        checkView.translatesAutoresizingMaskIntoConstraints = false
+
+        let iconView = NSImageView()
+        if let sym = NSImage(systemSymbolName: AudioOutputBarItem.symbolName(for: device), accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .medium)
+            let styled = sym.withSymbolConfiguration(cfg) ?? sym
+            styled.isTemplate = true
+            iconView.image = styled
+        }
+        iconView.contentTintColor = isActive ? NotchPopoverStyle.accent : NotchPopoverStyle.secondaryText
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        let nameLabel = NSTextField(labelWithString: device.name)
+        nameLabel.font = isActive ? NotchPopoverStyle.bodyMediumFont : NotchPopoverStyle.bodyFont
+        nameLabel.textColor = NotchPopoverStyle.primaryText
+        nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        overlay.addSubview(checkView)
+        overlay.addSubview(iconView)
+        overlay.addSubview(nameLabel)
+
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: btn.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: btn.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: btn.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: btn.bottomAnchor),
+
+            checkView.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: 8),
+            checkView.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+            checkView.widthAnchor.constraint(equalToConstant: 14),
+            checkView.heightAnchor.constraint(equalToConstant: 14),
+
+            iconView.leadingAnchor.constraint(equalTo: checkView.trailingAnchor, constant: 6),
+            iconView.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+
+            nameLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            nameLabel.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+        ])
+
+        if let battery = device.batterySummary {
+            if isLowBattery {
+                let alertColor: NSColor = (pct ?? 100) <= 10 ? .systemRed : .systemOrange
+                let pill = AudioCapsuleView()
+                pill.wantsLayer = true
+                pill.layer?.backgroundColor = alertColor.withAlphaComponent(0.20).cgColor
+                pill.layer?.borderWidth = NotchPopoverStyle.separatorHeight
+                pill.layer?.borderColor = alertColor.withAlphaComponent(0.42).cgColor
+                pill.translatesAutoresizingMaskIntoConstraints = false
+
+                let label = NSTextField(labelWithString: "\(battery) Low")
+                label.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+                label.textColor = alertColor
+                label.translatesAutoresizingMaskIntoConstraints = false
+                pill.addSubview(label)
+                overlay.addSubview(pill)
+
+                NSLayoutConstraint.activate([
+                    nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: pill.leadingAnchor, constant: -8),
+
+                    pill.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -8),
+                    pill.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+                    label.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 6),
+                    label.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -6),
+                    label.topAnchor.constraint(equalTo: pill.topAnchor, constant: 2),
+                    label.bottomAnchor.constraint(equalTo: pill.bottomAnchor, constant: -2),
+                ])
+            } else {
+                let batLabel = NSTextField(labelWithString: battery)
+                batLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+                batLabel.textColor = NotchPopoverStyle.secondaryText
+                batLabel.alignment = .right
+                batLabel.setContentHuggingPriority(.required, for: .horizontal)
+                batLabel.translatesAutoresizingMaskIntoConstraints = false
+                overlay.addSubview(batLabel)
+
+                NSLayoutConstraint.activate([
+                    nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: batLabel.leadingAnchor, constant: -8),
+
+                    batLabel.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -10),
+                    batLabel.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+                ])
+            }
+        } else {
+            nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: overlay.trailingAnchor, constant: -10).isActive = true
+        }
+
+        return btn
     }
 
     @objc private func handlePick(_ sender: NSButton) {

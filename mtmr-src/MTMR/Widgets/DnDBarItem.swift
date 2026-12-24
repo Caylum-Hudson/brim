@@ -9,8 +9,9 @@
 import Cocoa
 
 class DnDBarItem: CustomButtonTouchBarItem {
-    private var timer: Timer?
     private var dndObserver: NSObjectProtocol?
+    private var openObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
@@ -27,7 +28,19 @@ class DnDBarItem: CustomButtonTouchBarItem {
             self?.refresh()
         }
 
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        openObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("StudioSimulatorDidOpen"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refresh()
+        }
+
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
             self?.refresh()
         }
 
@@ -39,11 +52,17 @@ class DnDBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
-        timer?.invalidate()
-        timer = nil
         if let dndObserver {
             DistributedNotificationCenter.default().removeObserver(dndObserver)
             self.dndObserver = nil
+        }
+        if let openObserver {
+            NotificationCenter.default.removeObserver(openObserver)
+            self.openObserver = nil
+        }
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
         }
     }
 

@@ -122,12 +122,14 @@ export function widgetContentWidth(item) {
     case 'notchScratchpad': return 84;
     case 'notchMirror': return 88;
     case 'notchClipboard': return 88;
-    case 'notchMiniMedia': return 108;
+    case 'notchMiniMedia': return 126;
     case 'notchRecentTray': return 96;
     case 'notchAppVolume': return 88;
     case 'notchKeepAwake': return 86;
     case 'notchRunawayAlert': return 86;
     case 'notchMeetingMode': return 96;
+    case 'notchColorPicker': return 84;
+    case 'notchConvert': return 92;
     case 'quickShortcut': {
       const raw = item.title?.trim() || item.shortcut?.trim() || 'Shortcut';
       const clipped = raw.length > 16 ? raw.slice(0, 15) + '…' : raw;

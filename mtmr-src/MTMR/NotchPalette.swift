@@ -8,7 +8,7 @@ struct NotchPalette: Decodable {
     let wing: NSColor
     let end: NSColor
 
-    private enum CodingKeys: CodingKey { case id, rim, wing, end }
+    private enum CodingKeys: CodingKey { case id, rim, wing, end, nativeWing, nativeWingEnd }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
@@ -19,15 +19,44 @@ struct NotchPalette: Decodable {
             return color
         }
         rim = try color(.rim)
-        wing = try color(.wing)
-        end = try color(.end)
+        let decodedWing = try color(.wing)
+        let decodedEnd = try color(.end)
+        let refined = Self.refinedWingColors(for: id, fallbackWing: decodedWing, fallbackEnd: decodedEnd)
+        let decodedNativeWing = try values.decodeIfPresent(String.self, forKey: .nativeWing)?.studioColor
+        let decodedNativeWingEnd = try values.decodeIfPresent(String.self, forKey: .nativeWingEnd)?.studioColor
+        wing = decodedNativeWing ?? refined.wing
+        end = decodedNativeWingEnd ?? refined.end
+    }
+
+    private static func hexColor(_ hex: UInt32) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255.0,
+            green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+            blue: CGFloat(hex & 0xFF) / 255.0,
+            alpha: 1.0
+        )
+    }
+
+    /// Tuned dark-compatible wing base gradients preserving Tide, Iris, and Daybreak character.
+    private static func refinedWingColors(for id: String, fallbackWing: NSColor, fallbackEnd: NSColor) -> (wing: NSColor, end: NSColor) {
+        switch id {
+        case "tide":
+            return (hexColor(0x12494C), hexColor(0x183D5B))
+        case "iris":
+            return (hexColor(0x4B306D), hexColor(0x333967))
+        case "daybreak":
+            return (hexColor(0x653622), hexColor(0x553044))
+        default:
+            return (fallbackWing, fallbackEnd)
+        }
     }
 
     private init() {
         id = "tide"
         rim = .systemMint
-        wing = .systemTeal
-        end = .systemIndigo
+        let refined = Self.refinedWingColors(for: "tide", fallbackWing: .systemTeal, fallbackEnd: .systemIndigo)
+        wing = refined.wing
+        end = refined.end
     }
 
     static let all: [NotchPalette] = {
@@ -69,34 +98,75 @@ final class NotchDeckView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let color = NotchPalette.current.rim
-        let inset: CGFloat = cameraWidth > 0 ? 20 : 8
-        let tray = NSBezierPath(roundedRect: NSRect(x: inset, y: 6, width: bounds.width - inset * 2, height: 42), xRadius: 14, yRadius: 14)
+        // Concentric shell -> deck inset: 6pt inside the flat inner wall on both
+        // attached notch (14pt ear + 6pt = 20pt) and floating pill (0pt ear + 6pt = 6pt).
+        let inset: CGFloat = cameraWidth > 0 ? 20 : 6
+        let trayRect = NSRect(x: inset, y: 6, width: max(0, bounds.width - inset * 2), height: 42)
+        let tray = NSBezierPath(roundedRect: trayRect, xRadius: NotchPopoverStyle.containerRadius, yRadius: NotchPopoverStyle.containerRadius)
         NSColor(srgbRed: 0.022, green: 0.024, blue: 0.045, alpha: 0.88).setFill()
         tray.fill()
+        NSColor(white: 1.0, alpha: 0.07).setStroke()
+        tray.lineWidth = 0.5
+        tray.stroke()
         guard cameraWidth > 0 else { return }
 
-        // Nested sweeps in the unused space alongside the camera. Shorten
-        // each independently as file chips and other live controls grow.
-        for (direction, space) in [(CGFloat(-1), leftSpace), (CGFloat(1), rightSpace)] {
-            let span = min(138, space)
-            guard span >= 26 else { continue }
-            let origin = bounds.midX + direction * (cameraWidth / 2 + 4)
-            let count = Int(span / 8)
+        // Restrained symmetric contour ribbons alongside the camera housing.
+        // Shared density across left and right wings prevents lopsided weight when
+        // one wing holds more items, and a soft edge mask fades curves cleanly
+        // to 0% approaching the camera seam.
+        let symmetricSpace = min(leftSpace, rightSpace)
+        let span = min(132, symmetricSpace)
+        guard span >= 28 else { return }
+        let count = min(6, max(1, Int(span / 22)))
+
+        guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        let bandY: CGFloat = 48
+        let bandHeight = max(0, bounds.maxY - bandY)
+        guard bandHeight > 4 else { return }
+
+        for direction in [CGFloat(-1), CGFloat(1)] {
+            let origin = bounds.midX + direction * (cameraWidth / 2 + 12)
             func point(_ distance: CGFloat, _ y: CGFloat) -> NSPoint {
                 NSPoint(x: origin + direction * distance, y: y)
             }
+
+            let minX = min(origin, origin + direction * span)
+            let maskRect = NSRect(x: minX, y: bandY, width: span, height: bandHeight)
+
+            cg.saveGState()
+            cg.beginTransparencyLayer(in: maskRect, auxiliaryInfo: nil)
+
             for i in 0..<count {
-                let t = CGFloat(i) / CGFloat(count)
-                let offset = span * t
+                let t = count > 1 ? CGFloat(i) / CGFloat(count - 1) : 0
+                let offset = 16 + (span - 16) * (CGFloat(i + 1) / CGFloat(count))
                 let path = NSBezierPath()
-                path.move(to: point(offset, bounds.maxY))
-                path.curve(to: point(-12 + offset * 0.6, 51),
-                           controlPoint1: point(offset, 54),
-                           controlPoint2: point(offset * 0.8, 51))
-                color.withAlphaComponent(0.85 * (1 - t)).setStroke()
-                path.lineWidth = 1.8 - t
+                path.move(to: point(offset, bounds.maxY - 1))
+                path.curve(
+                    to: point(max(6, offset * 0.58), 50),
+                    controlPoint1: point(offset, 55),
+                    controlPoint2: point(offset * 0.78, 50)
+                )
+                let alpha = 0.24 * pow(1.0 - t * 0.85, 1.35)
+                color.withAlphaComponent(alpha).setStroke()
+                path.lineWidth = 1.0 - 0.25 * t
+                path.lineCapStyle = .round
                 path.stroke()
             }
+
+            // Fade smoothly to 0% near the camera housing and at the outer edge.
+            if let fade = NSGradient(colorsAndLocations:
+                (NSColor.black.withAlphaComponent(0.0), 0.0),
+                (NSColor.black.withAlphaComponent(1.0), 0.26),
+                (NSColor.black.withAlphaComponent(0.85), 0.62),
+                (NSColor.black.withAlphaComponent(0.0), 1.0)
+            ) {
+                cg.setBlendMode(.destinationIn)
+                let angle: CGFloat = direction > 0 ? 0 : 180
+                fade.draw(in: maskRect, angle: angle)
+            }
+
+            cg.endTransparencyLayer()
+            cg.restoreGState()
         }
     }
 }

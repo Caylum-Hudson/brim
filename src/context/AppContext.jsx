@@ -79,8 +79,8 @@ export function AppProvider({ children }) {
     dispatch({ type: ActionTypes.REMOVE_ITEM, payload: id });
   }, []);
 
-  const updateItem = useCallback((id, updates) => {
-    dispatch({ type: ActionTypes.UPDATE_ITEM, payload: { id, updates } });
+  const updateItem = useCallback((id, updates, layoutOptions) => {
+    dispatch({ type: ActionTypes.UPDATE_ITEM, payload: { id, updates, layoutOptions } });
   }, []);
 
   const combineSystemMonitor = useCallback((id, options) => {

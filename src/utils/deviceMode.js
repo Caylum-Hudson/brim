@@ -23,6 +23,13 @@ export function parseDeviceModeState(rawMode, rawShowNotch) {
   };
 }
 
+// Output routing can change independently of the user's preferred layout.
+export function previewSurface({native, simulator, mode, deviceMode}) {
+  if (!native) return deviceMode;
+  if (!simulator) return 'touchbar';
+  return mode === 'notch' ? 'notch' : 'floating';
+}
+
 export function selectDeviceMode(nextMode) {
   if (nextMode === 'touchbar') {
     return {

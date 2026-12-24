@@ -151,7 +151,8 @@ final class StudioStore {
         "gpuUsage","cpuTemperature","boardTemperature","weather","yandexWeather","currency","upnext",
         "music","nightShift","darkMode","dnd","network","sleep","displaySleep","close",
         "notchProfile","notchPin","notchFileShelf","notchAirDrop","notchScratchpad","notchMirror","notchClipboard","notchMiniMedia",
-        "notchRecentTray","notchAppVolume","notchKeepAwake","notchRunawayAlert","notchMeetingMode"
+        "notchRecentTray","notchAppVolume","notchKeepAwake","notchRunawayAlert","notchMeetingMode",
+        "notchColorPicker","notchConvert"
     ]
     private static let controlKeys: Set<String> = [
         "type","title","width","align","bordered","background","matchAppId","studioId","studioPreviewSignature",

@@ -224,20 +224,27 @@ export default function NewWidgetProperties({ item, updateItem }) {
         </section>
       );
 
-    case 'music':
+    case 'music': {
+      const keepStatic = Boolean(item.disableMarquee);
       return (
         <section className="session-editor">
-          <label htmlFor={marqueeId} className="session-check">
-            <input
+          <div className="property-field property-toggle">
+            <label htmlFor={marqueeId} className="property-label">Keep track title static</label>
+            <button
               id={marqueeId}
-              type="checkbox"
-              checked={Boolean(item.disableMarquee)}
-              onChange={e => updateItem(item.id, { disableMarquee: e.target.checked })}
-            />
-            <span>Keep track title static</span>
-          </label>
+              type="button"
+              role="switch"
+              aria-checked={keepStatic}
+              aria-label="Keep track title static"
+              className={`prop-switch ${keepStatic ? 'is-on' : ''}`}
+              onClick={() => updateItem(item.id, { disableMarquee: !keepStatic })}
+            >
+              <span className="prop-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
         </section>
       );
+    }
 
     case 'upnext':
       return (

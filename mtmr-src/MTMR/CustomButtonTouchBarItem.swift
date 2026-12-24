@@ -8,6 +8,15 @@
 
 import Cocoa
 
+/// Explicit placement-based visual role for buttons hosted inside the Notch/Dynamic Island simulator.
+/// Replaces legacy class-name inspection so wing and main-row chrome stays uniform across widgets.
+enum NotchControlVisualRole: Equatable {
+    case wingAction
+    case mainRowAction
+    case selectedAction
+    case statusDisplay
+}
+
 struct ItemAction {
     typealias TriggerClosure = (() -> Void)?
     
@@ -43,6 +52,34 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
         }
     }
     var finishViewConfiguration: ()->() = {}
+
+    /// Explicit placement-based role assigned by `StudioSimulator` when hosting this item.
+    var notchVisualRole: NotchControlVisualRole? {
+        didSet {
+            if notchVisualRole != oldValue {
+                button?.needsDisplay = true
+            }
+        }
+    }
+
+    /// Marks passive telemetry/status displays (e.g. CPU temp, network speed) so they render
+    /// quieter with monospaced digits instead of heavy action-button chrome.
+    var isNotchStatusDisplay: Bool = false {
+        didSet {
+            if isNotchStatusDisplay != oldValue {
+                button?.needsDisplay = true
+            }
+        }
+    }
+
+    /// Marks an actively selected/toggled control in the Notch UI.
+    var isNotchSelected: Bool = false {
+        didSet {
+            if isNotchSelected != oldValue {
+                button?.needsDisplay = true
+            }
+        }
+    }
     
     private var button: NSButton!
     private var configuredStudioWidth: CGFloat?
@@ -350,75 +387,243 @@ class CustomButtonCell: NSButtonCell {
     }
 
     override func drawImage(_ image: NSImage, withFrame frame: NSRect, in controlView: NSView) {
+        let isSimulator = controlView.window is StudioSimulator
+        let imageToDraw: NSImage
+        let drawFrame: NSRect
+
+        if isSimulator && image.isTemplate,
+           let configured = image.withSymbolConfiguration(
+               NSImage.SymbolConfiguration(pointSize: NotchPopoverStyle.symbolPointSize, weight: .medium)
+           ) {
+            imageToDraw = configured
+        } else {
+            imageToDraw = image
+        }
+
+        if isSimulator, (parentItem?.attributedTitle.length ?? 0) == 0 {
+            let bounds = controlView.bounds
+            // Keep icon-only / transport symbols crisply centered with preserved aspect ratio.
+            let maxW = max(12, bounds.width - 8)
+            let maxH = max(12, bounds.height - 8)
+            let rawSize = imageToDraw.size
+            let drawW: CGFloat
+            let drawH: CGFloat
+            if rawSize.width > 0 && rawSize.height > 0 {
+                let scale = min(maxW / rawSize.width, maxH / rawSize.height, 1.0)
+                drawW = rawSize.width * scale
+                drawH = rawSize.height * scale
+            } else {
+                let side = min(maxW, maxH, 16)
+                drawW = side
+                drawH = side
+            }
+            drawFrame = NSRect(
+                x: round(bounds.midX - drawW / 2),
+                y: round(bounds.midY - drawH / 2),
+                width: drawW,
+                height: drawH
+            )
+        } else {
+            drawFrame = frame
+        }
+
         guard let profile = parentItem as? NotchProfileBarItem, profile.greetingAngle != 0 else {
-            super.drawImage(image, withFrame: frame, in: controlView)
+            super.drawImage(imageToDraw, withFrame: drawFrame, in: controlView)
             return
         }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         var rotation = AffineTransform()
-        rotation.translate(x: frame.midX, y: frame.midY)
+        rotation.translate(x: drawFrame.midX, y: drawFrame.midY)
         rotation.rotate(byDegrees: profile.greetingAngle)
-        rotation.translate(x: -frame.midX, y: -frame.midY)
+        rotation.translate(x: -drawFrame.midX, y: -drawFrame.midY)
         (rotation as NSAffineTransform).concat()
-        super.drawImage(image, withFrame: frame, in: controlView)
+        super.drawImage(imageToDraw, withFrame: drawFrame, in: controlView)
+    }
+
+    override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in controlView: NSView) -> NSRect {
+        guard controlView.window is StudioSimulator, title.length > 0 else {
+            return super.drawTitle(title, withFrame: frame, in: controlView)
+        }
+        let font = resolvedNotchTypographyFont(in: controlView)
+        let styled = NSMutableAttributedString(attributedString: title)
+        let fullRange = NSRange(location: 0, length: styled.length)
+        styled.addAttribute(.font, value: font, range: fullRange)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.alignment = alignment
+        styled.addAttribute(.paragraphStyle, value: paragraph, range: fullRange)
+        return super.drawTitle(styled, withFrame: frame, in: controlView)
+    }
+
+    override func imageRect(forBounds rect: NSRect) -> NSRect {
+        let base = super.imageRect(forBounds: rect)
+        guard let controlView, controlView.window is StudioSimulator,
+              image != nil, (parentItem?.attributedTitle.length ?? 0) > 0 else {
+            return base
+        }
+        let contentPad: CGFloat = rect.width >= 60 ? NotchPopoverStyle.controlHorizontalPadding : 6
+        let gap = NotchPopoverStyle.symbolToLabelGap
+        let imgSize = min(max(13, base.width), max(12, rect.height - 10))
+        let availableForText = max(0, rect.width - contentPad * 2 - imgSize - gap)
+        let font = resolvedNotchTypographyFont(in: controlView)
+        let measuredTitleWidth = (parentItem?.attributedTitle.string ?? "").size(withAttributes: [.font: font]).width
+        let titleWidth = min(measuredTitleWidth, availableForText)
+        let groupWidth = imgSize + gap + titleWidth
+        let startX = max(contentPad, round(rect.midX - groupWidth / 2))
+        return NSRect(x: startX, y: round(rect.midY - imgSize / 2), width: imgSize, height: imgSize)
+    }
+
+    override func titleRect(forBounds rect: NSRect) -> NSRect {
+        let base = super.titleRect(forBounds: rect)
+        guard let controlView, controlView.window is StudioSimulator,
+              (parentItem?.attributedTitle.length ?? 0) > 0 else {
+            return base
+        }
+        let contentPad: CGFloat = rect.width >= 60 ? NotchPopoverStyle.controlHorizontalPadding : 6
+        if image != nil {
+            let imgRect = imageRect(forBounds: rect)
+            let x = imgRect.maxX + NotchPopoverStyle.symbolToLabelGap
+            let width = max(0, rect.maxX - contentPad - x)
+            return NSRect(x: x, y: base.minY, width: width, height: base.height)
+        }
+        let width = max(0, rect.width - contentPad * 2)
+        return NSRect(x: rect.minX + contentPad, y: base.minY, width: width, height: base.height)
+    }
+
+    private func resolvedNotchVisualRole(in controlView: NSView) -> NotchControlVisualRole {
+        // Transient selection state always takes precedence for chrome/fill/stroke.
+        if parentItem?.isNotchSelected == true {
+            return .selectedAction
+        }
+        if let explicit = parentItem?.notchVisualRole {
+            return explicit
+        }
+        if parentItem?.isNotchStatusDisplay == true {
+            return .statusDisplay
+        }
+        // Pure placement fallback if a standalone button is added before StudioSimulator assigns roles.
+        return controlView.bounds.height <= NotchPopoverStyle.wingHeight + 0.5 ? .wingAction : .mainRowAction
+    }
+
+    private func resolvedNotchTypographyFont(in controlView: NSView) -> NSFont {
+        // Typography stays tied to placement/role even while selection overrides chrome.
+        if parentItem?.notchVisualRole == .wingAction {
+            return NotchPopoverStyle.wingLabelFont
+        }
+        if parentItem?.isNotchStatusDisplay == true || parentItem?.notchVisualRole == .statusDisplay {
+            return NotchPopoverStyle.monoMetricFont
+        }
+        if controlView.bounds.height <= NotchPopoverStyle.wingHeight + 0.5 {
+            return NotchPopoverStyle.wingLabelFont
+        }
+        return NotchPopoverStyle.mainActionFont
     }
 
     override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {
         guard let simulator = controlView.window as? StudioSimulator else {
-            super.drawBezel(withFrame:frame,in:controlView)
+            super.drawBezel(withFrame: frame, in: controlView)
             return
         }
         let hovered = (controlView as? CustomHeightButton)?.isSimulatorHovered == true
-        let pillRect = frame.insetBy(dx: 0.75, dy: 0.75)
-        let radius: CGFloat = min(9, pillRect.height / 2)
+        let pillRect = frame.insetBy(dx: 0.5, dy: 0.5)
+        let radius = min(NotchPopoverStyle.controlRadius, pillRect.height / 2)
         let path = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
 
         if let customBg = parentItem?.backgroundColor {
             let base = isHighlighted
-                ? (customBg.highlight(withLevel: 0.28) ?? customBg)
+                ? (customBg.highlight(withLevel: 0.24) ?? customBg)
                 : hovered
-                    ? (customBg.highlight(withLevel: 0.14) ?? customBg)
+                    ? (customBg.highlight(withLevel: 0.12) ?? customBg)
                     : customBg
-            let top = base.highlight(withLevel: 0.12) ?? base
-            let bottom = base.shadow(withLevel: 0.12) ?? base
+            let top = base.highlight(withLevel: 0.10) ?? base
+            let bottom = base.shadow(withLevel: 0.10) ?? base
             NSGradient(starting: top, ending: bottom)?.draw(in: path, angle: 90)
-            NSColor(white: 1.0, alpha: hovered ? 0.28 : 0.16).setStroke()
-            path.lineWidth = 0.85
+            NSColor(white: 1.0, alpha: hovered ? 0.26 : 0.16).setStroke()
+            path.lineWidth = 0.5
             path.stroke()
             return
         }
 
+        let role = resolvedNotchVisualRole(in: controlView)
         if let accent = simulator.notchAccent {
-            let active = isHighlighted || hovered
-            let isWing = parentItem is NotchProfileBarItem || parentItem is NotchPinBarItem ||
-                parentItem is NotchMirrorBarItem || parentItem is NotchClipboardBarItem || parentItem is NotchScratchpadBarItem
-            let resting = isWing ? NSColor.black.withAlphaComponent(0.32) : accent.withAlphaComponent(0.17)
-            let fill = active ? accent.withAlphaComponent(isHighlighted ? 0.32 : 0.22) : resting
-            fill.setFill()
-            path.fill()
-            if active {
-                accent.withAlphaComponent(0.94).setStroke()
-                path.lineWidth = 1.25
+            switch role {
+            case .selectedAction:
+                let fillAlpha: CGFloat = isHighlighted ? 0.28 : (hovered ? 0.25 : 0.22)
+                accent.withAlphaComponent(fillAlpha).setFill()
+                path.fill()
+                accent.withAlphaComponent(0.90).setStroke()
+                path.lineWidth = 1.0
                 path.stroke()
+
+            case .statusDisplay:
+                // Passive telemetry stays visually quiet; only softly tint on direct hover/press.
+                if isHighlighted || hovered {
+                    NSColor(white: 1.0, alpha: isHighlighted ? 0.12 : 0.08).setFill()
+                    path.fill()
+                    NSColor(white: 1.0, alpha: 0.12).setStroke()
+                    path.lineWidth = 0.5
+                    path.stroke()
+                } else {
+                    NSColor(white: 1.0, alpha: 0.03).setFill()
+                    path.fill()
+                }
+
+            case .wingAction:
+                if isHighlighted {
+                    accent.withAlphaComponent(0.24).setFill()
+                    path.fill()
+                    accent.withAlphaComponent(0.85).setStroke()
+                    path.lineWidth = 1.0
+                    path.stroke()
+                } else if hovered {
+                    NSColor(white: 1.0, alpha: 0.13).setFill()
+                    path.fill()
+                    NSColor(white: 1.0, alpha: 0.16).setStroke()
+                    path.lineWidth = 0.5
+                    path.stroke()
+                } else {
+                    NotchPopoverStyle.wingRestingFill.setFill()
+                    path.fill()
+                    NSColor(white: 1.0, alpha: 0.09).setStroke()
+                    path.lineWidth = 0.5
+                    path.stroke()
+                }
+
+            case .mainRowAction:
+                if isHighlighted {
+                    accent.withAlphaComponent(0.24).setFill()
+                    path.fill()
+                    accent.withAlphaComponent(0.88).setStroke()
+                    path.lineWidth = 1.0
+                    path.stroke()
+                } else if hovered {
+                    NSColor(white: 1.0, alpha: 0.13).setFill()
+                    path.fill()
+                    accent.withAlphaComponent(0.32).setStroke()
+                    path.lineWidth = 0.5
+                    path.stroke()
+                } else {
+                    NotchPopoverStyle.mainRowRestingFill.setFill()
+                    path.fill()
+                    NSColor(white: 1.0, alpha: 0.08).setStroke()
+                    path.lineWidth = 0.5
+                    path.stroke()
+                }
             }
         } else if isHighlighted {
-            let mintTop = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.34)
-            let mintBottom = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.20)
+            let mintTop = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.30)
+            let mintBottom = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.18)
             NSGradient(starting: mintTop, ending: mintBottom)?.draw(in: path, angle: 90)
-            NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.62).setStroke()
+            NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.60).setStroke()
             path.lineWidth = 1.0
             path.stroke()
         } else {
-            let topAlpha: CGFloat = hovered ? 0.24 : 0.15
-            let bottomAlpha: CGFloat = hovered ? 0.14 : 0.08
-            let top = NSColor(white: 1.0, alpha: topAlpha)
-            let bottom = NSColor(white: 1.0, alpha: bottomAlpha)
-            NSGradient(starting: top, ending: bottom)?.draw(in: path, angle: 90)
-
-            // Crisp specular glass rim
-            NSColor(white: 1.0, alpha: hovered ? 0.30 : 0.14).setStroke()
-            path.lineWidth = 0.85
+            let fillAlpha: CGFloat = hovered ? 0.13 : 0.08
+            NSColor(white: 1.0, alpha: fillAlpha).setFill()
+            path.fill()
+            NSColor(white: 1.0, alpha: hovered ? 0.20 : 0.10).setStroke()
+            path.lineWidth = 0.5
             path.stroke()
         }
     }

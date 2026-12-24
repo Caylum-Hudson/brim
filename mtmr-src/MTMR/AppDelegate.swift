@@ -25,25 +25,50 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var isBlockedApp: Bool = false
     private var mainTouchBarToggle: NSMenuItem?
+    private var pomodoroStatusObserver: NSObjectProtocol?
 
 
     func applicationDidFinishLaunching(_: Notification) {
         NSLog("MTMR 2026: App Starting Up...")
+        _ = BrimActivityGate.shared
         if CommandLine.arguments.contains("--show-simulator") {
             AppSettings.enableSimulatorForSessionOnly()
         }
         PomodoroBarItem.restoreTimersAtLaunch()
+        NotchMeetingModeBarItem.restoreCrashedSafeModeIfNeeded()
 
         // 1. Status bar icon FIRST — this must succeed before anything risky
         NSLog("MTMR 2026: Creating Status Bar Item...")
         if let button = statusItem.button {
             button.image = BrimIcon.template(size: 20)
+            button.imagePosition = .imageLeading
             button.toolTip = "Brim"
             button.setAccessibilityLabel("Brim")
             NSLog("MTMR 2026: Status Item Button Image Set.")
         } else {
             NSLog("MTMR 2026: ERROR — Status Item Button is nil!")
         }
+        pomodoroStatusObserver = NotificationCenter.default.addObserver(
+            forName: PomodoroBarItem.menuBarStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self, let button = self.statusItem.button else { return }
+            if let text = note.userInfo?["text"] as? String, !text.isEmpty {
+                self.statusItem.length = NSStatusItem.variableLength
+                button.attributedTitle = NSAttributedString(
+                    string: text,
+                    attributes: [
+                        .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
+                        .foregroundColor: NSColor.labelColor,
+                    ]
+                )
+            } else {
+                button.title = ""
+                self.statusItem.length = NSStatusItem.squareLength
+            }
+        }
+        PomodoroTimerCoordinator.shared.refreshMenuBarStatus()
         let mainMenu = NSMenu()
         let appMenu = NSMenu(title:"Brim")
         appMenu.addItem(withTitle:"Open Studio",action:#selector(openDesigner(_:)),keyEquivalent:"0").target = self
@@ -99,6 +124,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_: Notification) {
+        if let pomodoroStatusObserver {
+            NotificationCenter.default.removeObserver(pomodoroStatusObserver)
+            self.pomodoroStatusObserver = nil
+        }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         TouchBarController.shared.clearSimulatorIfPresent()
         _ = StudioDismissAnyCompactOverlay()

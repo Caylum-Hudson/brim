@@ -6,14 +6,22 @@
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
 
+import Cocoa
 import Foundation
+import IOKit
 import IOKit.ps
 
-class BatteryBarItem: CustomButtonTouchBarItem {
+class BatteryBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     private let batteryInfo = BatteryInfo()
+    private var popover: NSPopover?
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: " ")
+        view.toolTip = "Battery & Power Inspector — click for live wattage, health, cycles & temperature"
+
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in
+            self?.togglePopover()
+        })
 
         batteryInfo.start { [weak self] in
             self?.refresh()
@@ -29,8 +37,371 @@ class BatteryBarItem: CustomButtonTouchBarItem {
         attributedTitle = batteryInfo.formattedInfo()
     }
 
+    private func togglePopover() {
+        if let popover, popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        guard view.window is StudioSimulator else { return }
+
+        let snapshot = BatteryInspectorReader.readSnapshot(from: batteryInfo)
+        let vc = BatteryInspectorPopoverViewController(snapshot: snapshot) { [weak self] in
+            guard let self else { return BatteryInspectorReader.readSnapshot(from: BatteryInfo()) }
+            self.refresh()
+            return BatteryInspectorReader.readSnapshot(from: self.batteryInfo)
+        }
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.animates = true
+        pop.delegate = self
+        pop.appearance = NSAppearance(named: .darkAqua)
+        pop.contentViewController = vc
+        popover = pop
+        pop.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+        NotchPopoverRegistry.shared.register(pop, activity: .quickPopover)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        let closed = notification.object as? NSPopover
+        if let closed {
+            NotchPopoverRegistry.shared.unregister(closed)
+        }
+        if closed == nil || closed === popover {
+            popover = nil
+        }
+    }
+
     deinit {
+        if let pop = popover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+        }
         batteryInfo.stop()
+    }
+}
+
+struct BatteryInspectorSnapshot {
+    let hasBattery: Bool
+    let percent: Int
+    let isACPower: Bool
+    let isCharging: Bool
+    let isCharged: Bool
+    let timeRemainingText: String
+    let wattage: Double?
+    let adapterWatts: Int?
+    let healthPercent: Double?
+    let maxCapacityMah: Int?
+    let designCapacityMah: Int?
+    let cycleCount: Int?
+    let temperatureCelsius: Double?
+}
+
+enum BatteryInspectorReader {
+    static func readSnapshot(from info: BatteryInfo) -> BatteryInspectorSnapshot {
+        info.getPSInfo()
+        let isACPower = info.ACPower == "AC Power"
+        let timeStr: String
+        if isACPower {
+            if info.isCharged || info.current >= 100 {
+                timeStr = "Fully Charged"
+            } else if info.timeToFull > 0 {
+                timeStr = String(format: "%d:%02d to full", info.timeToFull / 60, info.timeToFull % 60)
+            } else {
+                timeStr = info.isCharging ? "Charging" : "On AC Power"
+            }
+        } else if info.timeToEmpty > 0 {
+            timeStr = String(format: "%d:%02d remaining", info.timeToEmpty / 60, info.timeToEmpty % 60)
+        } else {
+            timeStr = "On Battery"
+        }
+
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else {
+            return BatteryInspectorSnapshot(
+                hasBattery: false,
+                percent: info.current,
+                isACPower: isACPower,
+                isCharging: info.isCharging,
+                isCharged: info.isCharged,
+                timeRemainingText: timeStr,
+                wattage: nil,
+                adapterWatts: nil,
+                healthPercent: nil,
+                maxCapacityMah: nil,
+                designCapacityMah: nil,
+                cycleCount: nil,
+                temperatureCelsius: nil
+            )
+        }
+        defer { IOObjectRelease(service) }
+
+        var propsRef: Unmanaged<CFMutableDictionary>?
+        let status = IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0)
+        let dict = (status == kIOReturnSuccess ? (propsRef?.takeRetainedValue() as? [String: Any]) : nil) ?? [:]
+
+        // Voltage (mV) * signed Amperage (mA) / 1_000_000 = Watts
+        let voltageMV = unsignedDouble(dict["Voltage"])
+        let amperageMA = signedInt64(dict["InstantAmperage"]) ?? signedInt64(dict["Amperage"])
+        let wattage: Double?
+        if let v = voltageMV, v > 0, let a = amperageMA {
+            let rawWatts = (v * Double(a)) / 1_000_000.0
+            wattage = abs(rawWatts) < 0.05 ? 0.0 : rawWatts
+        } else {
+            wattage = nil
+        }
+
+        var adapterWatts: Int?
+        if isACPower, let adapter = dict["AdapterDetails"] as? [String: Any],
+           let w = (adapter["Watts"] as? NSNumber)?.intValue, w > 0 {
+            adapterWatts = w
+        }
+
+        // Health %: prefer NominalChargeCapacity / AppleRawMaxCapacity over MaxCapacity (which is often 0..100 on Apple Silicon)
+        let designCap = unsignedDouble(dict["DesignCapacity"])
+        let rawMaxCap = unsignedDouble(dict["NominalChargeCapacity"])
+            ?? unsignedDouble(dict["AppleRawMaxCapacity"])
+            ?? {
+                guard let m = unsignedDouble(dict["MaxCapacity"]), m > 100 else { return nil }
+                return m
+            }()
+        let healthPct: Double?
+        if let design = designCap, design > 0, let maxC = rawMaxCap, maxC > 0 {
+            healthPct = min(100.0, max(0.0, (maxC / design) * 100.0))
+        } else {
+            healthPct = nil
+        }
+
+        let cycleCount = (dict["CycleCount"] as? NSNumber)?.intValue
+
+        var tempC: Double?
+        if let rawTemp = (dict["Temperature"] as? NSNumber)?.doubleValue, rawTemp > 0 {
+            // AppleSmartBattery reports centi-Celsius (0...9000 -> 0...90 °C) or centi-Kelvin (> 20000).
+            let candidateC = rawTemp > 20000.0 ? (rawTemp / 100.0 - 273.15) : (rawTemp / 100.0)
+            if (0.0...90.0).contains(candidateC) {
+                tempC = candidateC
+            }
+        }
+
+        return BatteryInspectorSnapshot(
+            hasBattery: true,
+            percent: info.current,
+            isACPower: isACPower,
+            isCharging: info.isCharging,
+            isCharged: info.isCharged,
+            timeRemainingText: timeStr,
+            wattage: wattage,
+            adapterWatts: adapterWatts,
+            healthPercent: healthPct,
+            maxCapacityMah: rawMaxCap.map { Int($0.rounded()) },
+            designCapacityMah: designCap.map { Int($0.rounded()) },
+            cycleCount: cycleCount,
+            temperatureCelsius: tempC
+        )
+    }
+
+    /// Safely decodes signed two's-complement IOKit values (e.g. negative InstantAmperage stored unsigned).
+    private static func signedInt64(_ raw: Any?) -> Int64? {
+        guard let num = raw as? NSNumber else { return nil }
+        let type = String(cString: num.objCType)
+        switch type {
+        case "Q":
+            return Int64(bitPattern: num.uint64Value)
+        case "I":
+            return Int64(Int32(bitPattern: num.uint32Value))
+        case "L":
+            return MemoryLayout<CUnsignedLong>.size == 4
+                ? Int64(Int32(bitPattern: num.uint32Value))
+                : Int64(bitPattern: num.uint64Value)
+        case "S":
+            return Int64(Int16(bitPattern: num.uint16Value))
+        case "C":
+            return Int64(Int8(bitPattern: num.uint8Value))
+        default:
+            return num.int64Value
+        }
+    }
+
+    private static func unsignedDouble(_ raw: Any?) -> Double? {
+        guard let num = raw as? NSNumber else { return nil }
+        let val = num.doubleValue
+        return val > 0 ? val : nil
+    }
+}
+
+private final class BatteryInspectorPopoverViewController: NSViewController {
+    private var snapshot: BatteryInspectorSnapshot
+    private let onRefresh: () -> BatteryInspectorSnapshot
+    private let stack = NSStackView()
+
+    init(snapshot: BatteryInspectorSnapshot, onRefresh: @escaping () -> BatteryInspectorSnapshot) {
+        self.snapshot = snapshot
+        self.onRefresh = onRefresh
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 268, height: 110))
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+
+        let header = NSTextField(labelWithString: "Battery & Power")
+        header.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        header.textColor = NSColor(white: 1.0, alpha: 0.92)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(header)
+
+        let refreshBtn = FirstMouseButton(title: "Refresh", target: self, action: #selector(handleRefresh))
+        refreshBtn.bezelStyle = .inline
+        refreshBtn.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        refreshBtn.contentTintColor = NotchPalette.current.rim
+        refreshBtn.toolTip = "Re-read live power telemetry from IOKit"
+        refreshBtn.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(refreshBtn)
+
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(stack)
+
+        let footer = NSTextField(labelWithString: "On-demand IOKit read · 0% idle CPU")
+        footer.font = NSFont.systemFont(ofSize: 9.5, weight: .regular)
+        footer.textColor = NSColor(white: 1.0, alpha: 0.40)
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(footer)
+
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+
+            refreshBtn.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            refreshBtn.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+
+            stack.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 10),
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+
+            footer.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 8),
+            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -8),
+        ])
+
+        view = root
+        rebuildRows()
+    }
+
+    private func rebuildRows() {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        guard snapshot.hasBattery else {
+            let empty = NSTextField(labelWithString: "No internal battery detected")
+            empty.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+            empty.textColor = NSColor(white: 1.0, alpha: 0.65)
+            stack.addArrangedSubview(empty)
+            view.layoutSubtreeIfNeeded()
+            preferredContentSize = NSSize(width: 268, height: ceil(view.fittingSize.height))
+            return
+        }
+
+        let accent = NotchPalette.current.rim
+        let chargeValue = "\(snapshot.percent)% · \(snapshot.timeRemainingText)"
+        let chargeColor: NSColor = (snapshot.percent <= 15 && !snapshot.isACPower) ? .systemRed : .white
+        addRow(label: "Charge", value: chargeValue, valueColor: chargeColor)
+
+        if let rawWatts = snapshot.wattage {
+            let watts = abs(rawWatts) < 0.05 ? 0.0 : rawWatts
+            let powerText: String
+            let powerColor: NSColor
+            if snapshot.isCharged && snapshot.isACPower && abs(watts) < 0.3 {
+                powerText = "0.0 W (Full)"
+                powerColor = accent
+            } else if watts >= 0.05 || (snapshot.isCharging && watts >= 0) {
+                powerText = String(format: "+%.1f W (Charging)", abs(watts))
+                powerColor = NSColor.systemGreen
+            } else if watts <= -0.05 {
+                powerText = String(format: "-%.1f W (Discharging)", abs(watts))
+                powerColor = NSColor.systemOrange
+            } else {
+                powerText = String(format: "0.0 W (%@)", snapshot.isACPower ? "AC Power" : "Idle")
+                powerColor = NSColor(white: 1.0, alpha: 0.85)
+            }
+            addRow(label: "Power", value: powerText, valueColor: powerColor)
+        } else {
+            addRow(label: "Power", value: snapshot.isACPower ? "AC Power" : "Battery", valueColor: NSColor(white: 1.0, alpha: 0.8))
+        }
+
+        if let adapterWatts = snapshot.adapterWatts {
+            addRow(label: "Adapter", value: "\(adapterWatts) W connected", valueColor: accent)
+        }
+
+        if let health = snapshot.healthPercent {
+            let healthText: String
+            if let maxMah = snapshot.maxCapacityMah, let desMah = snapshot.designCapacityMah {
+                healthText = String(format: "%.0f%% (%d / %d mAh)", health, maxMah, desMah)
+            } else {
+                healthText = String(format: "%.0f%%", health)
+            }
+            let healthColor: NSColor = health >= 85 ? NSColor.systemGreen : (health >= 70 ? NSColor.systemYellow : NSColor.systemOrange)
+            addRow(label: "Health", value: healthText, valueColor: healthColor)
+        } else {
+            addRow(label: "Health", value: "Unavailable", valueColor: NSColor(white: 1.0, alpha: 0.5))
+        }
+
+        if let cycles = snapshot.cycleCount {
+            addRow(label: "Cycles", value: "\(cycles)", valueColor: NSColor(white: 1.0, alpha: 0.9))
+        }
+
+        if let tempC = snapshot.temperatureCelsius {
+            let tempColor: NSColor = tempC >= 42 ? NSColor.systemOrange : NSColor(white: 1.0, alpha: 0.9)
+            addRow(label: "Temp", value: String(format: "%.1f °C", tempC), valueColor: tempColor)
+        }
+
+        view.layoutSubtreeIfNeeded()
+        preferredContentSize = NSSize(width: 268, height: ceil(view.fittingSize.height))
+    }
+
+    private func addRow(label: String, value: String, valueColor: NSColor) {
+        let row = NSView()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.wantsLayer = true
+        row.layer?.cornerRadius = 6
+        row.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.055).cgColor
+        row.heightAnchor.constraint(equalToConstant: 24).isActive = true
+
+        let keyLabel = NSTextField(labelWithString: label)
+        keyLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        keyLabel.textColor = NSColor(white: 1.0, alpha: 0.56)
+        keyLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let valLabel = NSTextField(labelWithString: value)
+        valLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        valLabel.textColor = valueColor
+        valLabel.alignment = .right
+        valLabel.lineBreakMode = .byTruncatingTail
+        valLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        row.addSubview(keyLabel)
+        row.addSubview(valLabel)
+        NSLayoutConstraint.activate([
+            keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 8),
+            keyLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            valLabel.leadingAnchor.constraint(greaterThanOrEqualTo: keyLabel.trailingAnchor, constant: 8),
+            valLabel.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
+            valLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
+
+        stack.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    @objc private func handleRefresh() {
+        snapshot = onRefresh()
+        rebuildRows()
     }
 }
 

@@ -1,0 +1,880 @@
+//
+//  NotchSharedUI.swift
+//  MTMR
+//
+//  Shared first-mouse UI primitives, activity/visibility gate for 0% idle CPU,
+//  and consistent Notch popover styling helpers.
+//
+
+import Cocoa
+import ObjectiveC
+
+// MARK: - First-Mouse Controls
+
+/// Buttons inside popovers attached to StudioSimulator (.nonactivatingPanel) must accept first mouse
+/// so clicking them works immediately on the first click even when another app is frontmost.
+final class FirstMouseButton: NSButton {
+    var restingBackgroundColor: NSColor? { didSet { updateInteractionAppearance() } }
+    var hoverBackgroundColor: NSColor? { didSet { updateInteractionAppearance() } }
+    var pressedBackgroundColor: NSColor? { didSet { updateInteractionAppearance() } }
+    var restingBorderColor: NSColor? { didSet { updateInteractionAppearance() } }
+    var hoverBorderColor: NSColor? { didSet { updateInteractionAppearance() } }
+    var horizontalPadding: CGFloat = 0 { didSet { invalidateIntrinsicContentSize() } }
+    var minimumHeight: CGFloat = 0 { didSet { invalidateIntrinsicContentSize() } }
+
+    private var hoverTrackingArea: NSTrackingArea?
+    private var isHovered = false
+    private var isPressed = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        if horizontalPadding > 0 { size.width += horizontalPadding * 2 }
+        if minimumHeight > 0 { size.height = max(size.height, minimumHeight) }
+        return size
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = hoverTrackingArea {
+            removeTrackingArea(existing)
+            hoverTrackingArea = nil
+        }
+        guard hoverBackgroundColor != nil || hoverBorderColor != nil else { return }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+        updateInteractionAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+        updateInteractionAppearance()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        updateInteractionAppearance()
+        super.mouseDown(with: event)
+        isPressed = false
+        updateInteractionAppearance()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateInteractionAppearance()
+        }
+    }
+
+    private func updateInteractionAppearance() {
+        guard restingBackgroundColor != nil || hoverBackgroundColor != nil || pressedBackgroundColor != nil || restingBorderColor != nil || hoverBorderColor != nil else {
+            return
+        }
+        wantsLayer = true
+        if isPressed, let pressed = pressedBackgroundColor {
+            layer?.backgroundColor = pressed.cgColor
+        } else if isHovered, let hover = hoverBackgroundColor {
+            layer?.backgroundColor = hover.cgColor
+        } else if let resting = restingBackgroundColor {
+            layer?.backgroundColor = resting.cgColor
+        }
+        if isHovered, let hoverBorder = hoverBorderColor {
+            layer?.borderColor = hoverBorder.cgColor
+        } else if let restingBorder = restingBorderColor {
+            layer?.borderColor = restingBorder.cgColor
+        }
+    }
+}
+
+private final class OverflowMenuButtonHandler: NSObject {
+    private let menuBuilder: () -> NSMenu
+    init(menuBuilder: @escaping () -> NSMenu) {
+        self.menuBuilder = menuBuilder
+    }
+    @objc func showMenu(_ sender: NSButton) {
+        let menu = menuBuilder()
+        let origin = NSPoint(x: 0, y: sender.bounds.maxY + 4)
+        menu.popUp(positioning: nil, at: origin, in: sender)
+    }
+}
+
+private var overflowMenuHandlerKey: UInt8 = 0
+
+/// Sliders inside popovers attached to StudioSimulator (.nonactivatingPanel) must accept first mouse
+/// so dragging works immediately on the first click even when another app is frontmost.
+final class FirstMouseSlider: NSSlider {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Search field inside a non-activating popover that activates Brim on click so typing works immediately.
+final class FirstMouseSearchField: NSSearchField {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKey()
+        super.mouseDown(with: event)
+    }
+}
+
+/// Text field inside a non-activating popover that activates Brim on click so inline rename/editing works immediately.
+final class FirstMouseTextField: NSTextField {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKey()
+        super.mouseDown(with: event)
+    }
+}
+
+// MARK: - Activity & Idle-CPU Gate
+
+/// Tracks display sleep, system sleep, Low Power Mode, and Notch open/close state
+/// so polling widgets stay at 0% idle CPU when invisible or asleep.
+final class BrimActivityGate {
+    static let shared = BrimActivityGate()
+    static let didBecomeActiveNotification = Notification.Name("BrimActivityGateDidBecomeActive")
+
+    private let lock = NSLock()
+    private var _isScreenAwake = true
+    private var _isNotchOpen = false
+    private var _isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private var _hasObservedNotchLifecycle = false
+    private var tokens: [NSObjectProtocol] = []
+
+    private init() {
+        let nc = NotificationCenter.default
+        let wnc = NSWorkspace.shared.notificationCenter
+
+        tokens.append(nc.addObserver(forName: Notification.Name("StudioSimulatorDidOpen"), object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            self._hasObservedNotchLifecycle = true
+            self._isNotchOpen = true
+            self.lock.unlock()
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.didBecomeActiveNotification, object: self)
+            }
+        })
+
+        tokens.append(nc.addObserver(forName: Notification.Name("StudioSimulatorDidClose"), object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            self._hasObservedNotchLifecycle = true
+            self._isNotchOpen = false
+            self.lock.unlock()
+        })
+
+        tokens.append(wnc.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.setScreenAwake(false)
+        })
+        tokens.append(wnc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.setScreenAwake(false)
+        })
+        tokens.append(wnc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.setScreenAwake(true)
+        })
+        tokens.append(wnc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.setScreenAwake(true)
+        })
+        tokens.append(nc.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            self.lock.lock()
+            self._isLowPowerMode = lowPower
+            self.lock.unlock()
+        })
+    }
+
+    private func setScreenAwake(_ awake: Bool) {
+        lock.lock()
+        let wasAwake = _isScreenAwake
+        _isScreenAwake = awake
+        lock.unlock()
+        if awake && !wasAwake {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.didBecomeActiveNotification, object: self)
+            }
+        }
+    }
+
+    var isScreenAwake: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _isScreenAwake
+    }
+
+    var isNotchOpen: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _isNotchOpen
+    }
+
+    var isLowPowerMode: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _isLowPowerMode
+    }
+
+    /// Returns true if periodic background polling should proceed right now.
+    /// - Always returns false while the screen/Mac is asleep.
+    /// - When running in Notch mode without a physical Touch Bar (and once Notch lifecycle is active),
+    ///   returns false while the Notch is collapsed so idle CPU stays at 0%.
+    /// - For Touch Bar mode or headless unit checks before the simulator has been opened/closed,
+    ///   remains allowed while the screen is awake.
+    func shouldPoll(whenNotchCollapsedAllowIfTouchBar: Bool = true) -> Bool {
+        lock.lock()
+        let awake = _isScreenAwake
+        let notchOpen = _isNotchOpen
+        let observedLifecycle = _hasObservedNotchLifecycle
+        lock.unlock()
+
+        guard awake else { return false }
+        if notchOpen { return true }
+        if observedLifecycle && AppSettings.simulatorEnabled && AppSettings.simulatorMode == "notch" && !StudioHardware.hasPhysicalTouchBar {
+            return false
+        }
+        return whenNotchCollapsedAllowIfTouchBar
+    }
+
+    /// Scales a base interval under Low Power Mode to save battery.
+    func adaptiveInterval(base: TimeInterval, lowPowerMultiplier: Double = 2.5) -> TimeInterval {
+        isLowPowerMode ? base * lowPowerMultiplier : base
+    }
+}
+
+// MARK: - Consistent Notch Popover Design Tokens & Helpers
+
+enum NotchPopoverStyle {
+    // MARK: Width Classes
+    static let compactWidth: CGFloat = 288
+    static let standardWidth: CGFloat = 352
+    static let listWidth: CGFloat = 384
+
+    // MARK: Concentric Radius Scale (matches Studio CSS 1:1)
+    static let shellRadius: CGFloat = 20
+    static let containerRadius: CGFloat = 14
+    static let cardCornerRadius: CGFloat = containerRadius
+    static let groupRadius: CGFloat = 12
+    static let controlRadius: CGFloat = 8
+    static let rowCornerRadius: CGFloat = controlRadius
+    static let buttonCornerRadius: CGFloat = controlRadius
+    static let compactRadius: CGFloat = 6
+    static let microRadius: CGFloat = 4
+    static let badgeCornerRadius: CGFloat = microRadius
+
+    // Backwards-compatible aliases
+    static let cornerRadius: CGFloat = containerRadius
+    static let controlCornerRadius: CGFloat = controlRadius
+
+    // MARK: Standardized Metrics
+    static let contentInset: CGFloat = 12
+    static let padding: CGFloat = contentInset
+    static let headerHeight: CGFloat = 36
+    static let sectionSpacing: CGFloat = 8
+    static let rowHeight: CGFloat = 34
+    static let footerHeight: CGFloat = 30
+    static let separatorHeight: CGFloat = 0.5
+    static let maxScrollableListHeight: CGFloat = 320
+
+    // Notch Strip / Wing Metrics
+    static let wingHeight: CGFloat = 28
+    static let mainControlHeight: CGFloat = 30
+    static let minIconControlWidth: CGFloat = 30
+    static let controlSpacing: CGFloat = 6
+    static let controlHorizontalPadding: CGFloat = 10
+    static let symbolToLabelGap: CGFloat = 5
+    static let symbolPointSize: CGFloat = 13
+
+    // MARK: Typography
+    static var titleFont: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
+    static var bodyFont: NSFont { NSFont.systemFont(ofSize: 12, weight: .regular) }
+    static var bodyMediumFont: NSFont { NSFont.systemFont(ofSize: 12, weight: .medium) }
+    static var secondaryFont: NSFont { NSFont.systemFont(ofSize: 11, weight: .regular) }
+    static var hintFont: NSFont { NSFont.systemFont(ofSize: 10.5, weight: .regular) }
+    static var monoMetricFont: NSFont { NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium) }
+    static var mainActionFont: NSFont { NSFont.systemFont(ofSize: 12, weight: .medium) }
+    static var wingLabelFont: NSFont { NSFont.systemFont(ofSize: 11.5, weight: .medium) }
+
+    // MARK: Colors
+    static var accent: NSColor { NotchPalette.current.rim }
+    static var surfaceFill: NSColor { NSColor(white: 1.0, alpha: 0.06) }
+    static var surfaceHoverFill: NSColor { NSColor(white: 1.0, alpha: 0.13) }
+    static var cardBorderColor: NSColor { NSColor(white: 1.0, alpha: 0.10) }
+    static var activeFill: NSColor { accent.withAlphaComponent(0.22) }
+    static var selectedFill: NSColor { accent.withAlphaComponent(0.22) }
+    static var selectedStroke: NSColor { accent.withAlphaComponent(0.90) }
+    static var wingRestingFill: NSColor { NSColor(white: 0.0, alpha: 0.34) }
+    static var mainRowRestingFill: NSColor { NSColor(white: 1.0, alpha: 0.08) }
+    static var hoverFill: NSColor { NSColor(white: 1.0, alpha: 0.13) }
+    static var hairlineColor: NSColor { NSColor(white: 1.0, alpha: 0.09) }
+    static var dividerColor: NSColor { hairlineColor }
+    static var primaryText: NSColor { NSColor(white: 1.0, alpha: 0.94) }
+    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: 0.62) }
+    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(0.56) }
+    static var destructiveTint: NSColor { NSColor.systemRed.withAlphaComponent(0.92) }
+    static var destructiveFill: NSColor { NSColor.systemRed.withAlphaComponent(0.16) }
+
+    enum ActionButtonStyle {
+        case primary
+        case secondary
+        case compact
+        case destructive
+        case ghost
+    }
+
+    // MARK: Hairline Divider & Card Container
+
+    /// Standard 0.5pt horizontal hairline divider (`white 9%`) for Notch popovers.
+    static func makeDivider() -> NSView {
+        let line = NSView()
+        line.wantsLayer = true
+        line.layer?.backgroundColor = dividerColor.cgColor
+        line.translatesAutoresizingMaskIntoConstraints = false
+        line.heightAnchor.constraint(equalToConstant: separatorHeight).isActive = true
+        return line
+    }
+
+    /// Backwards-compatible alias for `makeDivider()`.
+    static func makeHairline() -> NSView {
+        makeDivider()
+    }
+
+    /// Concentric subtle dark surface container (`14pt` or `12pt` radius, `white 6%` fill + `0.5pt` `white 10%` border).
+    static func makeCardContainer(cornerRadius: CGFloat = containerRadius) -> NSView {
+        let card = NSView()
+        card.wantsLayer = true
+        card.layer?.cornerRadius = cornerRadius
+        card.layer?.cornerCurve = .continuous
+        card.layer?.backgroundColor = surfaceFill.cgColor
+        card.layer?.borderWidth = separatorHeight
+        card.layer?.borderColor = cardBorderColor.cgColor
+        card.translatesAutoresizingMaskIntoConstraints = false
+        return card
+    }
+
+    // MARK: Action & Overflow Buttons
+
+    /// Consistent unified action button built on `FirstMouseButton` with concentric `8pt` / `6pt` radii.
+    static func makeActionButton(
+        title: String,
+        symbolName: String? = nil,
+        style: ActionButtonStyle = .secondary,
+        target: AnyObject? = nil,
+        action: Selector? = nil
+    ) -> FirstMouseButton {
+        let btn = FirstMouseButton(title: title, target: target, action: action)
+        btn.isBordered = false
+        btn.wantsLayer = true
+        btn.layer?.cornerCurve = .continuous
+        btn.layer?.masksToBounds = true
+        btn.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        btn.imageHugsTitle = true
+        btn.translatesAutoresizingMaskIntoConstraints = false
+
+        let pointSize: CGFloat = (style == .compact) ? 11 : 12
+        if let symbolName, let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: title.isEmpty ? symbolName : title) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+            let styled = img.withSymbolConfiguration(cfg) ?? img
+            styled.isTemplate = true
+            btn.image = styled
+        }
+
+        styleActionButton(btn, style: style)
+        if style == .compact {
+            btn.horizontalPadding = title.isEmpty ? 5 : 8
+            btn.minimumHeight = 22
+        } else {
+            btn.horizontalPadding = title.isEmpty ? 6 : controlHorizontalPadding
+            btn.minimumHeight = 26
+        }
+        return btn
+    }
+
+    /// Updates colors, border, font, and hover states on a button for a given `ActionButtonStyle`.
+    static func styleActionButton(_ btn: NSButton, style: ActionButtonStyle, active: Bool = false) {
+        btn.wantsLayer = true
+        btn.layer?.cornerCurve = .continuous
+
+        let radius: CGFloat
+        let fontSize: CGFloat
+        let fontWeight: NSFont.Weight
+        let restingBg: NSColor
+        let hoverBg: NSColor
+        let pressedBg: NSColor
+        let borderWidth: CGFloat
+        let restingBorder: NSColor
+        let hoverBorder: NSColor
+        let tint: NSColor
+
+        switch style {
+        case .primary:
+            radius = controlRadius
+            fontSize = 12
+            fontWeight = .semibold
+            restingBg = accent.withAlphaComponent(0.22)
+            hoverBg = accent.withAlphaComponent(0.30)
+            pressedBg = accent.withAlphaComponent(0.38)
+            borderWidth = 1.0
+            restingBorder = accent.withAlphaComponent(0.75)
+            hoverBorder = accent.withAlphaComponent(0.95)
+            tint = accent
+        case .secondary:
+            radius = controlRadius
+            fontSize = 12
+            fontWeight = active ? .semibold : .medium
+            restingBg = active ? selectedFill : mainRowRestingFill
+            hoverBg = active ? accent.withAlphaComponent(0.28) : hoverFill
+            pressedBg = active ? accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
+            borderWidth = active ? 1.0 : separatorHeight
+            restingBorder = active ? selectedStroke : NSColor(white: 1.0, alpha: 0.12)
+            hoverBorder = active ? accent : NSColor(white: 1.0, alpha: 0.22)
+            tint = active ? accent : primaryText
+        case .compact:
+            radius = compactRadius
+            fontSize = 11
+            fontWeight = active ? .semibold : .medium
+            restingBg = active ? selectedFill : NSColor(white: 1.0, alpha: 0.07)
+            hoverBg = active ? accent.withAlphaComponent(0.28) : hoverFill
+            pressedBg = active ? accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
+            borderWidth = active ? 1.0 : separatorHeight
+            restingBorder = active ? selectedStroke : cardBorderColor
+            hoverBorder = active ? accent : NSColor(white: 1.0, alpha: 0.20)
+            tint = active ? accent : primaryText
+        case .destructive:
+            radius = controlRadius
+            fontSize = 12
+            fontWeight = .medium
+            restingBg = destructiveFill
+            hoverBg = NSColor.systemRed.withAlphaComponent(0.24)
+            pressedBg = NSColor.systemRed.withAlphaComponent(0.32)
+            borderWidth = separatorHeight
+            restingBorder = NSColor.systemRed.withAlphaComponent(0.42)
+            hoverBorder = NSColor.systemRed.withAlphaComponent(0.68)
+            tint = destructiveTint
+        case .ghost:
+            radius = compactRadius
+            fontSize = 11.5
+            fontWeight = active ? .semibold : .medium
+            restingBg = active ? NSColor(white: 1.0, alpha: 0.10) : .clear
+            hoverBg = NSColor(white: 1.0, alpha: 0.09)
+            pressedBg = NSColor(white: 1.0, alpha: 0.14)
+            borderWidth = 0
+            restingBorder = .clear
+            hoverBorder = .clear
+            tint = active ? accent : secondaryText
+        }
+
+        btn.layer?.cornerRadius = radius
+        btn.layer?.backgroundColor = restingBg.cgColor
+        btn.layer?.borderWidth = borderWidth
+        btn.layer?.borderColor = restingBorder.cgColor
+        btn.contentTintColor = tint
+
+        let font = NSFont.systemFont(ofSize: fontSize, weight: fontWeight)
+        btn.font = font
+        if !btn.title.isEmpty {
+            btn.attributedTitle = NSAttributedString(
+                string: btn.title,
+                attributes: [.foregroundColor: tint, .font: font]
+            )
+        }
+
+        if let firstMouse = btn as? FirstMouseButton {
+            firstMouse.restingBackgroundColor = restingBg
+            firstMouse.hoverBackgroundColor = hoverBg
+            firstMouse.pressedBackgroundColor = pressedBg
+            firstMouse.restingBorderColor = restingBorder
+            firstMouse.hoverBorderColor = hoverBorder
+        }
+    }
+
+    /// Clean overflow menu button (`ellipsis.circle`) so popovers avoid cramming inline row buttons.
+    static func makeOverflowMenuButton(
+        symbolName: String = "ellipsis.circle",
+        accessibilityLabel: String = "More Actions",
+        menuBuilder: @escaping () -> NSMenu
+    ) -> FirstMouseButton {
+        let handler = OverflowMenuButtonHandler(menuBuilder: menuBuilder)
+        let btn = makeOverflowMenuButton(
+            symbolName: symbolName,
+            accessibilityLabel: accessibilityLabel,
+            target: handler,
+            action: #selector(OverflowMenuButtonHandler.showMenu(_:))
+        )
+        objc_setAssociatedObject(btn, &overflowMenuHandlerKey, handler, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return btn
+    }
+
+    /// Target/action overload for overflow menu buttons (`ellipsis.circle`).
+    static func makeOverflowMenuButton(
+        symbolName: String = "ellipsis.circle",
+        accessibilityLabel: String = "More Actions",
+        target: AnyObject?,
+        action: Selector?
+    ) -> FirstMouseButton {
+        let btn = makeActionButton(title: "", symbolName: symbolName, style: .ghost, target: target, action: action)
+        btn.toolTip = accessibilityLabel
+        btn.setAccessibilityLabel(accessibilityLabel)
+        btn.horizontalPadding = 0
+        btn.minimumHeight = 24
+        NSLayoutConstraint.activate([
+            btn.widthAnchor.constraint(equalToConstant: 24),
+            btn.heightAnchor.constraint(equalToConstant: 24),
+        ])
+        return btn
+    }
+
+    /// Consistent pill button with active/inactive styling and optional SF Symbol.
+    static func makePillButton(
+        title: String,
+        symbol: String? = nil,
+        active: Bool = false,
+        fontSize: CGFloat = 11,
+        target: AnyObject?,
+        action: Selector?
+    ) -> FirstMouseButton {
+        let btn = FirstMouseButton(title: title, target: target, action: action)
+        btn.isBordered = false
+        btn.wantsLayer = true
+        btn.layer?.cornerRadius = controlRadius
+        btn.layer?.cornerCurve = .continuous
+        btn.layer?.masksToBounds = true
+        btn.font = NSFont.systemFont(ofSize: fontSize, weight: active ? .semibold : .medium)
+        btn.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title.isEmpty ? symbol : title) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: fontSize, weight: .medium)
+            let styled = img.withSymbolConfiguration(cfg) ?? img
+            styled.isTemplate = true
+            btn.image = styled
+        }
+        stylePillButton(btn, active: active)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
+    }
+
+    static func stylePillButton(_ btn: NSButton, active: Bool) {
+        btn.wantsLayer = true
+        btn.layer?.cornerRadius = controlRadius
+        btn.layer?.cornerCurve = .continuous
+        let restingBg = active ? selectedFill : mainRowRestingFill
+        let hoverBg = active ? accent.withAlphaComponent(0.28) : hoverFill
+        let border = active ? selectedStroke : NSColor(white: 1.0, alpha: 0.10)
+        btn.layer?.backgroundColor = restingBg.cgColor
+        btn.layer?.borderWidth = active ? 1.0 : separatorHeight
+        btn.layer?.borderColor = border.cgColor
+        btn.contentTintColor = active ? accent : primaryText
+        let title = btn.title
+        if !title.isEmpty {
+            let color = active ? accent : primaryText
+            let font = btn.font ?? NSFont.systemFont(ofSize: 11, weight: active ? .semibold : .medium)
+            btn.attributedTitle = NSAttributedString(
+                string: title,
+                attributes: [.foregroundColor: color, .font: font]
+            )
+        }
+        if let firstMouse = btn as? FirstMouseButton {
+            firstMouse.restingBackgroundColor = restingBg
+            firstMouse.hoverBackgroundColor = hoverBg
+            firstMouse.pressedBackgroundColor = active ? accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
+            firstMouse.restingBorderColor = border
+            firstMouse.hoverBorderColor = active ? accent : NSColor(white: 1.0, alpha: 0.20)
+        }
+    }
+
+    /// Tiny muted keyboard shortcut hint pill (e.g. "↵", "⌘C", "ESC").
+    static func makeKeyHint(_ keys: String) -> NSView {
+        let container = NSView()
+        container.wantsLayer = true
+        container.layer?.cornerRadius = microRadius
+        container.layer?.cornerCurve = .continuous
+        container.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.07).cgColor
+        container.layer?.borderWidth = separatorHeight
+        container.layer?.borderColor = NSColor(white: 1.0, alpha: 0.14).cgColor
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        let label = NSTextField(labelWithString: keys)
+        label.font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
+        label.textColor = mutedHintText
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(label)
+
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
+            label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
+            label.topAnchor.constraint(equalTo: container.topAnchor, constant: 1.5),
+            label.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -1.5),
+        ])
+        return container
+    }
+
+    // MARK: Header, Empty State & Footer
+
+    /// Crisp 36pt unified popover header with 13pt semibold title, optional subtle subtitle,
+    /// trailing controls, and optional 0.5pt hairline bottom divider.
+    static func makeHeader(
+        title: String,
+        subtitle: String? = nil,
+        trailingViews: [NSView] = [],
+        showsDivider: Bool = true
+    ) -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.heightAnchor.constraint(equalToConstant: headerHeight).isActive = true
+
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(row)
+
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = titleFont
+        titleLabel.textColor = primaryText
+        titleLabel.lineBreakMode = .byTruncatingTail
+        row.addArrangedSubview(titleLabel)
+
+        if let subtitle, !subtitle.isEmpty {
+            let sub = NSTextField(labelWithString: subtitle)
+            sub.font = secondaryFont
+            sub.textColor = secondaryText
+            sub.lineBreakMode = .byTruncatingTail
+            row.addArrangedSubview(sub)
+        }
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        row.addArrangedSubview(spacer)
+
+        for view in trailingViews {
+            row.addArrangedSubview(view)
+        }
+
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: contentInset),
+            row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -contentInset),
+            row.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+
+        if showsDivider {
+            let divider = makeDivider()
+            container.addSubview(divider)
+            NSLayoutConstraint.activate([
+                divider.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                divider.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                divider.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            ])
+        }
+        return container
+    }
+
+    /// Backwards-compatible popover header bar with optional leading SF Symbol.
+    static func makeHeader(
+        title: String,
+        symbol: String? = nil,
+        subtitle: String? = nil,
+        trailing: [NSView] = []
+    ) -> NSView {
+        let bar = NSView()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.heightAnchor.constraint(equalToConstant: headerHeight).isActive = true
+
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(row)
+
+        if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: symbolPointSize, weight: .medium)
+            let iv = NSImageView(image: img.withSymbolConfiguration(cfg) ?? img)
+            iv.contentTintColor = accent
+            iv.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                iv.widthAnchor.constraint(equalToConstant: 14),
+                iv.heightAnchor.constraint(equalToConstant: 14),
+            ])
+            row.addArrangedSubview(iv)
+        }
+
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = titleFont
+        titleLabel.textColor = primaryText
+        titleLabel.lineBreakMode = .byTruncatingTail
+        row.addArrangedSubview(titleLabel)
+
+        if let subtitle, !subtitle.isEmpty {
+            let sub = NSTextField(labelWithString: subtitle)
+            sub.font = secondaryFont
+            sub.textColor = secondaryText
+            sub.lineBreakMode = .byTruncatingTail
+            row.addArrangedSubview(sub)
+        }
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        row.addArrangedSubview(spacer)
+
+        for view in trailing {
+            row.addArrangedSubview(view)
+        }
+
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: contentInset),
+            row.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -contentInset),
+            row.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+        ])
+        return bar
+    }
+
+    /// Clean centered empty state with subtle SF Symbol, guidance text, and one optional primary action.
+    static func makeEmptyState(
+        symbolName: String,
+        title: String,
+        subtitle: String? = nil,
+        actionTitle: String? = nil,
+        target: AnyObject? = nil,
+        action: Selector? = nil
+    ) -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        if let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: title) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+            let iv = NSImageView(image: img.withSymbolConfiguration(cfg) ?? img)
+            iv.contentTintColor = NSColor(white: 1.0, alpha: 0.36)
+            stack.addArrangedSubview(iv)
+        }
+
+        let titleField = NSTextField(labelWithString: title)
+        titleField.font = bodyMediumFont
+        titleField.textColor = secondaryText
+        titleField.alignment = .center
+        stack.addArrangedSubview(titleField)
+
+        if let subtitle, !subtitle.isEmpty {
+            let subField = NSTextField(labelWithString: subtitle)
+            subField.font = secondaryFont
+            subField.textColor = mutedHintText
+            subField.alignment = .center
+            subField.maximumNumberOfLines = 2
+            stack.addArrangedSubview(subField)
+        }
+
+        if let actionTitle, !actionTitle.isEmpty {
+            let btn = makeActionButton(title: actionTitle, style: .primary, target: target, action: action)
+            stack.addArrangedSubview(btn)
+            stack.setCustomSpacing(10, after: stack.arrangedSubviews[stack.arrangedSubviews.count - 2])
+        }
+        return stack
+    }
+
+    /// Backwards-compatible centered empty-state view.
+    static func makeEmptyState(symbol: String, title: String, subtitle: String? = nil) -> NSView {
+        makeEmptyState(symbolName: symbol, title: title, subtitle: subtitle, actionTitle: nil, target: nil, action: nil)
+    }
+
+    /// Standardized 30pt footer bar with top 0.5pt hairline divider and leading/trailing view slots.
+    static func makeFooterBar(
+        leadingViews: [NSView] = [],
+        trailingViews: [NSView] = [],
+        showsDivider: Bool = true
+    ) -> NSView {
+        let bar = NSView()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.heightAnchor.constraint(equalToConstant: footerHeight).isActive = true
+
+        if showsDivider {
+            let divider = makeDivider()
+            bar.addSubview(divider)
+            NSLayoutConstraint.activate([
+                divider.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+                divider.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+                divider.topAnchor.constraint(equalTo: bar.topAnchor),
+            ])
+        }
+
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(row)
+
+        for view in leadingViews {
+            row.addArrangedSubview(view)
+        }
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        row.addArrangedSubview(spacer)
+
+        for view in trailingViews {
+            row.addArrangedSubview(view)
+        }
+
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: contentInset),
+            row.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -contentInset),
+            row.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+        ])
+        return bar
+    }
+
+    /// Backwards-compatible compact muted footer bar with keyboard hints on the left and actions on the right.
+    static func makeFooterBar(hints: [(String, String)] = [], trailing: [NSView] = []) -> NSView {
+        let hintViews: [NSView] = hints.map { key, desc in
+            let group = NSStackView()
+            group.orientation = .horizontal
+            group.alignment = .centerY
+            group.spacing = 3
+            group.addArrangedSubview(makeKeyHint(key))
+            let lbl = NSTextField(labelWithString: desc)
+            lbl.font = hintFont
+            lbl.textColor = mutedHintText
+            group.addArrangedSubview(lbl)
+            return group
+        }
+        return makeFooterBar(leadingViews: hintViews, trailingViews: trailing, showsDivider: false)
+    }
+
+    static func updatePopoverSize(
+        for viewController: NSViewController,
+        popover: NSPopover?,
+        width: CGFloat,
+        height: CGFloat,
+        minHeight: CGFloat = 120,
+        maxHeight: CGFloat = 480
+    ) {
+        let clamped = min(maxHeight, max(minHeight, ceil(height)))
+        let size = NSSize(width: width, height: clamped)
+        viewController.preferredContentSize = size
+        if let popover, popover.contentSize != size {
+            popover.contentSize = size
+        }
+    }
+}
+
+final class NotchFlippedView: NSView {
+    override var isFlipped: Bool { true }
+}

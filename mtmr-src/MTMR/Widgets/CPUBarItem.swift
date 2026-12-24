@@ -12,18 +12,19 @@ import Darwin
 
 class CPUBarItem: CustomButtonTouchBarItem {
     private let refreshInterval: TimeInterval
-    private var refreshQueue: DispatchQueue? = DispatchQueue(label: "mtmr.cpu")
+    private var actionQueue: DispatchQueue? = DispatchQueue(label: "mtmr.cpu")
+    private var observer: NSObjectProtocol?
     private let defaultSingleTapScript: NSAppleScript? = "activate application \"Activity Monitor\"\rtell application \"System Events\"\r\ttell process \"Activity Monitor\"\r\t\ttell radio button \"CPU\" of radio group 1 of group 2 of toolbar 1 of window 1 to perform action \"AXPress\"\r\tend tell\rend tell".appleScript
 
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: TimeInterval) {
-        self.refreshInterval = max(1,refreshInterval)
+        self.refreshInterval = max(1, refreshInterval)
         super.init(identifier: identifier, title: "CPU")
-                
+
         // Set default image
         if self.image == nil {
-            self.image = StudioControlStyle.image("cpu",fallback:#imageLiteral(resourceName: "cpu").resize(maxSize:NSSize(width:20,height:20)))
+            self.image = StudioControlStyle.image("cpu", fallback: #imageLiteral(resourceName: "cpu").resize(maxSize: NSSize(width: 20, height: 20)))
         }
-        
+
         // Set default action
         if actions.filter({ $0.trigger == .singleTap }).isEmpty {
             actions.append(ItemAction(
@@ -31,62 +32,54 @@ class CPUBarItem: CustomButtonTouchBarItem {
                 { [weak self] in self?.defaultTapAction() }
             ))
         }
-        
+
+        observer = NotificationCenter.default.addObserver(forName: SystemMetrics.didUpdate, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshFromMetrics()
+        }
         SystemMetrics.startMonitoring(.cpu)
-        refreshAndSchedule()
+        refreshFromMetrics()
     }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-    
-    func refreshAndSchedule() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            // Get CPU load
-            guard let usage = SystemMetrics.snapshot().cpuUtilization else { return }
-            let label = SystemMetrics.cpuUsageLabel(usage)
-            guard label != "—" else {
-                return
-            }
-            
-            // Choose color based on CPU load
-            var color: NSColor? = nil
-            var bgColor: NSColor? = nil
-            if usage > 70 {
-                color = .black
-                bgColor = .yellow
-            } else if usage > 30 {
-                color = .yellow
-            }
-            
-            // Update layout
-            let attrTitle = NSMutableAttributedString(attributedString: label.defaultTouchbarAttributedString)
-            if let color = color {
-                attrTitle.addAttributes([.foregroundColor: color], range: NSRange(location: 0, length: attrTitle.length))
-            }
-            self.attributedTitle = attrTitle
-            if self.backgroundColor != bgColor {
-                self.backgroundColor = bgColor
-            }
-            self.view.toolTip = "CPU usage: \(label)."
-            self.view.setAccessibilityLabel("CPU usage")
+
+    private func refreshFromMetrics() {
+        guard let usage = SystemMetrics.snapshot().cpuUtilization else { return }
+        let label = SystemMetrics.cpuUsageLabel(usage)
+        guard label != "—" else { return }
+
+        var color: NSColor? = nil
+        var bgColor: NSColor? = nil
+        if usage > 70 {
+            color = .black
+            bgColor = .yellow
+        } else if usage > 30 {
+            color = .yellow
         }
-        
-        refreshQueue?.asyncAfter(deadline: .now() + refreshInterval) { [weak self] in
-            self?.refreshAndSchedule()
+
+        let attrTitle = NSMutableAttributedString(attributedString: label.defaultTouchbarAttributedString)
+        if let color {
+            attrTitle.addAttributes([.foregroundColor: color], range: NSRange(location: 0, length: attrTitle.length))
         }
+        self.attributedTitle = attrTitle
+        if self.backgroundColor != bgColor {
+            self.backgroundColor = bgColor
+        }
+        self.view.toolTip = "CPU usage: \(label)."
+        self.view.setAccessibilityLabel("CPU usage")
     }
 
     func defaultTapAction() {
-        refreshQueue?.async { [weak self] in
+        actionQueue?.async { [weak self] in
             self?.defaultSingleTapScript?.executeAndReturnError(nil)
         }
     }
-    
+
     deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
         SystemMetrics.stopMonitoring(.cpu)
-        refreshQueue = nil
+        actionQueue = nil
     }
 }
 
@@ -109,11 +102,29 @@ enum SystemMetrics {
     // lifetime instead of requesting another right on every RAM refresh.
     private static let hostPort = mach_host_self()
     private static var timer: DispatchSourceTimer?
+    private static var activityObserver: NSObjectProtocol?
+    private static var lowPowerSkipTick = false
     private static var monitorCounts: [Monitor: Int] = [:]
     private static var cpuTemperatureReader: AppleSMCTemperatureReader?
     private static var previousCPUTicks: [UInt32]?
     private static let snapshotLock = NSLock()
     private static var cached = SystemMetricsSnapshot(cpuUtilization: nil, ramUsedBytes: nil, ramTotalBytes: ProcessInfo.processInfo.physicalMemory, gpuUtilization: nil, cpuTemperatureCelsius: nil)
+
+    private static func sampleNowLocked() {
+        guard !monitorCounts.isEmpty else { return }
+        let sample = readSnapshot(
+            includeCPU: (monitorCounts[.cpu] ?? 0) > 0,
+            includeRAM: (monitorCounts[.ram] ?? 0) > 0,
+            includeGPU: (monitorCounts[.gpu] ?? 0) > 0,
+            includeCPUTemperature: (monitorCounts[.cpuTemperature] ?? 0) > 0
+        )
+        snapshotLock.lock()
+        cached = sample
+        snapshotLock.unlock()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: didUpdate, object: sample)
+        }
+    }
 
     static func startMonitoring(_ monitor: Monitor) {
         queue.async {
@@ -122,17 +133,30 @@ enum SystemMetrics {
             if monitor == .cpuTemperature, cpuTemperatureReader == nil {
                 cpuTemperatureReader = AppleSMCTemperatureReader()
             }
+            if activityObserver == nil {
+                activityObserver = NotificationCenter.default.addObserver(
+                    forName: BrimActivityGate.didBecomeActiveNotification,
+                    object: nil,
+                    queue: nil
+                ) { _ in
+                    queue.async {
+                        lowPowerSkipTick = false
+                        sampleNowLocked()
+                    }
+                }
+            }
             if timer == nil {
                 let source = DispatchSource.makeTimerSource(queue: queue)
-                source.schedule(deadline: .now(), repeating: 2)
+                source.schedule(deadline: .now(), repeating: 2, leeway: .milliseconds(250))
                 source.setEventHandler {
-                    let sample = readSnapshot(includeCPU: (monitorCounts[.cpu] ?? 0) > 0, includeRAM: (monitorCounts[.ram] ?? 0) > 0, includeGPU: (monitorCounts[.gpu] ?? 0) > 0, includeCPUTemperature: (monitorCounts[.cpuTemperature] ?? 0) > 0)
-                    snapshotLock.lock()
-                    cached = sample
-                    snapshotLock.unlock()
-                    DispatchQueue.main.async {
-                        NotificationCenter.default.post(name: didUpdate, object: sample)
+                    guard BrimActivityGate.shared.shouldPoll() else { return }
+                    if BrimActivityGate.shared.isLowPowerMode {
+                        lowPowerSkipTick.toggle()
+                        if lowPowerSkipTick { return }
+                    } else {
+                        lowPowerSkipTick = false
                     }
+                    sampleNowLocked()
                 }
                 timer = source
                 source.resume()
@@ -150,6 +174,10 @@ enum SystemMetrics {
             guard monitorCounts.isEmpty else { return }
             timer?.cancel()
             timer = nil
+            if let obs = activityObserver {
+                NotificationCenter.default.removeObserver(obs)
+                activityObserver = nil
+            }
         }
     }
 
