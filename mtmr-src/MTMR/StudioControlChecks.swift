@@ -695,6 +695,30 @@ enum StudioControlChecks {
                 lock.unlock()
                 precondition(mixer.cachedScaledVolume(for: vlc.bundleID) == restoreTarget)
             }
+            // A failed mute must not rewind a newer slider change during retry.
+            mixer.resetWriteQueueForTesting(bundleID: vlc.bundleID, cachedVolume: 0.80)
+            let muteRetryDone = DispatchSemaphore(value: 0)
+            let muteLock = NSLock()
+            var muteWrites = [Int]()
+            mixer.scriptableVolumeWriter = { _, target in
+                muteLock.lock()
+                defer { muteLock.unlock() }
+                muteWrites.append(target)
+                return target != 0
+            }
+            mixer.testRetryBoundary = {
+                mixer.setAppVolume(vlc, volume: 0.80, persist: false)
+            }
+            mixer.testRetryFinished = { muteRetryDone.signal() }
+            mixer.toggleAppMute(vlc) { _, _, _ in preconditionFailure("Stale mute callback") }
+            precondition(muteRetryDone.wait(timeout: .now() + 5) == .success)
+            precondition(mixer.waitForWriteDrain(for: vlc.bundleID))
+            mixer.testRetryBoundary = nil
+            mixer.testRetryFinished = nil
+            muteLock.lock()
+            precondition(muteWrites == [0, restoreTarget], "Mute retry overwrote slider")
+            muteLock.unlock()
+
         }
         print("PASS: status-only polling omits workspace data; Pomodoro deadline math tolerates delayed timer ticks; cluster min-width/OOB clamping and mixer scene duck-restore pass.")
         runResolveColorAndJogPolicyChecks()

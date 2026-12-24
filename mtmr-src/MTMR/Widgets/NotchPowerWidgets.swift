@@ -2089,7 +2089,7 @@ final class AppAudioMixerEngine {
         }
 
         if #available(macOS 14.2, *), !entry.audioProcessObjectIDs.isEmpty {
-            let key = entry.bundleID.isEmpty ? "pid:\(entry.pid)" : entry.bundleID
+            let key = Self.appKey(for: entry)
             volumeLock.lock()
             let generation = (writeGeneration[key] ?? 0) &+ 1
             writeGeneration[key] = generation
@@ -2128,12 +2128,8 @@ final class AppAudioMixerEngine {
         onSuccess: (() -> Void)?,
         onError: ((String?) -> Void)?
     ) {
-        let key = entry.bundleID.isEmpty ? "pid:\(entry.pid)" : entry.bundleID
-        func current() -> Bool {
-            volumeLock.lock()
-            defer { volumeLock.unlock() }
-            return writeGeneration[key] == generation
-        }
+        let key = Self.appKey(for: entry)
+        func current() -> Bool { isLatestVolumeIntent(key, generation) }
         guard current() else { ticket?.release(); return }
         let outcome = applyProcessTapVolumeSync(entry: entry, clamped: clamped)
         guard current() else { ticket?.release(); return }
@@ -2359,7 +2355,16 @@ final class AppAudioMixerEngine {
     }
 
     func toggleAppMute(_ entry: AudioAppEntry, hostPopover: NSPopover? = nil, completion: @escaping (Bool, Float, String?) -> Void) {
-        let ticket: ApprovalHoldTicket? = needsApprovalHold(for: entry)
+        // Order user intents at submission, before any permission wait or retry.
+        let key = Self.appKey(for: entry)
+        volumeLock.lock()
+        let muteGen = (writeGeneration[key] ?? 0) &+ 1
+        writeGeneration[key] = muteGen
+        pendingVolumes.removeValue(forKey: key)
+        lastSentVolumes.removeValue(forKey: key)
+        let useTestWriter = scriptableVolumeWriter != nil
+        volumeLock.unlock()
+        let ticket: ApprovalHoldTicket? = !useTestWriter && needsApprovalHold(for: entry)
             ? ApprovalHoldTicket(popover: hostPopover)
             : nil
         ticket?.acquire()
@@ -2368,16 +2373,30 @@ final class AppAudioMixerEngine {
                 ticket?.release()
                 return
             }
-            self.toggleAppMuteInternal(entry: entry, ticket: ticket, isRetry: false, completion: completion)
+            self.toggleAppMuteInternal(entry: entry, ticket: ticket, muteGen: muteGen, isRetry: false) { [weak self] muted, volume, error in
+                guard let self, self.isLatestVolumeIntent(key, muteGen) else { return }
+                completion(muted, volume, error)
+            }
         }
+    }
+
+    private func isLatestVolumeIntent(_ key: String, _ generation: UInt64) -> Bool {
+        volumeLock.lock()
+        defer { volumeLock.unlock() }
+        return writeGeneration[key] == generation
     }
 
     private func toggleAppMuteInternal(
         entry: AudioAppEntry,
         ticket: ApprovalHoldTicket?,
+        muteGen: UInt64,
         isRetry: Bool,
         completion: @escaping (Bool, Float, String?) -> Void
     ) {
+        guard isLatestVolumeIntent(Self.appKey(for: entry), muteGen) else {
+            ticket?.release()
+            return
+        }
         let hasActiveTap = activeProcessTaps[entry.pid] != nil
         if !hasActiveTap, let spec = Self.scriptableApps[entry.bundleID] {
             let restoreVol = savedPreMuteVolumes[entry.pid] ?? 0.75
@@ -2386,11 +2405,13 @@ final class AppAudioMixerEngine {
             }
             let nextVol: Float = entry.isMuted ? restoreVol : 0
             let target = Int((nextVol * spec.maxVal).rounded())
-            let muteGen: UInt64
             volumeLock.lock()
-            pendingVolumes.removeValue(forKey: entry.bundleID)
-            muteGen = (writeGeneration[entry.bundleID] ?? 0) &+ 1
-            writeGeneration[entry.bundleID] = muteGen
+            guard writeGeneration[entry.bundleID] == muteGen else {
+                volumeLock.unlock()
+                ticket?.release()
+                return
+            }
+            lastSentVolumes.removeValue(forKey: entry.bundleID)
             inFlightWriteKeys.insert(entry.bundleID)
             volumeLock.unlock()
             let started = CFAbsoluteTimeGetCurrent()
@@ -2421,15 +2442,27 @@ final class AppAudioMixerEngine {
                 DispatchQueue.main.async { completion(!entry.isMuted, nextVol, nil) }
                 return
             }
-            if !isRetry && elapsed > 0.35 {
+            var retryMute = elapsed > 0.35
+            #if STUDIO_SELF_TEST
+            if testRetryBoundary != nil { retryMute = true }
+            #endif
+            if !isRetry && retryMute {
                 queue.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                     guard let self else {
                         ticket?.release()
                         DispatchQueue.main.async { completion(entry.isMuted, entry.volume, "Grant Automation access") }
                         return
                     }
-                    self.toggleAppMuteInternal(entry: entry, ticket: ticket, isRetry: true, completion: completion)
+                    #if STUDIO_SELF_TEST
+                    defer { self.testRetryFinished?() }
+                    self.testRetryBoundary?()
+                    #endif
+                    self.toggleAppMuteInternal(entry: entry, ticket: ticket, muteGen: muteGen, isRetry: true, completion: completion)
                 }
+                return
+            }
+            guard isLatestVolumeIntent(Self.appKey(for: entry), muteGen) else {
+                ticket?.release()
                 return
             }
             // Fall through to CoreAudio ProcessGainTap if Automation permission isn't granted!
@@ -2495,7 +2528,7 @@ final class AppAudioMixerEngine {
                                     DispatchQueue.main.async { completion(true, 0, "Allow System Audio Recording in Settings") }
                                     return
                                 }
-                                self.toggleAppMuteInternal(entry: entry, ticket: ticket, isRetry: true, completion: completion)
+                                self.toggleAppMuteInternal(entry: entry, ticket: ticket, muteGen: muteGen, isRetry: true, completion: completion)
                             }
                         } else {
                             updateDefaultOutputListenerLocked()
@@ -2553,7 +2586,7 @@ final class AppAudioMixerEngine {
                                 DispatchQueue.main.async { completion(false, entry.volume, "Allow System Audio Recording in Settings") }
                                 return
                             }
-                            self.toggleAppMuteInternal(entry: entry, ticket: ticket, isRetry: true, completion: completion)
+                            self.toggleAppMuteInternal(entry: entry, ticket: ticket, muteGen: muteGen, isRetry: true, completion: completion)
                         }
                     } else {
                         updateDefaultOutputListenerLocked()
@@ -2590,7 +2623,7 @@ final class AppAudioMixerEngine {
                             DispatchQueue.main.async { completion(false, entry.volume, "Allow System Audio Recording in Settings") }
                             return
                         }
-                        self.toggleAppMuteInternal(entry: entry, ticket: ticket, isRetry: true, completion: completion)
+                        self.toggleAppMuteInternal(entry: entry, ticket: ticket, muteGen: muteGen, isRetry: true, completion: completion)
                     }
                 } else {
                     ticket?.release()
