@@ -57,9 +57,9 @@ private func extraWidgetRoundedFont(size: CGFloat, weight: NSFont.Weight) -> NSF
     return NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
 }
 
-private func makeSwatchImage(color: NSColor, size: CGFloat = 14) -> NSImage {
-    let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { bounds in
-        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+private func makeSwatchImage(color: NSColor, size: CGFloat = 14, leading: CGFloat = 0) -> NSImage {
+    let image = NSImage(size: NSSize(width: size + leading, height: size), flipped: false) { bounds in
+        let rect = bounds.divided(atDistance: leading, from: .minXEdge).remainder.insetBy(dx: 0.5, dy: 0.5)
         let r = NotchPopoverStyle.microRadius
         let path = NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r)
         color.setFill()
@@ -647,7 +647,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         if historyHex.isEmpty {
             bodyHeight += section + 88
         } else {
-            let swatchRows = (historyHex.count + 1) / 2
+            let swatchRows = selectedFormat == "HEX" ? (historyHex.count + 1) / 2 : historyHex.count
             let swatchesHeight = CGFloat(swatchRows) * 26 + CGFloat(max(0, swatchRows - 1)) * 5
             bodyHeight += section + 36 + section + 24 + section + swatchesHeight
                 + section + NotchPopoverStyle.separatorHeight
@@ -723,7 +723,7 @@ final class ColorPickerPopoverViewController: NSViewController {
             currentValueLabel.stringValue = BrimColorFormat.format(activeColor, as: selectedFormat)
         }
 
-        let columnCount = 2
+        let columnCount = selectedFormat == "HEX" ? 2 : 1
         let rowSpacing: CGFloat = 5
         var idx = 0
         while idx < historyHex.count {
@@ -754,14 +754,14 @@ final class ColorPickerPopoverViewController: NSViewController {
                     btn.layer?.borderColor = (isSelected
                         ? NotchPopoverStyle.selectedStroke
                         : NotchPopoverStyle.cardBorderColor).cgColor
-                    btn.image = makeSwatchImage(color: color, size: 12)
+                    btn.image = makeSwatchImage(color: color, size: 12, leading: 7)
                     btn.imagePosition = .imageLeading
                     btn.alignment = .left
                     btn.toolTip = "Copy \(labelText)"
 
                     let paragraph = NSMutableParagraphStyle()
                     paragraph.lineBreakMode = .byTruncatingTail
-                    let fontSize: CGFloat = selectedFormat == "HSL" ? 8.3 : (selectedFormat == "RGB" ? 8.9 : 10.5)
+                    let fontSize: CGFloat = 11
                     btn.attributedTitle = NSAttributedString(
                         string: " \(labelText)",
                         attributes: [

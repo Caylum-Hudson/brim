@@ -110,63 +110,28 @@ final class NotchDeckView: NSView {
         tray.stroke()
         guard cameraWidth > 0 else { return }
 
-        // Restrained symmetric contour ribbons alongside the camera housing.
-        // Shared density across left and right wings prevents lopsided weight when
-        // one wing holds more items, and a soft edge mask fades curves cleanly
-        // to 0% approaching the camera seam.
-        let symmetricSpace = min(leftSpace, rightSpace)
-        let span = min(132, symmetricSpace)
-        guard span >= 28 else { return }
-        let count = min(6, max(1, Int(span / 22)))
-
-        guard let cg = NSGraphicsContext.current?.cgContext else { return }
-        let bandY: CGFloat = 48
-        let bandHeight = max(0, bounds.maxY - bandY)
-        guard bandHeight > 4 else { return }
-
-        for direction in [CGFloat(-1), CGFloat(1)] {
-            let origin = bounds.midX + direction * (cameraWidth / 2 + 12)
+        // Nested sweeps in the unused space alongside the camera. Shorten
+        // each independently as file chips and other live controls grow.
+        for (direction, space) in [(CGFloat(-1), leftSpace), (CGFloat(1), rightSpace)] {
+            let span = min(138, space)
+            guard span >= 26 else { continue }
+            let origin = bounds.midX + direction * (cameraWidth / 2 + 4)
+            let count = Int(span / 8)
             func point(_ distance: CGFloat, _ y: CGFloat) -> NSPoint {
                 NSPoint(x: origin + direction * distance, y: y)
             }
-
-            let minX = min(origin, origin + direction * span)
-            let maskRect = NSRect(x: minX, y: bandY, width: span, height: bandHeight)
-
-            cg.saveGState()
-            cg.beginTransparencyLayer(in: maskRect, auxiliaryInfo: nil)
-
             for i in 0..<count {
-                let t = count > 1 ? CGFloat(i) / CGFloat(count - 1) : 0
-                let offset = 16 + (span - 16) * (CGFloat(i + 1) / CGFloat(count))
+                let t = CGFloat(i) / CGFloat(count)
+                let offset = span * t
                 let path = NSBezierPath()
-                path.move(to: point(offset, bounds.maxY - 1))
-                path.curve(
-                    to: point(max(6, offset * 0.58), 50),
-                    controlPoint1: point(offset, 55),
-                    controlPoint2: point(offset * 0.78, 50)
-                )
-                let alpha = 0.24 * pow(1.0 - t * 0.85, 1.35)
-                color.withAlphaComponent(alpha).setStroke()
-                path.lineWidth = 1.0 - 0.25 * t
-                path.lineCapStyle = .round
+                path.move(to: point(offset, bounds.maxY))
+                path.curve(to: point(-12 + offset * 0.6, 51),
+                           controlPoint1: point(offset, 54),
+                           controlPoint2: point(offset * 0.8, 51))
+                color.withAlphaComponent(0.85 * (1 - t)).setStroke()
+                path.lineWidth = 1.8 - t
                 path.stroke()
             }
-
-            // Fade smoothly to 0% near the camera housing and at the outer edge.
-            if let fade = NSGradient(colorsAndLocations:
-                (NSColor.black.withAlphaComponent(0.0), 0.0),
-                (NSColor.black.withAlphaComponent(1.0), 0.26),
-                (NSColor.black.withAlphaComponent(0.85), 0.62),
-                (NSColor.black.withAlphaComponent(0.0), 1.0)
-            ) {
-                cg.setBlendMode(.destinationIn)
-                let angle: CGFloat = direction > 0 ? 0 : 180
-                fade.draw(in: maskRect, angle: angle)
-            }
-
-            cg.endTransparencyLayer()
-            cg.restoreGState()
         }
     }
 }

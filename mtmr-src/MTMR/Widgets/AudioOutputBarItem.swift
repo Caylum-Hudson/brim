@@ -762,3 +762,14 @@ private final class AudioOutputPickerViewController: NSViewController {
         onSelect(devices[sender.tag].id)
     }
 }
+
+#if STUDIO_SELF_TEST
+extension AudioOutputBarItem {
+    static func auditPopover() -> NSViewController {
+        AudioOutputPickerViewController(devices: [
+            .init(id: 1, name: "MacBook Pro Speakers", transportType: kAudioDeviceTransportTypeBuiltIn, batterySummary: nil, batteryPercent: nil),
+            .init(id: 2, name: "Headphones", transportType: kAudioDeviceTransportTypeBluetooth, batterySummary: "80%", batteryPercent: 80)
+        ], activeID: 1, onSelect: { _ in })
+    }
+}
+#endif

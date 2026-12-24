@@ -5489,3 +5489,37 @@ private final class RunawayAppsPopoverViewController: NSViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: work)
     }
 }
+
+#if STUDIO_SELF_TEST
+extension NotchKeepAwakeBarItem {
+    static func auditPopover() -> NSViewController {
+        KeepAwakePopoverViewController(isActive: false, activeDurationMinutes: nil, expiresAt: nil,
+            stopAtLowBattery: true, watchedAppBundleID: nil, statusMessage: nil, onPick: { _ in },
+            onToggleLowBattery: { _ in }, onSelectWatchedApp: { _ in })
+    }
+}
+#endif
+
+#if STUDIO_SELF_TEST
+extension NotchAppVolumeBarItem {
+    static func auditPopover() -> NSViewController {
+        NotchAppVolumePopoverViewController(master: (0.7, false), apps: [
+            .init(pid: 101, name: "Music", bundleID: "com.apple.Music", icon: nil,
+                  supportsVolumeSlider: true, volume: 0.55, isMuted: false, audioProcessObjectIDs: [])
+        ])
+    }
+}
+#endif
+
+#if STUDIO_SELF_TEST
+extension NotchRunawayAlertBarItem {
+    static func auditPopover() -> NSViewController {
+        RunawayAppsPopoverViewController(readings: [
+            .init(pid: 0, name: "Example", bundleID: "example.app", icon: nil, cpuPercent: 84,
+                  energyImpact: .high, isSustainedSpike: true, runningApp: nil, launchDate: nil)
+        ], sampledAt: Date(), health: .init(thermalLabel: "Nominal", thermalColor: .systemGreen,
+            memoryLabel: "Normal", memoryColor: .systemGreen), onQuit: { _ in false },
+            onForceQuit: { _ in false }, onRefreshRequested: {}, onAllowlistChanged: {})
+    }
+}
+#endif

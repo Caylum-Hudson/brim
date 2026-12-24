@@ -3797,3 +3797,16 @@ final class NotchMiniMediaBarItem: NSCustomTouchBarItem, NSPopoverDelegate {
         popover = nil
     }
 }
+
+#if STUDIO_SELF_TEST
+extension NotchClipboardBarItem {
+    static func auditPopover() -> NSViewController {
+        NotchClipboardPopoverViewController(
+            entries: [.init(kind: .text("Review lecture notes")), .init(kind: .link("https://example.com"))],
+            plainTextMode: false, isPaused: false, persistPinned: false, ignoredBundleIDsProvider: { [] },
+            onSelect: { _, _ in }, onCopyString: { _ in }, onTogglePin: { _ in }, onTogglePlainText: { _ in },
+            onTogglePause: { _ in }, onTogglePersistPinned: { _ in }, onToggleIgnoredBundleID: { _ in },
+            onClearUnpinned: {}, onClearAll: {}, onRequestClose: {})
+    }
+}
+#endif

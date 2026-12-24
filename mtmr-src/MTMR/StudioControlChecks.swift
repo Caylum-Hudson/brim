@@ -2626,71 +2626,77 @@ enum StudioControlChecks {
             }
         }
 
-        // Render 2 — Accessible Native Popovers (internal VCs only; private VCs reported separately)
-        NotchPalette.current = NotchPalette.resolve(["palette": "tide"])
+        for palette in NotchPalette.all {
+            NotchPalette.current = palette
+            let folder = palette.id == "tide" ? outputURL : outputURL.appendingPathComponent(palette.id)
+            try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let shelfVC = NotchShelfQuickLookPopoverVC(
+                item: .text(
+                    id: UUID(),
+                    value: "Brim Release Notes\n\n• Refined concentric radii across shells & popovers\n• Cluster-preserving icon minimum-width protection\n• Dark Aqua typography and contrast pass",
+                    displayName: "release-notes.txt"
+                ),
+                initialMode: .preview,
+                onCopy: {},
+                onAirDrop: {},
+                onRemove: {},
+                onDismiss: {}
+            )
+            if saveViewPNG(popoverView(for: shelfVC), to: folder.appendingPathComponent("popover-file-shelf.png"), background: popoverBackdrop) {
+                rendered.append("popover-file-shelf.png")
+            }
 
-        let shelfVC = NotchShelfQuickLookPopoverVC(
-            item: .text(
-                id: UUID(),
-                value: "Brim Release Notes\n\n• Refined concentric radii across shells & popovers\n• Cluster-preserving icon minimum-width protection\n• Dark Aqua typography and contrast pass",
-                displayName: "release-notes.txt"
-            ),
-            initialMode: .preview,
-            onCopy: {},
-            onAirDrop: {},
-            onRemove: {},
-            onDismiss: {}
-        )
-        if saveViewPNG(popoverView(for: shelfVC), to: outputURL.appendingPathComponent("popover-file-shelf.png"), background: popoverBackdrop) {
-            rendered.append("popover-file-shelf.png")
+            let scratchpadKey = "brim.audit.scratchpad.\(UUID().uuidString)"
+            let scratchpadVC = NotchScratchpadPopoverViewController(defaultsKey: scratchpadKey)
+            if saveViewPNG(popoverView(for: scratchpadVC), to: folder.appendingPathComponent("popover-scratchpad.png"), background: popoverBackdrop) {
+                rendered.append("popover-scratchpad.png")
+            }
+            UserDefaults.standard.removeObject(forKey: scratchpadKey)
+
+            let now = Date()
+            let sampleRecentFiles: [NotchRecentFile] = [
+                NotchRecentFile(url: URL(fileURLWithPath: "/tmp/Screenshot 2026-12-24 at 10.14.22.png"), name: "Screenshot 2026-12-24 at 10.14.22.png", date: now.addingTimeInterval(-120), isScreenshot: true, isImage: true),
+                NotchRecentFile(url: URL(fileURLWithPath: "/tmp/Brim-Design-Spec.pdf"), name: "Brim-Design-Spec.pdf", date: now.addingTimeInterval(-1800), isScreenshot: false, isImage: false),
+                NotchRecentFile(url: URL(fileURLWithPath: "/tmp/palette-tokens.json"), name: "palette-tokens.json", date: now.addingTimeInterval(-5400), isScreenshot: false, isImage: false),
+            ]
+            let recentTrayVC = NotchRecentTrayPopoverViewController(files: sampleRecentFiles, onDismiss: {})
+            if saveViewPNG(popoverView(for: recentTrayVC), to: folder.appendingPathComponent("popover-recent-tray.png"), background: popoverBackdrop) {
+                rendered.append("popover-recent-tray.png")
+            }
+
+            let colorPickerVC = ColorPickerPopoverViewController(
+                selectedFormat: "HEX",
+                historyHex: ["#83F5D6", "#DAC0FF", "#FFBD7E", "#12494C"],
+                initialStatus: nil,
+                onPickColor: {},
+                onSelectFormat: { _ in },
+                onCopyHex: { $0 },
+                onClearHistory: {}
+            )
+            if saveViewPNG(popoverView(for: colorPickerVC), to: folder.appendingPathComponent("popover-color-picker.png"), background: popoverBackdrop) {
+                rendered.append("popover-color-picker.png")
+            }
+
+            let converterVC = QuickConvertPopoverViewController(onEscape: {})
+            if saveViewPNG(popoverView(for: converterVC), to: folder.appendingPathComponent("popover-quick-converter.png"), background: popoverBackdrop) {
+                rendered.append("popover-quick-converter.png")
+            }
+
+            let fixtures = [
+                ("clipboard", NotchClipboardBarItem.auditPopover()),
+                ("app-mixer", NotchAppVolumeBarItem.auditPopover()),
+                ("audio-output", AudioOutputBarItem.auditPopover()),
+                ("cpu-guard", NotchRunawayAlertBarItem.auditPopover()),
+                ("keep-awake", NotchKeepAwakeBarItem.auditPopover()),
+                ("meeting-mode", NotchMeetingModeBarItem.auditPopover())
+            ]
+            for (name, controller) in fixtures {
+                let file = "popover-\(name).png"
+                precondition(saveViewPNG(popoverView(for: controller), to: folder.appendingPathComponent(file), background: popoverBackdrop))
+                rendered.append(file)
+            }
         }
-
-        let scratchpadKey = "brim.audit.scratchpad.\(UUID().uuidString)"
-        let scratchpadVC = NotchScratchpadPopoverViewController(defaultsKey: scratchpadKey)
-        if saveViewPNG(popoverView(for: scratchpadVC), to: outputURL.appendingPathComponent("popover-scratchpad.png"), background: popoverBackdrop) {
-            rendered.append("popover-scratchpad.png")
-        }
-        UserDefaults.standard.removeObject(forKey: scratchpadKey)
-
-        let now = Date()
-        let sampleRecentFiles: [NotchRecentFile] = [
-            NotchRecentFile(url: URL(fileURLWithPath: "/tmp/Screenshot 2026-12-24 at 10.14.22.png"), name: "Screenshot 2026-12-24 at 10.14.22.png", date: now.addingTimeInterval(-120), isScreenshot: true, isImage: true),
-            NotchRecentFile(url: URL(fileURLWithPath: "/tmp/Brim-Design-Spec.pdf"), name: "Brim-Design-Spec.pdf", date: now.addingTimeInterval(-1800), isScreenshot: false, isImage: false),
-            NotchRecentFile(url: URL(fileURLWithPath: "/tmp/palette-tokens.json"), name: "palette-tokens.json", date: now.addingTimeInterval(-5400), isScreenshot: false, isImage: false),
-        ]
-        let recentTrayVC = NotchRecentTrayPopoverViewController(files: sampleRecentFiles, onDismiss: {})
-        if saveViewPNG(popoverView(for: recentTrayVC), to: outputURL.appendingPathComponent("popover-recent-tray.png"), background: popoverBackdrop) {
-            rendered.append("popover-recent-tray.png")
-        }
-
-        let colorPickerVC = ColorPickerPopoverViewController(
-            selectedFormat: "HEX",
-            historyHex: ["#83F5D6", "#DAC0FF", "#FFBD7E", "#12494C"],
-            initialStatus: nil,
-            onPickColor: {},
-            onSelectFormat: { _ in },
-            onCopyHex: { $0 },
-            onClearHistory: {}
-        )
-        if saveViewPNG(popoverView(for: colorPickerVC), to: outputURL.appendingPathComponent("popover-color-picker.png"), background: popoverBackdrop) {
-            rendered.append("popover-color-picker.png")
-        }
-
-        let converterVC = QuickConvertPopoverViewController(onEscape: {})
-        if saveViewPNG(popoverView(for: converterVC), to: outputURL.appendingPathComponent("popover-quick-converter.png"), background: popoverBackdrop) {
-            rendered.append("popover-quick-converter.png")
-        }
-
-        // Report popover VCs that are currently `private` inside their widget files (cannot be instantiated from here without exposing them as `internal`).
-        let privatePopovers = [
-            "popover-clipboard.png (NotchClipboardPopoverViewController in NotchUtilityWingItems.swift)",
-            "popover-app-mixer.png (NotchAppVolumePopoverViewController in NotchPowerWidgets.swift)",
-            "popover-audio-output.png (AudioOutputPickerViewController in AudioOutputBarItem.swift)",
-            "popover-cpu-guard.png (RunawayAppsPopoverViewController in NotchPowerWidgets.swift)",
-            "popover-keep-awake.png (KeepAwakePopoverViewController in NotchPowerWidgets.swift)",
-            "popover-meeting-mode.png (MeetingModePopoverViewController in NotchMeetingModeItem.swift)",
-        ]
-        print("SKIPPED (private VC): \(privatePopovers.joined(separator: ", "))")
+        precondition(rendered.count == notchSpecs.count + 11 * NotchPalette.all.count)
         print("NATIVE AUDIT RENDERED: \(rendered.count) PNGs")
     }
 }

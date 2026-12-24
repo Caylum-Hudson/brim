@@ -1860,3 +1860,15 @@ private final class MeetingModePopoverViewController: NSViewController {
         onJoinMeeting(url)
     }
 }
+
+#if STUDIO_SELF_TEST
+extension NotchMeetingModeBarItem {
+    static func auditPopover() -> NSViewController {
+        MeetingModePopoverViewController(
+            hardware: .init(isMicRunning: true, isMicMuted: false, isCameraRunning: false),
+            safeMode: false, calendarAuthorized: false, meetings: [], autoPauseMedia: true, micHotkeyEnabled: false,
+            onToggleMicMute: {}, onToggleSafeMode: {}, onToggleAutoPauseMedia: { _ in },
+            onToggleMicHotkey: { _ in }, onRequestCalendar: {}, onJoinMeeting: { _ in })
+    }
+}
+#endif
