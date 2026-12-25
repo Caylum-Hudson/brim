@@ -26,7 +26,7 @@ Brim is a native **Touch Bar & Notch** studio for macOS 13 or later (Apple Silic
 3. Launch **Brim** from **Applications**.
 4. **Welcome to Brim** asks one question: which Mac you have. Pick **Mac with a notch** or **Mac with a Touch Bar** and click **Continue**. Ready-made setups are under **Browse**, and you can see the welcome screen again with **Replay Tutorial** under **Tips**.
 
-![Welcome to Brim 3-step first-launch tutorial modal with Mac with a Notch vs Mac with a Touch Bar chooser](docs/screenshots/brim-tutorial.jpg)
+![First launch asking which Mac you have: one with a notch or one with a Touch Bar](docs/screenshots/brim-tutorial.jpg)
 
 > [!IMPORTANT]
 > Brim is a free, ad-hoc signed open-source build and isn’t notarized through a paid Apple Developer account yet. If macOS says it can’t verify the developer, review [Apple’s first-open instructions](https://support.apple.com/en-us/102445). After the first launch attempt, open **System Settings → Privacy & Security** and choose **Open Anyway** beside Brim if you trust this download. Stop immediately if macOS warns of damage or malware.
@@ -39,7 +39,7 @@ Brim started as a native MacBook Pro Touch Bar app, and physical Touch Bar suppo
 
 When you choose **Mac with a Touch Bar** during first launch (or in **Settings → Touch Bar**), Brim hides Notch-only widgets and wings automatically so your workspace stays focused on your physical Touch Bar.
 
-![Brim in dedicated Touch Bar mode showing Touch Bar on, bottom Touch Bar preview, macOS Control Strip, and clean widget library](docs/screenshots/brim-touchbar.jpg)
+![Brim on a Touch Bar Mac, with a keyboard and Touch Bar to edit on and the widget library below](docs/screenshots/brim-touchbar.jpg)
 
 ### 1. Build your Touch Bar layout
 - Open **Studio**. Your bar sits on a picture of your keyboard, where it is on your Mac.
@@ -69,7 +69,7 @@ Love an app’s built-in Touch Bar (like Logic Pro, Safari, Xcode, or Final Cut 
 
 On MacBooks with a camera notch — or any external display using the top-edge drop-down or floating bar — Brim turns the space beside and below the camera into a live, 0%-idle-CPU command shelf.
 
-![Brim expanded Notch Drop-Down in Tide palette showing File Shelf, AirDrop, Clipboard, Study mode, and media controls](docs/screenshots/brim-tide.png)
+![The open notch in Tide: pin and mirror on the left, music, timer and live readings in the middle, files, AirDrop and clipboard on the right](docs/screenshots/brim-tide.png)
 
 ### 1. Edit directly on your live Mac notch
 When you open the **Studio** tab in Notch mode, Brim automatically opens your real Mac notch right above the window and shifts the Brim window cleanly underneath it so no header text or controls are obscured.
@@ -84,7 +84,7 @@ While editing in Studio, the open notch is in **safe preview mode** — clicking
 - The same notch is drawn, larger, at the top of Studio. Change either one and the other follows.
 - Click **Apply** (`⌘S`) to save your changes. Leaving Studio without saving cleanly restores your previous saved bar.
 
-![Brim Studio in Notch mode with live notch layout toolbar and 59-widget library](docs/screenshots/brim-studio.jpg)
+![Brim Studio in Tide, with layouts at the top and the widget library below](docs/screenshots/brim-studio.jpg)
 
 ### 2. Everyday Notch gestures & single-popover focus
 - **Upward-only hover:** Move your pointer **up** into the notch from below to spring Brim open. Crossing sideways across menu-bar icons or dragging a window titlebar up to tile leaves Brim closed. You can also press **`⌥⇧T`** anytime from the keyboard.
@@ -121,7 +121,7 @@ Open **Settings → Touch Bar** anytime to:
 - Turn on **Show notch widgets** on a Touch Bar Mac if you want to try the notch or use Brim on an external display.
 - **Upgrading from a Touch Bar Mac to a Notch Mac?** Use **Settings → Backup → Export** on your Touch Bar Mac, then **Import** on your new Notch MacBook. Every widget, Study/Work session, palette, custom shortcut, and per-app layout carries right over — and all Notch-only tools unlock beside the camera.
 
-![Brim Settings showing Tide, Iris, and Daybreak palettes plus Your Mac and Notch features selector](docs/screenshots/brim-settings.jpg)
+![Settings in Iris, with palettes, Liquid Glass and the notch looks](docs/screenshots/brim-settings.jpg)
 
 ---
 
@@ -133,7 +133,7 @@ Open **Settings → Touch Bar** anytime to:
 4. Optionally enable **Open on a new Desktop** to create a dedicated macOS Space via Mission Control (requires Accessibility access).
 5. Click **Review & run…** to test your session, then **Apply** (`⌘S`). Brim asks for one-time local approval the first time you run each new combination on your Mac.
 
-![Study session editor configured with apps, websites, Apple Shortcut, and Open on a new Desktop](docs/screenshots/brim-study.jpg)
+![Study Mode settings, with apps, websites, an optional Apple Shortcut and a new Desktop](docs/screenshots/brim-study.jpg)
 
 ---
 
@@ -147,7 +147,7 @@ Open **Settings → Touch Bar** anytime to:
 - **Per-app layouts:** Click **Add a Layout for an App** under **Layouts** in Studio to give any installed Mac app its own custom Touch Bar or Notch layout. Brim switches automatically when you focus that app.
 - **Workspace backup:** Use **Settings → Backup → Export** / **Import** to back up or move layouts between Macs.
 
-![Browse view showing all 5 widget packs covering 59 native widgets](docs/screenshots/brim-browse.jpg)
+![Browse, with four starter setups and five widget packs](docs/screenshots/brim-browse.jpg)
 
 ---
 

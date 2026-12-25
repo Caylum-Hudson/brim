@@ -53,7 +53,7 @@ enum KeepAwakeChecks {
             precondition(wait(3) { isRunning(session) }, "A session must be found by its arguments")
             return session
         }
-        precondition(KeepAwakeProcess.running().isEmpty, "No session may be left over")
+        precondition(wait(3) { KeepAwakeProcess.running().isEmpty }, "No session may be left over")
 
         // Reopening Brim finds the session and can turn it off.
         let first = KeepAwakeSession.reopened()

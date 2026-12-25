@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.23.0 — Brim, redesigned around the real notch · 25 December 2026
+
+- **Your real notch is the editor.** While Studio is in front, it holds the notch open above the window. Drag widgets up to it, click one for its settings, drag to rearrange and drag off to remove. New widgets snap in beside their own kind: sound on the left, everyday tools in the middle, files on the right.
+- **A clearer notch.** It opens as separate pieces with your screen visible between them, in a choice of looks: **Dials**, **Color Blocks** or **Classic**.
+- **A quieter menu bar.** At rest, only live things such as music or a running timer show, evenly on both sides of the camera and clear of your menu bar icons. Point at one and only its card drops down.
+- **A new Brim window.** Layouts, widgets and settings are easier to reach, Settings fits on one page, and first launch asks a single question. Touch Bar Macs get a realistic keyboard to edit on. Trying a setup in Browse now only shows it, until you choose to use it.
+- **Keep Awake carries on after Brim closes.** It survives quitting, crashes and updates, and a reopened Brim can turn it off. Timed sessions still end on time. While Brim is closed, it always stops at 20% on battery, even if that option is off.
+- **More from the widgets you have.** File Shelf converts images, looks inside zip files and renames. New **Color Picker** and **Quick Convert** widgets bring the total to 59. The App Mixer, clipboard, scratchpad and meeting tools are improved too.
+- **Fixes.** App Mixer sliders and mute, first clicks in popovers, and Focus Timers inside groups keeping their own countdown.
+
+Your saved layouts carry over. Export a backup first if you might go back to 0.22.0.
+
+**Known limits:**
+- Brim isn't notarized by Apple yet, so macOS asks you to allow it the first time you open it.
+- The new notch hasn't been tested on an Intel Mac, on a real Touch Bar Mac, or with a second display.
+- Without Accessibility access, Brim can't see your menu bar icons, so the live strip only shows on the left of the camera.
+- The videos on the website still show the old notch. New ones are on the way.
+
 ## 0.22.0 — 58 native widgets, Touch Bar & Notch separation, auto-open Studio notch & everyday power tools · 23 December 2026
 
 - **Touch Bar & Notch Separation:** Pick **Mac with a Notch** or **Mac with a Touch Bar** on first launch (or switch anytime under **Settings → Your Mac & Notch features**). Touch Bar mode hides Notch-only widgets and wings by default while keeping the bottom Touch Bar preview, macOS Control Strip, and per-app native Touch Bar (`⌘B`) intact — and lets you reveal Notch features anytime or carry your exact layout over when upgrading to a Notch MacBook.
