@@ -75,6 +75,9 @@ enum NotchPieceChecks {
             add("cpu", readout(.cpu(refreshInterval: 5), .gauge(value: "23", progress: 0.23)))
             left = [profile]
             right = [shelf]
+        case "song": add("music", music())
+        case "timer": add("timer", timer)
+        case "awake": add("awake", readout(.notchKeepAwake, .toggle(isOn: true), detail: "Until you turn it off", live: .awake))
         case "crowded":
             add("music", music())
             for (index, title) in ["Notion", "Lectures", "Canvas", "Zotero", "Lamp"].enumerated() {
@@ -212,6 +215,10 @@ enum NotchPieceChecks {
         precondition(least > 60 && least < 110)
         precondition(StudioSimulator.wingReach(free: 400, least: least) == NotchPieceLayout.wingWidth)
         precondition(StudioSimulator.wingReach(free: least + 6.5, least: least) == floor(least + 6.5) && StudioSimulator.wingReach(free: least - 1, least: least) == 0)
+        // Both sides are always the same, however lopsided the room for them is.
+        precondition(StudioSimulator.evenReach((300, 24.5)) == 24 && StudioSimulator.evenReach((24.5, 300)) == 24)
+        precondition(StudioSimulator.evenReach((400, 400)) == NotchPieceLayout.wingWidth && StudioSimulator.evenReach((400, 10)) == 0)
+        precondition(["17:42", "0:45", "1:05:00", "in 12 min", "Keep Awake"].map(NotchWingsView.shortText) == ["17m", "45s", "1h", "12m", nil])
         let screens = [NSRect(x: 0, y: 0, width: 1512, height: 982), NSRect(x: 1512, y: 0, width: 1920, height: 1080)]
         precondition(MenuBarRoom.iconsWidth([CGRect(x: 947, y: 0, width: 30, height: 30), CGRect(x: 1400, y: 0, width: 30, height: 30)], screens: screens) == 565)
         precondition(MenuBarRoom.iconsWidth([CGRect(x: 3000, y: 0, width: 30, height: 30)], screens: screens) == 432, "The same icons, seen on the other screen")
@@ -277,6 +284,23 @@ enum NotchPieceChecks {
                 precondition(sample.presses == ["previous", "play", "next"])
                 withExtendedLifetime(scene.retained) {}
             }
+            // One live thing is shared by both sides, and the card it drops sits between them.
+            defer { MenuBarRoom.assumed = (.greatestFiniteMagnitude, .greatestFiniteMagnitude) }
+            for right in [CGFloat.greatestFiniteMagnitude, 60, 24.5, 5] {
+                MenuBarRoom.assumed = (300, right)
+                AppSettings.notchLook = NotchLook.dials.rawValue
+                let song = Self.scene("song")
+                panel.setWingItems(left: song.left, right: song.right)
+                panel.show(song.row, keepStrip: false)
+                panel.expandNotch(animated: false)
+                let wings = panel.pieces.wings
+                precondition(wings.reach.left == wings.reach.right, "\(wings.reach)")
+                panel.collapseNotch(animated: false)
+                if right < 20 { precondition(wings.reach.left > 100 && wings.reach.right == 0 && !wings.isShared); continue }
+                precondition(wings.isShared && wings.reach.left == wings.reach.right && wings.reach.right <= right && wings.reach.right > 0, "\(wings.reach)")
+                withExtendedLifetime(song.retained) {}
+            }
+            MenuBarRoom.assumed = (.greatestFiniteMagnitude, .greatestFiniteMagnitude)
             // Going back to Classic must hand every widget back at its own size.
             let scene = Self.scene("classic")
             panel.setWingItems(left: scene.left, right: scene.right)
@@ -581,6 +605,27 @@ enum NotchPieceChecks {
                         panel.showPeek(.right, animated: false)
                         save("\(look.rawValue)-\(palette.id)-peek-timer", light: palette.id == "daybreak")
                     }
+                }
+            }
+        }
+        withPanel { panel in
+            AppSettings.notchLook = NotchLook.dials.rawValue
+            defer { MenuBarRoom.assumed = (.greatestFiniteMagnitude, .greatestFiniteMagnitude) }
+            for (index, name) in ["song", "timer", "awake", "everyday"].enumerated() {
+                NotchPalette.current = NotchPalette.all[index % NotchPalette.all.count]
+                for room in [CGFloat(24.5), 60, 400] {
+                    MenuBarRoom.assumed = (400, room)
+                    let scene = Self.scene(name)
+                    defer { withExtendedLifetime(scene.retained) {} }
+                    panel.setWingItems(left: scene.left, right: scene.right)
+                    panel.show(scene.row, keepStrip: false)
+                    panel.refreshPalette()
+                    panel.expandNotch(animated: false)
+                    panel.collapseNotch(animated: false)
+                    try! picture(of: panel, light: false).representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("even-\(name)-\(Int(room)).png"))
+                    guard name == "song" else { continue }
+                    panel.showPeek(.left, animated: false)
+                    try! picture(of: panel, light: false).representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("even-\(name)-\(Int(room))-card.png"))
                 }
             }
         }

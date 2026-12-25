@@ -245,7 +245,8 @@ final class NotchBackdropView: NSView {
         guard targetRect.width > 1, targetRect.height > 1 else { return }
         let shouldAnimateMorph = animated && !styleChanged
 
-        let targetPath = Self.makePath(for: targetRect, style: style, expanded: expanded)
+        let wing = max(wingReach.left, wingReach.right)
+        let targetPath = Self.makePath(for: targetRect, style: style, expanded: expanded, flare: drawsWings && wing > 0 ? NotchWingsView.flare(wing) : nil)
         var targetStrokeAlpha: CGFloat
         let targetShadowOpacity: Float
         var targetShadowRadius: CGFloat
@@ -416,7 +417,7 @@ final class NotchBackdropView: NSView {
 
     /// Generates an exact 8-point / 4-curve closed path so `CASpringAnimation`
     /// morphs smoothly between collapsed and expanded shapes with zero vertex glitches.
-    static func makePath(for rect: CGRect, style: VisualStyle, expanded: Bool) -> CGPath {
+    static func makePath(for rect: CGRect, style: VisualStyle, expanded: Bool, flare: CGFloat? = nil) -> CGPath {
         switch style {
         case .bottomBar:
             return CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 14, cornerHeight: 14, transform: nil)
@@ -424,7 +425,7 @@ final class NotchBackdropView: NSView {
             let radius = expanded ? min(20, rect.height / 2) : min(rect.height / 2, 10)
             return CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: radius, cornerHeight: radius, transform: nil)
         case .attachedNotch:
-            let ear: CGFloat = expanded ? min(14, rect.width * 0.04) : min(8, rect.width * 0.06)
+            let ear: CGFloat = flare ?? (expanded ? min(14, rect.width * 0.04) : min(8, rect.width * 0.06))
             let bottomRadius: CGFloat = expanded ? min(20, rect.height * 0.36) : min(11, rect.height * 0.4)
             let minX = rect.minX
             let maxX = rect.maxX
@@ -3019,13 +3020,15 @@ final class StudioSimulator: NSPanel {
         return (music ?? others.dropFirst().first, others.first)
     }
 
+    /// The same item on both sides means they show it together.
     private var liveItems: (left: CustomButtonTouchBarItem?, right: CustomButtonTouchBarItem?) {
         let items = liveCandidates
         let chosen = Self.chooseLive(items.map(\.notchReadout))
         let live = (left: chosen.left.map { items[$0] }, right: chosen.right.map { items[$0] })
-        // Menu bar icons can fill the whole right side. Then the left takes over.
-        if live.left == nil, let right = live.right, menuBarRoom.free.right < NotchWingsView.leastWidth(for: right.notchReadout) { return (right, nil) }
-        return live
+        guard let first = live.left ?? live.right else { return live }
+        // Menu bar icons can come right up to the camera. Then only the left has room for anything.
+        if Self.evenReach(menuBarRoom.free) == 0 { return (first, nil) }
+        return live.left == nil || live.right == nil ? (first, first) : live
     }
 
     /// Icons come and go without telling anyone, so look again now and then while a wing is out.
@@ -3057,7 +3060,13 @@ final class StudioSimulator: NSPanel {
         updateWings(animated: true)
     }
 
-    /// A wing is as wide as the menu bar allows, or not there at all.
+    /// Both sides are as wide as the one with less room, so the notch stays even.
+    static func evenReach(_ free: (left: CGFloat, right: CGFloat), limit: CGFloat = NotchPieceLayout.wingWidth) -> CGFloat {
+        let room = floor(min(free.left, free.right, limit))
+        return room >= NotchWingsView.leastReach ? room : 0
+    }
+
+    /// A wing on its own is as wide as the menu bar allows, or not there at all.
     static func wingReach(free: CGFloat, least: CGFloat) -> CGFloat {
         free >= max(least, 44) ? min(NotchPieceLayout.wingWidth, floor(free)) : 0
     }
@@ -3077,20 +3086,26 @@ final class StudioSimulator: NSPanel {
             return
         }
         let live = liveItems
-        let room = menuBarRoom.fits(NotchPieceLayout.wingWidth)
+        let isShared = live.left != nil && live.left === live.right
+        let even = Self.evenReach(menuBarRoom.free, limit: isShared && !isNotchOpen ? NotchPieceLayout.sharedWingWidth : NotchPieceLayout.wingWidth)
+        let hasRoom = even >= NotchPieceLayout.wingWidth
         let hidden = isCoveredByFullScreen && !isNotchOpen
         var reach: (left: CGFloat, right: CGFloat) = (0, 0)
         if !hidden {
-            reach = isNotchOpen ? (Self.wingReach(free: menuBarRoom.free.left, least: 60), Self.wingReach(free: menuBarRoom.free.right, least: 60))
-                : (live.left.map { Self.wingReach(free: menuBarRoom.free.left, least: NotchWingsView.leastWidth(for: $0.notchReadout)) } ?? 0,
-                   live.right.map { Self.wingReach(free: menuBarRoom.free.right, least: NotchWingsView.leastWidth(for: $0.notchReadout)) } ?? 0)
+            if isNotchOpen || even > 0 {
+                if isNotchOpen || live.left != nil { reach = (even, even) }
+            } else if let only = live.left {
+                reach.left = Self.wingReach(free: menuBarRoom.free.left, least: NotchWingsView.leastWidth(for: only.notchReadout))
+            }
         }
-        if pieces.setRoom(left: room.left, right: room.right), isNotchOpen { pieces.layoutPieces() }
+        if pieces.setRoom(left: hasRoom, right: hasRoom), isNotchOpen { pieces.layoutPieces() }
         if isNotchOpen {
             // Everything live has its own tile now. Only a meeting is worth repeating.
             let next = live.right?.notchReadout
-            pieces.wings.live = (nil, reach.right > 0 && !pieces.hasSlot(.right) && next?.live == .meeting ? next : nil)
+            pieces.wings.isShared = false
+            pieces.wings.live = (nil, reach.right >= (next.map(NotchWingsView.leastWidth) ?? 0) && reach.right > 0 && !pieces.hasSlot(.right) && next?.live == .meeting ? next : nil)
         } else {
+            pieces.wings.isShared = isShared && reach.right > 0
             pieces.wings.live = (reach.left > 0 ? live.left?.notchReadout : nil, reach.right > 0 ? live.right?.notchReadout : nil)
         }
         watchMenuBar(MenuBarRoom.isMeasuring && (isNotchOpen || live.left != nil || live.right != nil))
@@ -3121,6 +3136,7 @@ final class StudioSimulator: NSPanel {
         // This runs on every mouse move, so it only looks at what the wings already show.
         var side = pieces.wingSide(at: point)
         if side == .left && pieces.wings.live.left == nil || side == .right && pieces.wings.live.right == nil { side = nil }
+        if side != nil, pieces.wings.isShared { side = .left }
         if case let .peek(current) = pieces.mode, side == nil || side == current {
             if side == current || pieces.contains(point, margin: 10) {
                 peekCloseTimer?.invalidate()
@@ -3143,7 +3159,7 @@ final class StudioSimulator: NSPanel {
             guard let self else { return }
             self.peekTimer = nil
             guard !self.isNotchOpen, self.isShowingPieces,
-                  self.pieces.wingSide(at: self.piecesPoint(NSEvent.mouseLocation)) == side else { return }
+                  let now = self.pieces.wingSide(at: self.piecesPoint(NSEvent.mouseLocation)), now == side || self.pieces.wings.isShared else { return }
             self.showPeek(side)
         }
     }

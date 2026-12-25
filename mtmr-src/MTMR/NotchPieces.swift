@@ -169,6 +169,8 @@ final class NotchWingsView: NSView {
     /// How far each wing reaches from the camera. Zero hides it.
     var reach: (left: CGFloat, right: CGFloat) = (0, 0) { didSet { if reach != oldValue { needsDisplay = true; layoutWave() } } }
     var live: (left: NotchReadout?, right: NotchReadout?) = (nil, nil) { didSet { needsDisplay = true; layoutWave() } }
+    /// One live thing, shown half on each side: its picture on the left, how it is going on the right.
+    var isShared = false { didSet { if isShared != oldValue { needsDisplay = true; layoutWave() } } }
     private let wave = CALayer()
 
     override init(frame frameRect: NSRect) {
@@ -198,7 +200,7 @@ final class NotchWingsView: NSView {
     /// The least a live reading needs. Below this it is not worth squeezing in.
     static func leastWidth(for readout: NotchReadout) -> CGFloat {
         if case .media = readout.kind { return 46 }
-        return 47 + NotchTile.width(liveText(readout), liveFont) + 1
+        return 55 + NotchTile.width(liveText(readout), liveFont) + 1
     }
     private static let liveFont = NotchTile.valueFont(13.5)
     private static func liveText(_ readout: NotchReadout) -> String {
@@ -207,14 +209,43 @@ final class NotchWingsView: NSView {
         default: return readout.name
         }
     }
+    /// The narrowest a side can be and still hold a picture.
+    static let leastReach: CGFloat = 22
+    /// How far the outer edge curves in from the top corner.
+    static func flare(_ width: CGFloat) -> CGFloat { width >= 44 ? min(14, width * 0.1) : 1 }
     /// Space at the outer end of a wing.
-    private static func inset(_ width: CGFloat) -> CGFloat { width >= 126 ? 21 : 11 }
+    private static func inset(_ width: CGFloat) -> CGFloat { flare(width) + (width >= 44 ? 7 : 3) }
+    private static func pictureSize(_ width: CGFloat) -> CGFloat { width >= 44 ? 23 : min(20, width - 7) }
+
+    /// The reading in as few letters as it takes, for when the menu bar leaves little room.
+    static func shortText(_ text: String) -> String? {
+        let clock = text.split(separator: ":").compactMap { Int($0) }
+        if clock.count == 3 { return "\(clock[0])h" }
+        if clock.count == 2 { return clock[0] > 0 ? "\(clock[0])m" : "\(clock[1])s" }
+        if let minutes = text.split(separator: " ").compactMap({ Int($0) }).first, text.contains("min") { return "\(minutes)m" }
+        return text.count <= 4 ? text : nil
+    }
+
+    /// Room a side needs for what it shows, without its contour lines.
+    private func contentWidth(_ side: Side) -> CGFloat {
+        let width = side == .left ? reach.left : reach.right
+        guard let readout = side == .left ? live.left : live.right else { return 12 }
+        let inset = Self.inset(width)
+        if isShared, side == .right {
+            if case .media = readout.kind { return inset + waveSize(width).width + 4 }
+            return inset + min(width, NotchTile.width(Self.liveText(readout), Self.liveFont)) + 6
+        }
+        if isShared || width < Self.leastWidth(for: readout) { return inset + Self.pictureSize(width) + 4 }
+        return Self.leastWidth(for: readout)
+    }
+
+    private func waveSize(_ width: CGFloat) -> (bars: Int, step: CGFloat, width: CGFloat) { width >= 60 ? (7, 5.5, 36) : (4, 4.5, 16.5) }
 
     private static let waveHeights: [CGFloat] = [0.5, 0.9, 0.6, 1, 0.45, 0.75, 0.55]
 
     /// The bars move on the display server, so the app itself does no work for them.
     private func layoutWave() {
-        guard case let .media(_, _, _, _, isPlaying)? = live.left?.kind, reach.left > 104 else {
+        guard case let .media(_, _, _, _, isPlaying)? = live.left?.kind, isShared ? reach.right > 0 : reach.left > 104 else {
             wave.isHidden = true
             wave.sublayers?.forEach { $0.removeAllAnimations() }
             return
@@ -223,13 +254,16 @@ final class NotchWingsView: NSView {
         CATransaction.setDisableActions(true)
         wave.isHidden = false
         let height: CGFloat = 15
-        wave.frame = NSRect(x: rect(.left).minX + Self.inset(reach.left) + 31, y: (bounds.height - height) / 2, width: 40, height: height)
+        let size = waveSize(isShared ? reach.right : reach.left)
+        wave.frame = NSRect(x: isShared ? rect(.right).maxX - Self.inset(reach.right) - size.width : rect(.left).minX + Self.inset(reach.left) + 31,
+                            y: (bounds.height - height) / 2, width: size.width, height: height)
         let moves = isPlaying && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
         for (index, bar) in (wave.sublayers ?? []).enumerated() {
             let full = height * Self.waveHeights[index]
+            bar.isHidden = index >= size.bars
             bar.backgroundColor = NotchPalette.current.rim.cgColor
             bar.bounds = CGRect(x: 0, y: 0, width: 3, height: isPlaying ? full : 3)
-            bar.position = CGPoint(x: CGFloat(index) * 5.5 + 1.5, y: height / 2)
+            bar.position = CGPoint(x: CGFloat(index) * size.step + 1.5, y: height / 2)
             if !moves { bar.removeAllAnimations() } else if bar.animation(forKey: "sound") == nil {
                 let beat = CABasicAnimation(keyPath: "transform.scale.y")
                 beat.fromValue = 0.42
@@ -253,12 +287,13 @@ final class NotchWingsView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard cameraWidth > 0 else { return }
         let rim = NotchPalette.current.rim
+        // The bright contour lines that sweep around the camera, as many as there is room for. The same on both sides.
+        let spare = [(reach.left, Side.left), (reach.right, .right)].filter { $0.0 > 0 }.map { $0.0 - contentWidth($0.1) }.min() ?? 0
+        let count = min(7, max(1, Int(spare / 5)))
         for (side, direction) in [(Side.left, CGFloat(-1)), (.right, 1)] {
             let width = side == .left ? reach.left : reach.right
-            guard width > 40 else { continue }
+            guard width > 0 else { continue }
             let readout = side == .left ? live.left : live.right
-            // The bright contour lines that sweep around the camera, as many as there is room for.
-            let count = min(7, max(1, Int((width - (readout.map(Self.leastWidth) ?? 12)) / 5)))
             for i in 0..<count {
                 let distance = CGFloat(i) * 5
                 let edge = bounds.midX + direction * (cameraWidth / 2 + distance)
@@ -282,25 +317,48 @@ final class NotchWingsView: NSView {
             let middle = bounds.height / 2
             let ink = NotchTile.Ink(tint: NotchPieceColors.color(readout.tint), text: NotchPieceColors.text,
                                     secondary: NotchPieceColors.secondaryText, track: NSColor(white: 1, alpha: 0.24))
+            let showsText = isShared ? side == .right : area.width >= Self.leastWidth(for: readout)
+            let showsPicture = !isShared || side == .left
+            let size = Self.pictureSize(area.width)
             if case let .media(_, _, artwork, _, _) = readout.kind {
-                NotchTile.drawArtwork(artwork, in: NSRect(x: side == .left ? area.minX + inset : area.maxX - inset - 23, y: middle - 11.5, width: 23, height: 23), radius: 6, ink: ink)
+                guard showsPicture else { return }
+                NotchTile.drawArtwork(artwork, in: NSRect(x: side == .left ? area.minX + inset : area.maxX - inset - size, y: middle - size / 2, width: size, height: size), radius: size / 4 + 0.25, ink: ink)
                 return
             }
-            let value = Self.liveText(readout)
+            var value = Self.liveText(readout)
             var progress: Double?
             if case let .gauge(_, amount) = readout.kind { progress = amount }
-            let font = Self.liveFont
-            let words = min(area.width - inset * 2 - 25, NotchTile.width(value, font) + 1)
-            let x = side == .left ? area.minX + inset : area.maxX - inset - words - 27
-            let logo = NSRect(x: x, y: middle - 10, width: 20, height: 20)
+            var font = Self.liveFont
+            if !showsPicture {
+                let room = area.width - inset - 4
+                if NotchTile.width(value, font) + 1 > room {
+                    guard let short = Self.shortText(value) else {
+                        // Only that it is on.
+                        ink.tint.setFill()
+                        NSBezierPath(ovalIn: NSRect(x: area.maxX - inset - size / 2 - 3.5, y: middle - 3.5, width: 7, height: 7)).fill()
+                        return
+                    }
+                    value = short
+                    font = [CGFloat(11), 10, 9].map { NotchTile.valueFont($0) }.first { NotchTile.width(short, $0) + 1 <= area.width - 4 } ?? NotchTile.valueFont(8.5)
+                }
+                let words = NotchTile.width(value, font) + 1
+                let x = area.width >= 44 ? area.maxX - inset - words : area.midX - words / 2 + 1
+                let height = ceil(font.ascender - font.descender)
+                NotchTile.text(value, font, ink.text, in: NSRect(x: x, y: middle - height / 2, width: words + 2, height: height + 2))
+                return
+            }
+            let words = showsText ? min(area.width - inset * 2 - 25, NotchTile.width(value, font) + 1) : 0
+            let x = side == .left ? area.minX + inset : area.maxX - inset - (showsText ? words + 27 : 20)
+            let logo = showsText || area.width >= 44 ? NSRect(x: x, y: middle - 10, width: 20, height: 20)
+                : NSRect(x: side == .left ? area.minX + inset : area.maxX - inset - size, y: middle - size / 2, width: size, height: size)
             if let progress {
                 let ring = NSBezierPath()
-                ring.appendArc(withCenter: NSPoint(x: logo.midX, y: logo.midY), radius: 8.2, startAngle: 0, endAngle: 360)
+                ring.appendArc(withCenter: NSPoint(x: logo.midX, y: logo.midY), radius: logo.width * 0.41, startAngle: 0, endAngle: 360)
                 ring.lineWidth = 3.4
                 ink.track.setStroke()
                 ring.stroke()
                 let filled = NSBezierPath()
-                filled.appendArc(withCenter: NSPoint(x: logo.midX, y: logo.midY), radius: 8.2, startAngle: -90, endAngle: -90 + 360 * CGFloat(min(1, max(0.01, progress))))
+                filled.appendArc(withCenter: NSPoint(x: logo.midX, y: logo.midY), radius: logo.width * 0.41, startAngle: -90, endAngle: -90 + 360 * CGFloat(min(1, max(0.01, progress))))
                 filled.lineWidth = 3.4
                 filled.lineCapStyle = .round
                 ink.tint.setStroke()
@@ -308,7 +366,7 @@ final class NotchWingsView: NSView {
             } else {
                 NotchTile.logo(readout.symbol, in: logo.insetBy(dx: 1.5, dy: 1.5), color: ink.tint)
             }
-            NotchTile.text(value, font, ink.text, in: NSRect(x: x + 27, y: middle - 8.5, width: words, height: 18))
+            if showsText { NotchTile.text(value, font, ink.text, in: NSRect(x: x + 27, y: middle - 8.5, width: words, height: 18)) }
         }
     }
 }
@@ -329,6 +387,7 @@ final class NotchSelectionRing: NSView {
 final class MenuBarRoom {
     /// Self-tests turn this off so other apps' menus cannot change the result.
     static var isMeasuring = true
+    static var assumed: (left: CGFloat, right: CGFloat) = (.greatestFiniteMagnitude, .greatestFiniteMagnitude)
     var onChange: (() -> Void)?
     /// Nothing is known until the first look, so both sides wait for it.
     private var measured: (left: CGFloat, right: CGFloat) = (0, 0)
@@ -338,7 +397,7 @@ final class MenuBarRoom {
     private static let clearance: CGFloat = 4
 
     var free: (left: CGFloat, right: CGFloat) {
-        Self.isMeasuring ? measured : (.greatestFiniteMagnitude, .greatestFiniteMagnitude)
+        Self.isMeasuring ? measured : Self.assumed
     }
     func fits(_ width: CGFloat) -> (left: Bool, right: Bool) { (free.left >= width, free.right >= width) }
 
@@ -1221,7 +1280,8 @@ final class NotchPiecesView: NSView {
         guard let readout = peek.readout else { return }
         let width = NotchPeekView.width(for: readout) + NotchPieceLayout.padding * 2
         let area = wings.rect(side)
-        let x = side == .left ? area.minX + 6 : area.maxX - 6 - width
+        // What both sides show together drops down between them.
+        let x = wings.isShared ? floor(bounds.midX - width / 2) : side == .left ? area.minX + 6 : area.maxX - 6 - width
         peekPiece.setColors(side == .left ? NotchPieceColors.current.left : NotchPieceColors.current.right,
                             rim: side == .left ? NotchPieceColors.current.leftRim : NotchPieceColors.current.rightRim)
         peekPiece.layoutPiece(frame: NSRect(x: x, y: piecesTop - NotchPieceLayout.height, width: width, height: NotchPieceLayout.height), contentWidth: 0)

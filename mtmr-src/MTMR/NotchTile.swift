@@ -496,6 +496,8 @@ enum NotchPieceLayout {
     /// Room under the pieces for their shadow and the name label.
     static let bottomMargin: CGFloat = 44
     static let wingWidth: CGFloat = 134
+    /// Each side needs less when both show one thing together.
+    static let sharedWingWidth: CGFloat = 92
 
     /// Two half-height tiles that sit next to each other share one column.
     static func columns(_ sizes: [NotchTile.Size]) -> [[Int]] {
