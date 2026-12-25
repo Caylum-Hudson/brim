@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Brim — For Touch Bar &amp; Notch Macs.</title>
-  <meta name="description" content="Started as a native MacBook Touch Bar studio — now built for both physical Touch Bars and MacBook Notches. 59 native Swift widgets + Study/Work Sessions, 0% idle CPU, zero accounts. Upgrade from Touch Bar to Notch and keep every widget you love. Free &amp; MIT for macOS 13+.">
+  <meta name="description" content="Started as a native MacBook Touch Bar studio — now built for both physical Touch Bars and MacBook Notches. 59 native Swift widgets + Study/Work Sessions, zero accounts. Upgrade from Touch Bar to Notch and keep every widget you love. Free &amp; MIT for macOS 13+.">
   <meta property="og:title" content="Brim — For Touch Bar &amp; Notch Macs.">
   <meta property="og:description" content="Free, open-source (MIT) native Touch Bar studio and MacBook Notch bar with 59 Swift widgets + Sessions for macOS 13+.">
   <meta property="og:image" content="https://caylum-hudson.github.io/brim/screenshots/brim-studio.jpg">
@@ -558,21 +558,14 @@
       transition: background .15s ease, color .15s ease;
     }
     .wm-close:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
-    .wm-scroll { overflow-y: auto; padding: 18px 20px 20px; display: grid; gap: 16px; }
+    .wm-scroll { overflow-y: auto; padding: 18px 20px 20px; display: grid; grid-auto-rows: max-content; gap: 16px; }
     .wm-stage {
       position: relative; border-radius: 15px; overflow: hidden;
       background: #06070a; border: 1px solid rgba(255, 255, 255, 0.1);
       aspect-ratio: 16 / 10; display: grid; place-items: center;
     }
     .wm-stage video { width: 100%; height: 100%; object-fit: cover; display: block; background: #06070a; }
-    .wm-stage-empty {
-      display: none; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; gap: 8px; padding: 28px; color: var(--ink-2);
-    }
-    .wm-stage.is-empty video { display: none; }
-    .wm-stage.is-empty .wm-stage-empty { display: flex; }
-    .wm-stage-empty strong { color: #f2f2f5; font-size: 15px; }
-    .wm-stage-empty span { font-size: 13px; max-width: 44ch; }
+    .wm-stage[hidden] { display: none; }
     .wm-pills { display: flex; flex-wrap: wrap; gap: 7px; }
     .wm-pill {
       display: inline-flex; align-items: center; gap: 5px;
@@ -644,19 +637,13 @@
     .pal-pill.active { color: #fff; border-color: rgba(255, 255, 255, 0.3); background: #23232a; }
     .pal-stage {
       position: relative;
-      border-radius: 16px; overflow: hidden; padding: 0 9% 12px;
+      border-radius: 16px; overflow: hidden;
       background:
         radial-gradient(ellipse 70% 90% at 50% 0%, var(--pal-stage-glow, rgba(131, 245, 214, 0.14)), transparent 75%),
         linear-gradient(180deg, #1b1e25 0%, #101217 100%);
       border: 1px solid rgba(255, 255, 255, 0.1);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
       transition: background .4s ease;
-    }
-    .pal-stage-bar {
-      position: absolute; top: 8px; left: 16px; right: 16px; z-index: 2;
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.45);
-      pointer-events: none;
     }
     .pal-stage[data-pal="iris"] { --pal-stage-glow: rgba(218, 192, 255, 0.18); }
     .pal-stage[data-pal="daybreak"] { --pal-stage-glow: rgba(255, 189, 126, 0.18); }
@@ -896,8 +883,8 @@
       font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em;
       color: var(--mint); margin-bottom: 5px;
     }
-    .proof-cap strong { display: block; font-size: 16px; letter-spacing: -0.02em; margin-bottom: 4px; }
-    .proof-cap span { display: block; font-size: 13.5px; color: var(--ink-2); line-height: 1.5; }
+    .proof-cap > strong { display: block; font-size: 16px; letter-spacing: -0.02em; margin-bottom: 4px; }
+    .proof-cap > span { display: block; font-size: 13.5px; color: var(--ink-2); line-height: 1.5; }
     .hero-dual-pill {
       display: inline-flex; align-items: center; gap: 8px;
       padding: 5px 13px; border-radius: 999px; margin: 10px 0 12px;
@@ -1159,16 +1146,16 @@
               <p>Search your last 100 copies, including images, hex swatches, links, and pinned snippets. Password managers are ignored automatically.</p>
             </article>
             <article class="show-caption" data-cap="3">
-              <h2>Drag any widget straight into your live notch.</h2>
-              <p>Grab any of 59 native tools from Brim Studio and drop it right onto the top edge — with a live preview before you save.</p>
+              <h2>Your real notch is the editor.</h2>
+              <p>Pull any of 59 widgets out of Brim and up to the top of your screen. Sound snaps left, files snap right, everything else sits in the middle.</p>
             </article>
             <article class="show-caption" data-cap="4">
               <h2>Up to open. Across or tiling stays closed.</h2>
-              <p>Crossing menu bar icons or dragging a window up to tile never misfires Brim. Enter straight up — or press <kbd>⌥⇧T</kbd>.</p>
+              <p>Crossing menu bar icons or dragging a window up to tile never misfires Brim. Move straight up, or press <kbd>⌥⇧T</kbd>. Point at one live piece and only that card drops down.</p>
             </article>
             <article class="show-caption" data-cap="5">
               <h2>Hide a messy Desktop before screen sharing.</h2>
-              <p>One tap in Meeting Controls hides Desktop icons and mutes your mic with live red status.</p>
+              <p>Open Meeting Mode, turn on Safe Mode to hide your Desktop icons, and mute your mic from the same panel.</p>
             </article>
             <article class="show-caption" data-cap="6">
               <h2>Control volume per app right from the notch.</h2>
@@ -1230,15 +1217,15 @@
         <!-- Side-by-Side Real App Proof: Touch Bar Mode vs Notch Mode -->
         <div class="proof-duo" data-reveal data-delay="1">
           <figure class="proof-card">
-            <img src="screenshots/brim-touchbar.jpg" alt="Brim running in dedicated Touch Bar mode with Touch Bar on, physical Touch Bar preview, macOS Control Strip, and Notch widgets hidden" loading="lazy">
+            <img src="screenshots/brim-touchbar.jpg" alt="Brim in Touch Bar mode: a MacBook keyboard with the layout on its Touch Bar, and the widget drawer below" loading="lazy">
             <figcaption class="proof-cap">
               <div class="proof-tag">Touch Bar Mode</div>
               <strong>Dedicated Physical Touch Bar Studio</strong>
-              <span>Choose <strong>Mac with a Touch Bar</strong> on first launch: Notch-only widgets stay hidden, your hardware preview sits at the bottom with macOS Control Strip, and the Brim menu keeps Apple’s native Touch Bar in any app.</span>
+              <span>Choose <strong>Mac with a Touch Bar</strong> on first launch: Brim shows your keyboard with the bar where it really sits. Drag widgets up from the drawer, keep Apple’s Control Strip at the right edge, and keep Apple’s own Touch Bar in the apps you choose.</span>
             </figcaption>
           </figure>
           <figure class="proof-card">
-            <img src="screenshots/brim-studio.jpg" alt="Brim running in Notch mode with Notch wings, File Shelf, AirDrop, and Clipboard beside the camera" loading="lazy">
+            <img src="screenshots/brim-studio.jpg" alt="Brim in notch mode: your layouts along the top and a drawer of widgets to drag up to the notch" loading="lazy">
             <figcaption class="proof-cap">
               <div class="proof-tag">Notch Mode</div>
               <strong>Upgrade to a Notch Mac — Keep Every Widget</strong>
@@ -1253,7 +1240,7 @@
               <h3>On a Touch Bar Mac today</h3>
               <p class="cmp-sub">Full native physical Touch Bar support — where Brim started.</p>
               <ul class="cmp-list">
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-keyboard"/></svg></span><span>Pick <strong>Mac with a Touch Bar</strong> on first launch — Notch wings &amp; shelf widgets stay hidden until you toggle them on in Settings</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-keyboard"/></svg></span><span>Pick <strong>Mac with a Touch Bar</strong> on first launch — notch widgets stay out of the way until you turn on Show notch widgets in Settings</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-sparkles"/></svg></span><span>Build per-app Touch Bars, Study/Work sessions, Keep Awake, live CPU/GPU/Temp meters &amp; Window Snap</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-layout"/></svg></span><span>Keep Apple’s native Touch Bar in the apps you choose and keep the expandable macOS Control Strip on the right</span></li>
               </ul>
@@ -1278,9 +1265,9 @@
     <section id="widgets" class="std" style="scroll-margin-top: 24px">
       <div class="wrap">
         <div class="sec-head" data-reveal>
-          <div class="eyebrow">59 native widgets + Study &amp; Work Sessions · Click any widget for demo</div>
+          <div class="eyebrow">59 native widgets + Study &amp; Work Sessions</div>
           <h2>Build the bar you actually use.</h2>
-          <p>Click any widget below to see a full breakdown of how it works and watch a real macOS screen recording of it in action. Everyday controls work across both Touch Bar and Notch Macs, while Notch-only widgets sit cleanly beside the camera.</p>
+          <p>Click any widget to see how it works. Everyday controls work across both Touch Bar and Notch Macs, while Notch-only widgets sit cleanly beside the camera.</p>
           <div class="filter-pills" role="tablist" aria-label="Filter widgets by pack">
             <button type="button" class="fp-btn active" role="tab" aria-selected="true" data-filter="all">All · 59 + 2</button>
             <button type="button" class="fp-btn" role="tab" aria-selected="false" data-filter="notch">Notch &amp; Sessions · 11</button>
@@ -1313,10 +1300,6 @@
         <div class="wm-scroll">
           <div class="wm-stage" id="wmStage">
             <video id="wmVideo" controls autoplay muted loop playsinline preload="metadata"></video>
-            <div class="wm-stage-empty">
-              <strong>Screen recording ready to capture</strong>
-              <span id="wmEmptyMsg">This widget’s live macOS recording is lined up in the capture batch.</span>
-            </div>
           </div>
           <div class="wm-pills" id="wmPills"></div>
           <p class="wm-how" id="wmHow"></p>
@@ -1338,7 +1321,7 @@
         <div class="sec-head" data-reveal>
           <div class="eyebrow">3 coordinated palettes</div>
           <h2>One palette from editor to camera.</h2>
-          <p>Switch between Tide, Iris, and Daybreak in Settings → Appearance. Every render below is straight from Brim's native AppKit notch and Studio.</p>
+          <p>Switch between Tide, Iris and Daybreak in Settings, then choose how the notch looks: Dials, Color Blocks or Classic. Every picture below is drawn by Brim itself.</p>
         </div>
         <div class="pal-box" data-reveal data-delay="1">
           <div class="pal-switcher" role="tablist" aria-label="Choose Brim color palette">
@@ -1347,23 +1330,22 @@
             <button type="button" class="pal-pill" role="tab" aria-selected="false" data-pal="daybreak"><span class="p-dot" style="background:#ffbd7e"></span>Daybreak</button>
           </div>
           <div class="pal-stage" id="palStage" data-pal="tide">
-            <div class="pal-stage-bar" aria-hidden="true"><span> &nbsp;Brim</span><span>9:41 AM</span></div>
-            <img class="active" data-pal-img="tide" src="screenshots/brim-tide.png" alt="Brim native AppKit notch in Tide palette">
-            <img data-pal-img="iris" src="screenshots/brim-iris.png" alt="Brim native AppKit notch in Iris palette">
-            <img data-pal-img="daybreak" src="screenshots/brim-daybreak.png" alt="Brim native AppKit notch in Daybreak palette">
+            <img class="active" data-pal-img="tide" src="screenshots/brim-tide.png" alt="Brim open below the camera in Tide: three floating pieces with music, dials and files">
+            <img data-pal-img="iris" src="screenshots/brim-iris.png" alt="Brim open below the camera in Iris: three floating pieces with music, dials and files">
+            <img data-pal-img="daybreak" src="screenshots/brim-daybreak.png" alt="Brim open below the camera in Daybreak: three floating pieces with music, dials and files">
           </div>
           <div class="shot-trio">
             <figure class="shot-card" style="margin:0">
               <img data-pal-shot="studio" src="screenshots/brim-studio.jpg" alt="Brim Studio editor in Tide palette" loading="lazy">
-              <figcaption class="shot-cap"><strong>Brim Studio</strong><span>Drag any of 59 color-coded widget keys straight out of the window into your live Mac notch or onto your Touch Bar.</span></figcaption>
+              <figcaption class="shot-cap"><strong>Brim Studio</strong><span>Layouts along the top, widgets in the drawer. Drag one up to your real notch, or onto the keyboard on a Touch Bar Mac.</span></figcaption>
             </figure>
             <figure class="shot-card" style="margin:0">
               <img data-pal-shot="browse" src="screenshots/brim-browse.jpg" alt="Brim Browse starter setups in Tide palette" loading="lazy">
-              <figcaption class="shot-cap"><strong>Starter Setups</strong><span>Install Study, Everyday, Media, or Focus bars in one click — then tweak any tile.</span></figcaption>
+              <figcaption class="shot-cap"><strong>Starter Setups</strong><span>Try Minimalist, Study, Calls &amp; Remote Work or Creator on your notch, then use it or keep yours.</span></figcaption>
             </figure>
             <figure class="shot-card" style="margin:0">
-              <img data-pal-shot="tutorial" src="screenshots/brim-tutorial.jpg" alt="Brim interactive drag-to-notch walkthrough in Tide palette" loading="lazy">
-              <figcaption class="shot-cap"><strong>Built-In Walkthrough</strong><span>First-run guide shows how to drag widgets beside the camera and switch Liquid Glass or Solid styles.</span></figcaption>
+              <img data-pal-shot="tutorial" src="screenshots/brim-tutorial.jpg" alt="Brim first launch in Tide palette, asking which Mac you have" loading="lazy">
+              <figcaption class="shot-cap"><strong>One Question to Start</strong><span>Pick the Mac you have and Brim is ready. You can change it in Settings anytime.</span></figcaption>
             </figure>
           </div>
         </div>
@@ -1389,7 +1371,7 @@
             </div>
             <div class="cmp-body">
               <h3>Brim vs Paid Notch Apps</h3>
-              <p class="cmp-sub">Full customization, zero license key, zero background drain.</p>
+              <p class="cmp-sub">Full customization and no license key.</p>
               <ul class="cmp-list">
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-dollar"/></svg></span><span>100% free &amp; open source (MIT) — never $15–$25 per Mac</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-grid"/></svg></span><span>59 customizable widgets + Study/Work Sessions — works on both Notch Macs and Touch Bar Macs</span></li>
@@ -1413,7 +1395,7 @@
               <ul class="cmp-list">
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-sparkles"/></svg></span><span>Visual notch &amp; Touch Bar studio — zero JSON editing required</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-tray"/></svg></span><span>Built-in File Shelf, AirDrop drop zone, Clipboard &amp; Mirror</span></li>
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-cpu"/></svg></span><span>0% idle CPU/GPU when tucked into the camera housing</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-cpu"/></svg></span><span>Stats and polling pause while the notch is closed</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-laptop"/></svg></span><span>Works on Notch MacBooks, external displays &amp; Touch Bar Macs</span></li>
               </ul>
             </div>
@@ -1436,7 +1418,7 @@
               <tr><td>Touch Bar → Notch Upgrade</td><td>Keep every Touch Bar widget + unlock Notch extras</td><td>Notch only</td></tr>
               <tr><td>Study &amp; Work Sessions</td><td>Apps + URLs + new Desktop + Focus</td><td>Not included</td></tr>
               <tr><td>Accidental Menu-Bar Hover</td><td>Upward-only entry · zero misfires</td><td>Often triggers on sideways pass</td></tr>
-              <tr><td>Idle Resource Usage</td><td>0% CPU / GPU when collapsed</td><td>Constant background polling</td></tr>
+              <tr><td>Idle Resource Usage</td><td>Polling pauses while closed</td><td>Constant background polling</td></tr>
             </tbody>
           </table>
         </div>
@@ -1447,14 +1429,14 @@
     <section class="std">
       <div class="wrap">
         <div class="sec-head" data-reveal>
-          <div class="eyebrow">Native Swift · 0% idle CPU</div>
+          <div class="eyebrow">Native Swift</div>
           <h2>Private and quiet by default.</h2>
           <p>Built like a native macOS utility — no Electron wrapper, no accounts, no cloud sync you didn't ask for.</p>
         </div>
         <div class="trust-grid">
           <div class="trust-item" data-reveal data-delay="1">
-            <h3>0% idle CPU &amp; GPU</h3>
-            <p>When Brim tucks back into the camera housing, all animations, polling timers, and Core Image layers pause completely.</p>
+            <h3>Quiet when it’s closed</h3>
+            <p>Close the notch and Brim stops checking stats in the background. Only live things you started, like a song or a timer, stay beside the camera.</p>
           </div>
           <div class="trust-item" data-reveal data-delay="2">
             <h3>Zero accounts or telemetry</h3>
@@ -1543,7 +1525,7 @@
           </details>
           <details class="faq-item">
             <summary>How much battery or CPU does Brim use?</summary>
-            <div class="faq-ans">Effectively zero at rest. Collapsed notch wings pause all polling timers and GPU layers completely, and Camera Mirror only opens the webcam while you're actively looking at it.</div>
+            <div class="faq-ans">Very little at rest. While the notch is closed Brim stops polling for stats, and only live things you started, like a song or a timer, keep updating beside the camera. Camera Mirror only uses the camera while it’s open.</div>
           </details>
         </div>
       </div>
@@ -2298,7 +2280,6 @@
       const wmIcon = document.getElementById('wmIcon');
       const wmStage = document.getElementById('wmStage');
       const wmVideo = document.getElementById('wmVideo');
-      const wmEmptyMsg = document.getElementById('wmEmptyMsg');
       const wmPills = document.getElementById('wmPills');
       const wmHow = document.getElementById('wmHow');
       const wmHighlights = document.getElementById('wmHighlights');
@@ -2320,7 +2301,8 @@
       }
 
       function loadWidgetVideo(w) {
-        wmStage.classList.remove('is-empty');
+        wmStage.hidden = true;
+        wmVideo.onloadeddata = () => { wmStage.hidden = false; };
         wmVideo.pause();
         wmVideo.removeAttribute('src');
         wmVideo.poster = w.poster || w.fallbackPoster || '';
@@ -2333,8 +2315,8 @@
             wmVideo.load();
             wmVideo.play().catch(() => {});
           } else {
-            wmStage.classList.add('is-empty');
-            wmEmptyMsg.textContent = `${w.name} demo clip (${w.video}) is queued in the batch capture run.`;
+            // Most widgets have no clip of their own, so the text stands alone.
+            wmStage.hidden = true;
           }
         };
         wmVideo.src = w.video;
@@ -2355,8 +2337,7 @@
         wmPills.innerHTML = '';
         const pills = [
           { text: w.mode, accent: true },
-          { text: w.status, accent: false },
-          { text: '0% idle CPU', accent: false }
+          { text: w.status, accent: false }
         ];
         if (w.shortcut) pills.push({ text: w.shortcut, accent: false });
         pills.forEach(p => {
@@ -2463,17 +2444,17 @@
         tide: {
           studio: ['screenshots/brim-studio.jpg', 'Brim Studio editor in Tide palette'],
           browse: ['screenshots/brim-browse.jpg', 'Brim Browse starter setups in Tide palette'],
-          tutorial: ['screenshots/brim-tutorial.jpg', 'Brim walkthrough in Tide palette']
+          tutorial: ['screenshots/brim-tutorial.jpg', 'Brim first launch in Tide palette, asking which Mac you have']
         },
         iris: {
           studio: ['screenshots/brim-studio-iris.jpg', 'Brim Studio editor in Iris palette'],
           browse: ['screenshots/brim-browse-iris.jpg', 'Brim Browse starter setups in Iris palette'],
-          tutorial: ['screenshots/brim-tutorial-iris.jpg', 'Brim walkthrough in Iris palette']
+          tutorial: ['screenshots/brim-tutorial-iris.jpg', 'Brim first launch in Iris palette, asking which Mac you have']
         },
         daybreak: {
           studio: ['screenshots/brim-studio-daybreak.jpg', 'Brim Studio editor in Daybreak palette'],
           browse: ['screenshots/brim-browse-daybreak.jpg', 'Brim Browse starter setups in Daybreak palette'],
-          tutorial: ['screenshots/brim-tutorial-daybreak.jpg', 'Brim walkthrough in Daybreak palette']
+          tutorial: ['screenshots/brim-tutorial-daybreak.jpg', 'Brim first launch in Daybreak palette, asking which Mac you have']
         }
       };
       palBtns.forEach(btn => btn.addEventListener('click', () => {

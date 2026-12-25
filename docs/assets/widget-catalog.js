@@ -192,7 +192,7 @@ window.BRIM_WIDGET_CATALOG = [
     status: 'Built in',
     shortcut: 'Click to switch bars',
     summary: 'Show your active bar profile and switch layouts or open Studio right from the left wing.',
-    howItWorks: 'Displays Ally and your current profile name (Default bar, or an active per-app layout) in the left wing. Click it to switch between saved profiles manually or jump straight into Brim Studio.',
+    howItWorks: 'Shows the name of the layout in use, whether that is Default or one for the app you have open. Click it to switch between saved profiles manually or jump straight into Brim Studio.',
     highlights: [
       'Shows which global or per-app layout is currently active',
       'Quickly switch profiles without opening Studio',
