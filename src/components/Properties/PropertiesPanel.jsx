@@ -3,10 +3,11 @@ import AppLauncherProperties from './AppLauncherProperties';
 import NewWidgetProperties from './NewWidgetProperties';
 import {useId, useState} from 'react';
 import { useApp } from '../../context/AppContext';
-import { getElementDefinition } from '../../data/elementDefinitions';
+import DisclosureChevron from '../DisclosureChevron';
+import StudioIcon from '../StudioIcon';
 import './Properties.css';
-import {BAR_WIDTH,contentFitWidth,contentMinimumWidth,clampPosition,isPrecise,layoutContentScale,nextSpacedPosition,spacingGap} from '../../utils/positionLayout';
-import {duplicateControl} from '../../utils/jsonGenerator';
+import {BAR_WIDTH,contentFitWidth,contentMinimumWidth,clampPosition,layoutContentScale} from '../../utils/positionLayout';
+import {widgetName} from '../../utils/widgetSetup.js';
 import {SYSTEM_MONITOR_METRICS, selectedSystemMonitorMetrics} from '../../utils/systemMonitor';
 import {systemMonitorWidthForSelection,widgetWidthForContent} from '../../utils/widgetSizing';
 import {getControlInfo} from '../../data/controlCatalog';
@@ -14,14 +15,13 @@ import { getControlStatus, conflictsWithRestoredRow, RESTORED_ROW_OVERLAP_MESSAG
 import { useRuntimePermissions } from '../../context/useRuntimePermissions';
 import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntimePreview.js';
 
-export default function PropertiesPanel({warning, dockPreferredWidth}) {
-  const { items, getSelectedItem, addItem, updateItem: commitUpdate, removeItem, deselectItem, enterGroup, combineSystemMonitor, splitSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
+export default function PropertiesPanel({warning, dockPreferredWidth, onNotch, look, onRemove, onDuplicate, onPreviewSlider}) {
+  const { items, getSelectedItem, updateItem: commitUpdate, enterGroup, combineSystemMonitor, splitSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
   const { accessibilityAccess, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
   const item = getSelectedItem();
   const liveMonitorPreview = item?.type === 'systemMonitor' && item.autoFitContent
     ? matchSystemMonitorRuntimePreviews({rows:systemMonitorPreviews,profiles,profileId,resolvePageId,groupPath,activeProfile:activeRuntimeProfile,activeResolvePage:activeRuntimeResolvePage,activeGroupPath:activeStudioGroupPath,runtimeEnabled:activeRuntimeEnabled}).get(item.id)
     : null;
-  const definition = item ? getElementDefinition(item.type) : null;
   const control = item ? getControlInfo(item.type, item) : null;
   const contentScale = layoutContentScale(layoutCapacity, {
     submenu: groupPath.length > 0,
@@ -48,100 +48,103 @@ export default function PropertiesPanel({warning, dockPreferredWidth}) {
   );
   const isSession = item.actions?.[0]?.action === 'launchSession';
   const hasTypeProperties = ['systemMonitor','timeButton','pomodoro','dock','group','appButton','appBlock','windowSnap','quickShortcut','weather','network','music','upnext','micMute','audioOutput','darkMode','dnd','nightShift','sleep'].includes(item.type);
-  const configurable = hasTypeProperties || isSession;
-  const duplicateSelected = () => {
-    const copy = duplicateControl(item);
-    if (isPrecise(items)) {
-      const scaledCopyWidth = Math.ceil(contentFitWidth(copy) / contentScale);
-      const x = nextSpacedPosition(items, scaledCopyWidth, spacingGap(items) ?? 4, { contentScale });
-      if (x !== null) copy.studioPosition = x;
-    }
-    addItem(item.type, copy);
-  };
+  const pieces = onNotch && look !== 'classic';
   return <div key={item.id} className="properties-panel">
-    <div className="properties-header">
-      <h2>{control?.label || (item.type === 'staticButton' && item.title) || definition?.label || item.type}</h2>
-    </div>
-    <div className="properties-content">
-      {warning && <p className="layout-warning" role="alert">{warning}</p>}
-      {isSession &&
-        <SessionProperties key={item.id} item={item} updateItem={updateItem}/>}
-      {control && <p>{control.benefit}</p>}
-      {needsKeyboardAccess &&
-        <p className="layout-warning">Enable keyboard access in Settings for this shortcut.</p>}
+    <h2>{widgetName(item)}</h2>
+    {control && !isSession && <p className="properties-benefit">{control.benefit}</p>}
+    {warning && <p className="layout-warning" role="alert">{warning}</p>}
+    {needsKeyboardAccess && <p className="layout-warning">This needs keyboard access. Turn it on in Settings › Permissions.</p>}
+    <div className="property-rows">
+      {isSession && <SessionProperties key={item.id} item={item} updateItem={updateItem}/>}
       {hasTypeProperties && <TypeSpecificProperties item={item} updateItem={updateItem} enterGroup={enterGroup} splitSystemMonitor={splitSystemMonitor} contentScale={contentScale}/>}
-        {['cpu','ramUsage','gpuUsage','cpuTemperature'].includes(item.type) && (
-          <section className="property-section">
-            <h3 className="property-section-title">System monitor</h3>
-            <div className="property-section-content">
-              <p className="placement-help">Combine metric widgets in this layout into one compact control. You can undo this change.</p>
-              <button className="combine-monitor-button" onClick={() => combineSystemMonitor(item.id,{contentScale})}>Combine into System Monitor</button>
-            </div>
-          </section>
-        )}
-
-      <details open={!configurable}>
-        <summary>Placement & size</summary>
-          {placementWarning && <p role="alert" className="layout-warning">{placementWarning}</p>}
-          <PropertyInput label="X position (0–1085)" type="number" value={item.studioPosition ?? ''} placeholder="Automatic" onChange={value=>updateItem(item.id,{studioPosition:value===''?undefined:clampPosition(value,fittedWidth)})}/>
-          {Number.isFinite(item.studioPosition)&&<input aria-label="Position on Touch Bar" type="range" min="0" max={Math.max(0,BAR_WIDTH-fittedWidth)} step="1" value={Math.min(item.studioPosition,Math.max(0,BAR_WIDTH-fittedWidth))} onChange={e=>updateItem(item.id,{studioPosition:+e.target.value})}/>}
-          <PropertyInput
-            label="Width"
-            type="number"
-            value={item.autoFitContent && item.type === 'systemMonitor' ? '' : item.width || ''}
-            onChange={(value) => {
-              const width=value ? Math.min(1085,Math.max(24,Number(value))) : undefined;
-              updateItem(item.id,{width,...(item.type === 'systemMonitor'?{autoFitContent:false}:{}),...(Number.isFinite(item.studioPosition)?{studioPosition:clampPosition(item.studioPosition,Math.max(width||64,scaledMinimumWidth))}:{})});
-            }}
-            placeholder={item.autoFitContent && item.type === 'systemMonitor' ? 'Live' : 'Auto'}
-            action={canFitToContent ? <button type="button" className="fit-content-button" onClick={() => {
-              if (item.type === 'systemMonitor') updateItem(item.id,{width:null,autoFitContent:true});
-              else {
-                const width=widgetWidthForContent(item,contentScale);
-                updateItem(item.id,{width,...(Number.isFinite(item.studioPosition)?{studioPosition:clampPosition(item.studioPosition,width)}:{})});
-              }
-            }}>{item.type === 'systemMonitor' ? 'Fit live content' : 'Fit to content'}</button> : null}
-          />
-          {item.type === 'systemMonitor' && item.autoFitContent && <p className="placement-help" role="status">{liveMonitorPreview ? `Live on Touch Bar · ${Math.round(liveMonitorPreview.frameWidth)} pt current frame` : 'Illustrative preview · Live readings appear when this saved bar is active.'}</p>}
-          {Number.isFinite(item.width) && item.width < fittedWidth && <p className="placement-help">Needs ~{Math.ceil(fittedWidth)} pt to avoid clipping.</p>}
-          <PropertySelect
-            label="Alignment"
-            value={item.align || 'center'}
-            options={[
-              { value: 'left', label: 'Left' },
-              { value: 'center', label: 'Center' },
-              { value: 'right', label: 'Right' },
-            ]}
-            onChange={(value) => updateItem(item.id, { align: value })}
-          />
-      </details>
-      <details>
-        <summary>Button style</summary>
-          <PropertyToggle
-            label="Bordered"
-            value={item.bordered ?? (item.type !== 'timeButton')}
-            onChange={(value) => updateItem(item.id, { bordered: value })}
-          />
-          <PropertyInput
-            label="Background"
-            action={item.background && <button type="button" onClick={()=>updateItem(item.id,{background:undefined})}>Clear</button>}
-            type="color"
-            value={item.background || '#000000'}
-            onChange={(value) => updateItem(item.id, { background: value || undefined })}
-          />
-
+      {['cpu','ramUsage','gpuUsage','cpuTemperature'].includes(item.type) &&
+        <button type="button" className="property-button" onClick={() => combineSystemMonitor(item.id,{contentScale})}>Combine Readings into System Monitor</button>}
+      {onPreviewSlider && ['volume','brightness'].includes(item.type) &&
+        <button type="button" className="property-button" onClick={() => onPreviewSlider(item.id)}>Preview the Full Slider</button>}
+      <details className="property-more">
+        <summary>More<DisclosureChevron/></summary>
+        {pieces && <p className="placement-help">The notch sizes and spaces widgets for you. Position, width and alignment apply to the Classic look and the Touch Bar.</p>}
+        {placementWarning && <p role="alert" className="layout-warning">{placementWarning}</p>}
+        <PropertyInput label="Position" type="number" value={item.studioPosition ?? ''} placeholder="Automatic" onChange={value=>updateItem(item.id,{studioPosition:value===''?undefined:clampPosition(value,fittedWidth)})}/>
+        {Number.isFinite(item.studioPosition)&&<input aria-label="Position on the bar" type="range" min="0" max={Math.max(0,BAR_WIDTH-fittedWidth)} step="1" value={Math.min(item.studioPosition,Math.max(0,BAR_WIDTH-fittedWidth))} onChange={e=>updateItem(item.id,{studioPosition:+e.target.value})}/>}
+        <PropertyInput
+          label="Width"
+          type="number"
+          value={item.autoFitContent && item.type === 'systemMonitor' ? '' : item.width || ''}
+          onChange={(value) => {
+            const width=value ? Math.min(1085,Math.max(24,Number(value))) : undefined;
+            updateItem(item.id,{width,...(item.type === 'systemMonitor'?{autoFitContent:false}:{}),...(Number.isFinite(item.studioPosition)?{studioPosition:clampPosition(item.studioPosition,Math.max(width||64,scaledMinimumWidth))}:{})});
+          }}
+          placeholder={item.autoFitContent && item.type === 'systemMonitor' ? 'Live' : 'Automatic'}
+          action={canFitToContent ? <button type="button" className="fit-content-button" onClick={() => {
+            if (item.type === 'systemMonitor') updateItem(item.id,{width:null,autoFitContent:true});
+            else {
+              const width=widgetWidthForContent(item,contentScale);
+              updateItem(item.id,{width,...(Number.isFinite(item.studioPosition)?{studioPosition:clampPosition(item.studioPosition,width)}:{})});
+            }
+          }}>Fit</button> : null}
+        />
+        {item.type === 'systemMonitor' && item.autoFitContent && <p className="placement-help" role="status">{liveMonitorPreview ? `Showing live readings, ${Math.round(liveMonitorPreview.frameWidth)} pt wide.` : 'Example only. Live readings appear once this layout is in use.'}</p>}
+        {Number.isFinite(item.width) && item.width < fittedWidth && <p className="placement-help">Needs about {Math.ceil(fittedWidth)} pt to show everything.</p>}
+        <PropertySelect
+          label="Alignment"
+          value={item.align || 'center'}
+          options={[
+            { value: 'left', label: 'Left' },
+            { value: 'center', label: 'Center' },
+            { value: 'right', label: 'Right' },
+          ]}
+          onChange={(value) => updateItem(item.id, { align: value })}
+        />
+        <PropertyToggle
+          label="Bordered"
+          value={item.bordered ?? (item.type !== 'timeButton')}
+          onChange={(value) => updateItem(item.id, { bordered: value })}
+        />
+        <PropertyInput
+          label="Background"
+          action={item.background && <button type="button" onClick={()=>updateItem(item.id,{background:undefined})}>Clear</button>}
+          type="color"
+          value={item.background || '#000000'}
+          onChange={(value) => updateItem(item.id, { background: value || undefined })}
+        />
       </details>
     </div>
     <div className="properties-actions">
-      <div className="prop-footer-danger">
-        <button type="button" className="danger" onClick={()=>removeItem(item.id)}>Remove widget</button>
-      </div>
-      <div className="prop-footer-main">
-        <button type="button" onClick={duplicateSelected}>Duplicate</button>
-        <button type="button" className="primary" onClick={deselectItem}>Done</button>
-      </div>
+      <button type="button" className="danger" onClick={()=>onRemove(item.id)}>Remove</button>
+      <button type="button" onClick={()=>onDuplicate(item.id)}>Duplicate</button>
     </div>
   </div>;
+}
+
+/** Minutes with minus and plus, or typed. */
+function PropertyStepper({ label, seconds, fallback, onChange }) {
+  const [draft, setDraft] = useState(null);
+  const id = useId();
+  const minutes = seconds == null ? fallback : Math.round(seconds / 60 * 1000000) / 1000000;
+  const change = value => onChange(Math.max(1, Math.min(600, value)) * 60);
+  function commit() {
+    if (draft === null) return;
+    if (draft === '') onChange(undefined);
+    else if (Number(draft) > 0) onChange(Number(draft) * 60);
+    setDraft(null);
+  }
+  return (
+    <div className="property-field">
+      <label htmlFor={id} className="property-label">{label}</label>
+      <span className="stepper">
+        <button type="button" aria-label={`Less ${label.toLowerCase()} time`} disabled={minutes <= 1} onClick={() => change(Math.ceil(minutes) - (minutes > 5 ? 5 : 1))}><StudioIcon name="minus" size={13}/></button>
+        <input id={id} type="number" min="0.01" step="any" aria-label={`${label} time in minutes`} value={draft ?? minutes}
+          onChange={event => setDraft(event.target.value)} onBlur={commit}
+          onKeyDown={event => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+            if (event.key === 'Escape' && draft !== null) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
+          }}/>
+        <span>min</span>
+        <button type="button" aria-label={`More ${label.toLowerCase()} time`} onClick={() => change(Math.floor(minutes) + (minutes >= 5 ? 5 : 1))}><StudioIcon name="plus" size={13}/></button>
+      </span>
+    </div>
+  );
 }
 
 function PropertyInput({ label, type, value, onChange, placeholder, action, min, step }) {
@@ -241,7 +244,7 @@ function TypeSpecificProperties({item, updateItem, enterGroup, splitSystemMonito
           <p className="placement-help">Readings stay in CPU, GPU, Memory, Temperature order. Clear every box to show the icon alone.</p>
           {selected.length > 0 && (
             <button type="button" className="combine-monitor-button" onClick={() => splitSystemMonitor(item.id, {contentScale})}>
-              {selected.length > 1 ? 'Split into separate widgets' : 'Convert to standalone widget'}
+              {selected.length > 1 ? 'Split into separate widgets' : 'Turn into its own widget'}
             </button>
           )}
         </fieldset>
@@ -262,23 +265,23 @@ function TypeSpecificProperties({item, updateItem, enterGroup, splitSystemMonito
       if (!formats.some(f=>f.value===current)) formats.push({label:current,value:current});
       return <>
         <PropertySelect label="Display" value={current} options={formats} onChange={formatTemplate=>updateItem(item.id,{formatTemplate})}/>
-        <details><summary>Custom format</summary>
+        <details className="property-more"><summary>Custom format<DisclosureChevron/></summary>
           <PropertyInput
-            label="Format Template"
+            label="Time format"
             type="text"
             value={item.formatTemplate || ''}
             onChange={(value) => updateItem(item.id, { formatTemplate: value })}
             placeholder="HH:mm"
           />
           <PropertyInput
-            label="Locale"
+            label="Language and region"
             type="text"
             value={item.locale || ''}
             onChange={(value) => updateItem(item.id, { locale: value })}
             placeholder="en_US"
           />
           <PropertyInput
-            label="Time Zone"
+            label="Time zone"
             type="text"
             value={item.timeZone || ''}
             onChange={(value) => updateItem(item.id, { timeZone: value })}
@@ -291,7 +294,7 @@ function TypeSpecificProperties({item, updateItem, enterGroup, splitSystemMonito
     case 'dock':
       return <>
         <PropertyToggle label="Fit apps automatically" value={item.autoResize!==false} onChange={autoResize=>updateItem(item.id,{autoResize})}/>
-        <details><summary>Filter apps</summary>
+        <details className="property-more"><summary>Filter apps<DisclosureChevron/></summary>
           <PropertyInput label="App name pattern" type="text" value={item.filter || ''} placeholder="Safari|Music" onChange={filter=>updateItem(item.id,{filter})}/>
         </details>
       </>;
@@ -314,24 +317,8 @@ function TypeSpecificProperties({item, updateItem, enterGroup, splitSystemMonito
     case 'pomodoro':
       return (
         <>
-          <PropertyInput
-            label="Work Time (minutes)"
-            type="number"
-            min="0.01"
-            step="any"
-            placeholder="25"
-            value={item.workTime == null ? '' : Math.round(item.workTime / 60 * 1000000) / 1000000}
-            onChange={(value) => updateItem(item.id, { workTime: value && Number(value) > 0 ? Number(value) * 60 : undefined })}
-          />
-          <PropertyInput
-            label="Rest Time (minutes)"
-            type="number"
-            min="0.01"
-            step="any"
-            placeholder="5"
-            value={item.restTime == null ? '' : Math.round(item.restTime / 60 * 1000000) / 1000000}
-            onChange={(value) => updateItem(item.id, { restTime: value && Number(value) > 0 ? Number(value) * 60 : undefined })}
-          />
+          <PropertyStepper label="Work" seconds={item.workTime} fallback={25} onChange={workTime => updateItem(item.id, { workTime })}/>
+          <PropertyStepper label="Break" seconds={item.restTime} fallback={5} onChange={restTime => updateItem(item.id, { restTime })}/>
         </>
       );
 
@@ -339,17 +326,17 @@ function TypeSpecificProperties({item, updateItem, enterGroup, splitSystemMonito
       return (
         <>
           <PropertyInput
-            label="Title"
+            label="Name"
             type="text"
             value={item.title || ''}
             onChange={(value) => updateItem(item.id, { title: value })}
             placeholder="Group name"
           />
-          <button type="button" onClick={() => enterGroup(item.id)}>Open submenu</button>
+          <button type="button" className="property-button" onClick={() => enterGroup(item.id)}>Open Group</button>
         </>
       );
 
     default:
-      return <p className="no-properties">No additional properties</p>;
+      return null;
   }
 }

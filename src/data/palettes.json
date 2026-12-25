@@ -2,16 +2,22 @@
   {
     "id": "tide", "name": "Tide", "background": "#0c161b", "accent": "#83f5d6",
     "muted": "#b8c9cf", "border": "#566a72", "rim": "#83f5d6", "wing": "#124e51", "end": "#194467",
-    "nativeWing": "#12494c", "nativeWingEnd": "#183d5b"
+    "nativeWing": "#12494c", "nativeWingEnd": "#183d5b",
+    "pieceLeft": ["#125f5c", "#072325"], "pieceMiddle": ["#050b0c", "#04090a"],
+    "pieceRight": ["#0b2036", "#1b4d78"], "pieceRightRim": "#9ed0ff"
   },
   {
     "id": "iris", "name": "Iris", "background": "#171426", "accent": "#dac0ff",
     "muted": "#cbc6da", "border": "#6f6a7d", "rim": "#dac0ff", "wing": "#55317c", "end": "#353d83",
-    "nativeWing": "#4b306d", "nativeWingEnd": "#333967"
+    "nativeWing": "#4b306d", "nativeWingEnd": "#333967",
+    "pieceLeft": ["#5b3587", "#20123a"], "pieceMiddle": ["#0a0812", "#08060f"],
+    "pieceRight": ["#171a42", "#3a4594"], "pieceRightRim": "#a9b7ff"
   },
   {
     "id": "daybreak", "name": "Daybreak", "background": "#faf7f2", "surface": "#fffefb", "raised": "#f2ede6", "accent": "#993c14",
     "muted": "#695f56", "border": "#8c8279", "rim": "#ffbd7e", "wing": "#70351f", "end": "#65344b",
-    "nativeWing": "#653622", "nativeWingEnd": "#553044"
+    "nativeWing": "#653622", "nativeWingEnd": "#553044",
+    "pieceLeft": ["#8a4022", "#32170c"], "pieceMiddle": ["#120a07", "#0f0806"],
+    "pieceRight": ["#32162a", "#7a3c57"], "pieceRightRim": "#ffb3c4"
   }
 ]

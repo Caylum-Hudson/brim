@@ -7,6 +7,16 @@ import Cocoa
 import CoreLocation
 
 final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        if image != nil { readout.image = image }
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        readout.kind = text.contains(where: \.isNumber) ? .value(text) : .action
+        if case .action = readout.kind, !text.isEmpty { readout.name = text }
+        readout.detail = view.toolTip
+        return readout
+    }
+
     private static let minimumRefreshInterval: TimeInterval = 300
     private static let maxCityLength = 80
     private static let defaultIconName = "cloud.fill"

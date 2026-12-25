@@ -12,6 +12,24 @@ import IOKit
 import IOKit.ps
 
 class BatteryBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let level = batteryInfo.current
+        let isPowered = batteryInfo.ACPower == "AC Power"
+        readout.symbol = isPowered && level < 100 ? "battery.100.bolt"
+            : level > 87 ? "battery.100" : level > 62 ? "battery.75" : level > 37 ? "battery.50" : level > 12 ? "battery.25" : "battery.0"
+        if !isPowered, level <= 20 { readout.tint = level <= 10 ? .red : .amber }
+        readout.kind = .gauge(value: "\(level)", progress: Double(level) / 100)
+        let minutes = isPowered ? batteryInfo.timeToFull : batteryInfo.timeToEmpty
+        if minutes > 0 {
+            let time = String(format: "%d:%02d", minutes / 60, minutes % 60)
+            readout.detail = isPowered ? "\(level)%, full in \(time)" : "\(level)%, \(time) left"
+        } else {
+            readout.detail = isPowered ? "\(level)%, plugged in" : "\(level)%"
+        }
+        return readout
+    }
+
     private let batteryInfo = BatteryInfo()
     private var popover: NSPopover?
 

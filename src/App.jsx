@@ -1,99 +1,89 @@
-import {notchBarGuide, notchPreviewItems, placeNotchDrop, wingSignature, wingOverflowMessage} from './utils/notchDrop';
-import {generateJSON, duplicateControl} from './utils/jsonGenerator';
-import { useState, useRef, useEffect, useMemo, useEffectEvent } from 'react';
+import {useEffect, useEffectEvent, useMemo, useRef, useState} from 'react';
 import {
-  DndContext,
-  DragOverlay,
-  pointerWithin,
-  rectIntersection,
-  useSensor,
-  useSensors,
-  PointerSensor,
-  KeyboardSensor,
+  DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin, rectIntersection, useSensor, useSensors,
 } from '@dnd-kit/core';
-import {
-  arrayMove,
-  sortableKeyboardCoordinates,
-} from '@dnd-kit/sortable';
-import { AppProvider, useApp } from './context/AppContext';
-import TouchBar from './components/TouchBar/TouchBar';
-import Palette from './components/Palette/Palette';
-import ControlIcon from './components/ControlIcon/ControlIcon';
+import {arrayMove, sortableKeyboardCoordinates} from '@dnd-kit/sortable';
+import {TrialProvider, useApp} from './context/AppContext';
+import {useRuntimePermissions} from './context/useRuntimePermissions';
+import {useBarLayout} from './hooks/useBarLayout';
+import {useDockPreview} from './hooks/useDockPreview';
+import {useRealNotch} from './hooks/useRealNotch';
+import NotchStrip from './components/Notch/NotchStrip';
 import PropertiesPanel from './components/Properties/PropertiesPanel';
-import { getElementDefinition, createElement } from './data/elementDefinitions';
-import './App.css';
-import {BAR_WIDTH, isPrecise, layoutFrames, layoutContentScale, snapPosition, spacingGap, contentMinimumWidth, contentFitWidth, itemWidth, nextSpacedPosition} from './utils/positionLayout';
-import { isPointerWithinViewport } from './utils/dragViewport';
-import { useRuntimePermissions } from './context/useRuntimePermissions';
-import { useDockPreview } from './hooks/useDockPreview';
-import {screenDeltaToLogical, screenXToLogical} from './utils/previewProjection.js';
+import Backdrop from './components/Studio/Backdrop';
+import Bubble from './components/Studio/Bubble';
+import FullBarBubble from './components/Studio/FullBarBubble';
+import LayoutsList from './components/Studio/LayoutsList';
+import NotchGuide from './components/Studio/NotchGuide';
+import StudioTools from './components/Studio/StudioTools';
+import WidgetDrawer from './components/Studio/WidgetDrawer';
+import WidgetMenu from './components/Studio/WidgetMenu';
+import TouchBar from './components/TouchBar/TouchBar';
+import ControlIcon from './components/ControlIcon/ControlIcon';
+import WidgetSymbol from './components/WidgetSymbol';
+import {createElement} from './data/elementDefinitions';
 import {
-  RESTORED_ROW_OVERLAP_MESSAGE,
-  hasHiddenMainRowItems,
-  isPhysicalTouchBarVisibleItem,
-  resolveEffectiveNotchSelection,
-  validateRestoredMainRow,
+  RESTORED_ROW_OVERLAP_MESSAGE, hasHiddenMainRowItems, isPhysicalTouchBarVisibleItem, validateRestoredMainRow,
 } from './data/controlAvailability';
-import {matchSystemMonitorRuntimePreviews} from './utils/systemMonitorRuntimePreview.js';
+import {isPointerWithinViewport} from './utils/dragViewport';
+import {duplicateControl} from './utils/jsonGenerator';
+import {groupLastWidgets, groupPlace, notchZones, placeInRow, placeNotchDrop, wingOverflowMessage} from './utils/notchDrop';
+import {
+  SECTION_NAMES, snapInRow, snapTarget, sortByType, usesDefaultSides, withDefaultSides, withoutDefaultSides,
+} from './utils/notchSnap.js';
+import {
+  BAR_WIDTH, contentMinimumWidth, isPrecise, itemWidth, layoutFrames, snapPosition, spacingGap,
+} from './utils/positionLayout';
+import {screenDeltaToLogical, screenXToLogical} from './utils/previewProjection.js';
+import {needsSetup, widgetName} from './utils/widgetSetup.js';
 
 const NOTCH_LEFT_WING_ID = 'notch-left-wing';
 const NOTCH_RIGHT_WING_ID = 'notch-right-wing';
-const NOTCH_WING_LABELS = {
-  notchProfile: 'Profile',
-  notchPin: 'Pin',
-  notchFileShelf: 'Drop files',
-  notchAirDrop: 'AirDrop',
-  notchScratchpad: 'Note',
-  notchMirror: 'Mirror',
-  notchClipboard: 'Clips',
-  notchMiniMedia: 'Mini media',
-  notchRecentTray: 'Recent',
-  notchAppVolume: 'Mixer',
-  notchKeepAwake: 'Awake',
-  notchRunawayAlert: 'CPU Guard',
-  notchMeetingMode: 'Meet',
-  notchColorPicker: 'Color',
-  notchConvert: 'Convert',
-};
-const wingZoneForDropId = (id) =>
+const ZONES = ['leftWing', 'bar', 'rightWing'];
+const NO_ROOM = 'No room here. Move a widget, or spread them evenly from the Arrange menu.';
+const wingZoneForDropId = id =>
   id === NOTCH_LEFT_WING_ID ? 'leftWing' : id === NOTCH_RIGHT_WING_ID ? 'rightWing' : null;
+const paletteSource = data => createElement(data.elementType, data.template);
 
-function WidgetSheet({warning, dockPreferredWidth}) {
-  const {deselectItem} = useApp();
-  const ref = useRef(null);
-  useEffect(()=>{
-    const sheet = ref.current;
-    sheet.showModal();
-    return ()=>sheet.close();
-  },[]);
-  return <dialog ref={ref} className="widget-sheet" aria-label="Widget settings"
-    onCancel={deselectItem} onClick={event=>{if(event.target===event.currentTarget)deselectItem();}}>
-    <PropertiesPanel dockPreferredWidth={dockPreferredWidth} warning={warning}/>
-  </dialog>;
-}
-
-export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial, liveNotch, surface, physicalTouchBar = false, deviceMode = 'notch', showNotchFeatures = true, onFeedback} = {}) {
-  const { native, updateKeepControlStrip, layoutCapacity, systemMonitorPreviews, activeStudioGroupPath, activeRuntimeProfile, activeRuntimeResolvePage, activeRuntimeEnabled } = useRuntimePermissions();
+export function AppContent({
+  tab, tabs, onTab, header, headerProps, notchOff, layouts, children, trial = null, look = 'dials',
+  liveNotch, surface, physicalTouchBar = false, deviceMode = 'notch', showNotchFeatures = true, onFeedback,
+}) {
+  const {native, updateKeepControlStrip} = useRuntimePermissions();
   const {
-    addItem, selectItem, deselectItem, removeItem, items, rootItems, reorderItems, reorderRootItems, moveItem, updateItem, selectedItemId,
-    profiles, profileId, resolvePageId, groupPath
+    addItem, selectItem, deselectItem, removeItem, items, rootItems, reorderItems, reorderRootItems, moveItem, updateItem,
+    selectedItemId, profileId, groupPath, groupNames, enterGroup, leaveGroup,
   } = useApp();
+  const editing = tab === 'Studio';
+  // The Mac's own notch is the only place a notch layout is shown and arranged.
+  const onNotch = surface === 'notch';
+  // Classic is still a bar with widths and positions.
+  const isClassic = onNotch && look === 'classic';
+  // The bar above the Dock has no sides.
+  const showsSides = showNotchFeatures && surface !== 'floating';
+  const inGroup = groupPath.length > 0;
   const isVisibleBarItem = item => (physicalTouchBar ? isPhysicalTouchBarVisibleItem(item) : !item.notchZone);
   const barItems = items.filter(isVisibleBarItem);
-  const getDropWingZone = (overId) => {
+  const dockForPreview = barItems.find(item => item.type === 'dock');
+  const dockPreview = useDockPreview(dockForPreview ? (dockForPreview.filter ?? '') : undefined, native && Boolean(dockForPreview) && (tab === 'Studio' || tab === 'Browse'));
+  const bar = useBarLayout({physicalTouchBar, dockPreview, onFeedback});
+  const layoutItems = bar.renderItems;
+  const contentScale = bar.contentScale || 1;
+  const placeOptions = {dockPreferredWidth: dockPreview.preferredWidth, contentScale};
+  const getDropWingZone = overId => {
     const direct = wingZoneForDropId(overId);
     if (direct) return direct;
     const overItem = rootItems.find(item => item.id === overId);
-    return overItem?.notchZone === 'leftWing' || overItem?.notchZone === 'rightWing'
-      ? overItem.notchZone
-      : null;
+    return overItem?.notchZone === 'leftWing' || overItem?.notchZone === 'rightWing' ? overItem.notchZone : null;
   };
-  const matchedMonitorPreviews = matchSystemMonitorRuntimePreviews({rows:systemMonitorPreviews,profiles,profileId,resolvePageId,groupPath,activeProfile:activeRuntimeProfile,activeResolvePage:activeRuntimeResolvePage,activeGroupPath:activeStudioGroupPath,runtimeEnabled:activeRuntimeEnabled});
-  const layoutItems = barItems.map(item => item.type === 'systemMonitor' && item.autoFitContent && matchedMonitorPreviews.has(item.id)
-    ? {...item,runtimePreview:matchedMonitorPreviews.get(item.id)} : item);
-  const dockForPreview = barItems.find(item => item.type === 'dock');
-  const liveDockPreview = useDockPreview(dockForPreview ? (dockForPreview.filter ?? '') : undefined, native && Boolean(dockForPreview) && !dockPreviewOverride);
-  const dockPreview = dockPreviewOverride || liveDockPreview;
+
+  // What the real notch shows: the layout being edited, an open group, or a setup being tried.
+  const wholeLayout = useMemo(() => onNotch ? withDefaultSides(rootItems) : rootItems, [onNotch, rootItems]);
+  const showsGroup = inGroup && !trial;
+  const shown = trial ? trial.items : showsGroup ? items : wholeLayout;
+  const row = showsGroup ? items : wholeLayout;
+  const zones = showsGroup ? {beside: {}, leftWing: [], bar: notchZones(items, bar.layoutOptions).bar, rightWing: []} : notchZones(wholeLayout, bar.layoutOptions);
+
   const [activeId, setActiveId] = useState(null);
   const [activeType, setActiveType] = useState(null);
   const [activeData, setActiveData] = useState(null);
@@ -103,17 +93,13 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
     setActiveData(null);
   };
   const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 5,
-      },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
+    useSensor(PointerSensor, {activationConstraint: {distance: 5}}),
+    useSensor(KeyboardSensor, {coordinateGetter: sortableKeyboardCoordinates}),
   );
 
   const collisionDetection = (args) => {
+    // Nothing in the window takes a drop while the Mac's own notch is the one being edited.
+    if (onNotch) return [];
     const isControlStripWidget = args.active.data.current?.type === 'native-control-strip';
     const pointerCollisions = args.pointerCoordinates ? pointerWithin(args) : [];
     const rectCollisions = rectIntersection(args);
@@ -160,302 +146,237 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
     return [];
   };
 
-  const notchBridge = useMemo(() => liveNotch ? window.webkit?.messageHandlers?.brimNotch : null, [liveNotch]);
-  const dragToken = useRef(null);
-  const [dropRevision,setDropRevision] = useState(0);
-  const [notchSelectedId, setNotchSelectedId] = useState(null);
-  const [lastSelectedItemId, setLastSelectedItemId] = useState(selectedItemId);
-  if (selectedItemId !== lastSelectedItemId) {
-    setLastSelectedItemId(selectedItemId);
-    if (selectedItemId) setNotchSelectedId(null);
-  }
-  const effectiveNotchSelectedId = resolveEffectiveNotchSelection({
-    liveNotch,
-    notchSelectedId,
-    selectedItemId,
-    items: rootItems,
-  });
-  useEffect(() => {
-    if (!liveNotch) setNotchSelectedId(null);
-  }, [liveNotch]);
-  const wings = wingSignature(rootItems);
-  const draftSignature = JSON.stringify(rootItems);
-  const [wingWarning,setWingWarning] = useState(null);
-  const warning = liveNotch && wingWarning?.profileId === profileId && wings !== '[]'
-    ? wingWarning.message + ' Move a widget or undo before saving.' : null;
-  const [previewing,setPreviewing] = useState(false);
-  const previewTimer = useRef(null);
-  useEffect(() => () => clearTimeout(previewTimer.current), []);
-
-  const buildNotchPreviewItems = (sourceRootItems) => {
-    const cleaned = notchPreviewItems(sourceRootItems);
-    const serialized = JSON.parse(generateJSON(cleaned));
-    return serialized.map((entry, idx) => (
-      cleaned[idx]?.id ? { ...entry, studioId: String(cleaned[idx].id) } : entry
-    ));
+  // Picked on the notch, or with the keyboard, without its settings being open.
+  const [pickedId, setPickedId] = useState(null);
+  const findWidget = id => row.find(item => item.id === id) || rootItems.find(item => item.id === id);
+  // With the notch off nothing shows which one is picked, so Delete must not reach it.
+  const highlighted = editing && !trial ? findWidget(selectedItemId || (notchOff ? null : pickedId)) : null;
+  const highlightedId = highlighted?.id ?? null;
+  const pick = id => { deselectItem(); setPickedId(id); };
+  // Brim's own default widgets have nothing to set until the layout has made them its own.
+  const isDefault = item => usesDefaultSides(rootItems) && !rootItems.includes(item) && !showsGroup;
+  const openSettings = item => {
+    if (selectedItemId === item.id || isDefault(item)) pick(item.id);
+    else { setPickedId(null); selectItem(item.id); }
   };
 
-  const previewNotch = async (persistent = false) => {
-    if (!notchBridge || groupPath.length > 0) return;
-    try {
-      const previewItems = buildNotchPreviewItems(rootItems);
-      const result = await notchBridge.postMessage({
-        action: 'preview',
-        items: previewItems,
-        persistent,
-        selectedId: effectiveNotchSelectedId || selectedItemId || null,
-      });
-      if (result?.shown) {
-        const message = wingOverflowMessage(result.overflow);
-        setWingWarning(message ? {profileId, message} : null);
-        if (!persistent) {
-          clearTimeout(previewTimer.current);
-          setPreviewing(true);
-          previewTimer.current = setTimeout(() => setPreviewing(false), 3000);
-        }
-      } else if (!persistent) {
-        onFeedback('Check the layout and exit any open submenu before previewing.');
-      }
-    } catch {
-      if (!persistent) onFeedback('Could not show the notch. Your edits are still in Studio.');
+  const announceAdded = (item, zone) => {
+    if (needsSetup(item)) return;
+    onFeedback?.({text: zone && !inGroup ? `Added ${widgetName(item)} to the ${SECTION_NAMES[zone]}` : `Added ${widgetName(item)}`, canUndo: true});
+  };
+  const saveLayout = next => reorderRootItems(withoutDefaultSides(next));
+  const snapFor = type => {
+    if (inGroup) return snapInRow(items, type, bar.layoutOptions);
+    // Classic as a floating bar has no sides to snap to.
+    return notch.fit.sides ? snapTarget(wholeLayout, type, bar.layoutOptions) : snapInRow(wholeLayout.filter(item => !item.notchZone), type, bar.layoutOptions);
+  };
+  /** Put a widget where it snapped, was dropped, or was moved to with the keyboard. */
+  const placeOnNotch = (source, target, isNew = false) => {
+    if (target.groupId) {
+      const group = row.find(item => item.id === target.groupId && item.type === 'group');
+      // An undo can take the group away while a widget is on its way to it.
+      if (!group) { notch.resync(); onFeedback?.('That group is no longer there.'); return false; }
+      if (isNew) addItem(source.type, source, target.groupId, {select: false});
+      else if (inGroup) moveItem(source.id, target.groupId);
+      else saveLayout(wholeLayout.filter(item => item !== source).map(item =>
+        item.id === target.groupId ? {...item, items: [...(item.items || []), {...source, notchZone: undefined, studioPosition: undefined, studioGap: undefined}]} : item));
+      // Something to fill in first: open the group, so its settings can be shown.
+      if (isNew && needsSetup(source)) { enterGroup(group.id); selectItem(source.id); }
+      onFeedback?.({text: `${isNew ? 'Added' : 'Moved'} ${widgetName(source)} ${isNew ? 'to' : 'into'} ${widgetName(group)}`, canUndo: true});
+      return true;
     }
+    if (inGroup) {
+      // Classic says how far along the bar it was dropped, the pieces say which widget it goes before.
+      const next = target.beforeId === undefined ? placeNotchDrop(items, source, {...target, zone: 'bar'}, placeOptions)
+        : placeInRow(items, source, items.find(item => item.id === target.beforeId), placeOptions);
+      if (!next) { onFeedback?.(NO_ROOM); return false; }
+      reorderItems(next);
+      return true;
+    }
+    const next = placeNotchDrop(wholeLayout, source, target, placeOptions);
+    if (!next) { onFeedback?.(NO_ROOM); return false; }
+    saveLayout(next);
+    return true;
   };
-  const syncLiveNotch = useEffectEvent(() => previewNotch(true));
-  useEffect(() => {
-    if (!notchBridge || groupPath.length > 0) return undefined;
-    const timer = setTimeout(() => { syncLiveNotch(); }, 90);
-    return () => clearTimeout(timer);
-  }, [notchBridge, profileId, draftSignature, dropRevision, groupPath.length]);
-
-  useEffect(() => {
-    if (!notchBridge) return;
-    notchBridge.postMessage({
-      action: 'selectHighlight',
-      studioId: effectiveNotchSelectedId || selectedItemId || null,
-    }).catch(() => {});
-  }, [notchBridge, effectiveNotchSelectedId, selectedItemId]);
-
-  const notchWidgetLabel = (item) =>
-    item?.title?.trim() || NOTCH_WING_LABELS[item?.type] || getElementDefinition(item?.type)?.label || item?.type || 'widget';
-  const contentScale = layoutContentScale(layoutCapacity, { submenu: groupPath.length > 0 }) || 1;
-
-  const duplicateRootItem = (studioId) => {
-    const source = rootItems.find(item => item.id === studioId);
+  const addToNotch = (source, target = snapFor(source.type)) => {
+    if (!placeOnNotch(source, target, true) || target.groupId) return;
+    if (needsSetup(source)) { setPickedId(null); selectItem(source.id); }
+    announceAdded(source, target.zone);
+  };
+  const addWidget = control => {
+    const type = control.template ? 'staticButton' : control.key;
+    if (onNotch) { addToNotch(createElement(type, control.template)); return; }
+    const added = addItem(type, control.template);
+    if (added) announceAdded(added);
+  };
+  const removeWidget = id => {
+    const removed = findWidget(id);
+    if (!removed) return;
+    if (inGroup || !onNotch) removeItem(id);
+    else {
+      saveLayout(wholeLayout.filter(item => item.id !== id));
+      if (selectedItemId === id) deselectItem();
+    }
+    setPickedId(null);
+    const lastSide = onNotch && !inGroup && removed.notchZone && !wholeLayout.some(item => item.notchZone && item.id !== id);
+    onFeedback?.({text: `Removed ${widgetName(removed)}${lastSide ? '. With nothing on either side, Brim shows its own widgets there' : ''}`, canUndo: true});
+  };
+  const zoneOf = item => ZONES.find(zone => zones[zone].includes(item)) || item.notchZone;
+  const duplicateWidget = id => {
+    const source = findWidget(id);
     if (!source) return;
-    const copy = duplicateControl(source);
-    if (source.notchZone) {
-      copy.notchZone = source.notchZone;
-      delete copy.position;
-      delete copy.studioPosition;
-      delete copy.studioGap;
-      const created = addItem(source.type, copy, null);
-      if (created) {
-        deselectItem();
-        setNotchSelectedId(created.id);
-        setDropRevision(v => v + 1);
-        onFeedback?.(`Duplicated "${notchWidgetLabel(source)}"`);
-      }
-      return;
-    }
-    if (isPrecise(barItems)) {
-      const scaledWidth = Math.ceil(contentFitWidth(copy) / contentScale);
-      const x = nextSpacedPosition(layoutItems, scaledWidth, spacingGap(barItems) ?? 4, {
-        dockPreferredWidth: dockPreview.preferredWidth,
-        contentScale,
-      });
-      if (x === null) {
-        onFeedback?.('Make space on the bar before duplicating this widget.');
-        return;
-      }
-      copy.studioPosition = x;
-    }
-    const created = addItem(source.type, copy, null);
-    if (created) {
-      deselectItem();
-      setNotchSelectedId(created.id);
-      setDropRevision(v => v + 1);
-      onFeedback?.(`Duplicated "${notchWidgetLabel(source)}"`);
-    }
-  };
-
-  const moveRootItemToZone = (studioId, zone) => {
-    if (!['leftWing', 'rightWing', 'bar'].includes(zone)) return;
-    const source = rootItems.find(item => item.id === studioId);
-    if (!source) return;
-    const currentZone = source.notchZone || 'bar';
-    if (currentZone === zone) return;
-    const fraction = zone === 'bar' ? 0.5 : 1;
-    const next = placeNotchDrop(rootItems, source, { zone, fraction }, {
-      dockPreferredWidth: dockPreview.preferredWidth,
-      contentScale,
-    });
-    if (!next) {
-      onFeedback?.('No room here. Move a widget or use Auto-place evenly.');
-      return;
-    }
-    reorderRootItems(next);
-    setNotchSelectedId(studioId);
-    setDropRevision(v => v + 1);
-    const destinationLabel = zone === 'leftWing' ? 'left wing' : zone === 'rightWing' ? 'right wing' : 'main bar';
-    onFeedback?.(`Moved "${notchWidgetLabel(source)}" to ${destinationLabel}`);
-  };
-
-  const handleNotchDirectAction = useEffectEvent(({ action, studioId, zone } = {}) => {
-    if (!studioId || !rootItems.some(item => item.id === studioId)) return;
-    if (action === 'edit') {
-      setNotchSelectedId(null);
-      selectItem(studioId);
-      return;
-    }
-    if (action === 'remove') {
-      const removed = rootItems.find(item => item.id === studioId);
-      removeItem(studioId);
-      setNotchSelectedId(null);
-      setDropRevision(v => v + 1);
-      onFeedback?.({ text: `Removed "${notchWidgetLabel(removed)}"`, canUndo: true });
-      return;
-    }
-    if (action === 'duplicate') {
-      duplicateRootItem(studioId);
-      return;
-    }
-    if (action === 'moveZone') {
-      moveRootItemToZone(studioId, zone);
-    }
-  });
-
-  const handleNotchDirectEvent = useEffectEvent((event) => {
-    if (!event || typeof event !== 'object') return;
-    const { type, studioId, target, zone } = event;
-    if (type === 'select') {
-      if (!studioId) {
-        setNotchSelectedId(null);
-        return;
-      }
-      if (rootItems.some(item => item.id === studioId)) {
-        deselectItem();
-        setNotchSelectedId(studioId);
-      }
-      return;
-    }
-    if (type === 'edit' || type === 'remove' || type === 'duplicate' || type === 'moveZone') {
-      handleNotchDirectAction({ action: type, studioId, zone });
-      return;
-    }
-    if (type === 'move' && studioId && target) {
-      const source = rootItems.find(item => item.id === studioId);
-      if (!source) return;
-      const next = placeNotchDrop(rootItems, source, target, { dockPreferredWidth: dockPreview.preferredWidth, contentScale });
-      if (!next) {
-        onFeedback?.('No room here. Move a widget or use Auto-place evenly.');
-        return;
-      }
-      reorderRootItems(next);
-      setNotchSelectedId(studioId);
-      setDropRevision(v => v + 1);
-    }
-  });
-
-  useEffect(() => {
-    if (!notchBridge) return undefined;
-    window.__brimNotchEvent = handleNotchDirectEvent;
-    window.__brimNotchDirectAction = handleNotchDirectAction;
-    return () => {
-      if (window.__brimNotchEvent === handleNotchDirectEvent) {
-        delete window.__brimNotchEvent;
-      }
-      if (window.__brimNotchDirectAction === handleNotchDirectAction) {
-        delete window.__brimNotchDirectAction;
-      }
-    };
-  }, [notchBridge]);
-
-  useEffect(() => {
-    if (!liveNotch || !effectiveNotchSelectedId || selectedItemId) return undefined;
-    const onKeyDown = (e) => {
-      if (!liveNotch || !effectiveNotchSelectedId || selectedItemId) return;
-      if (document.querySelector('dialog[open]')) return;
-      if (e.defaultPrevented || e.target?.isContentEditable || e.target?.closest?.('input,textarea,select,[contenteditable]')) return;
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        const removed = rootItems.find(item => item.id === effectiveNotchSelectedId);
-        removeItem(effectiveNotchSelectedId);
-        setNotchSelectedId(null);
-        setDropRevision(v => v + 1);
-        onFeedback?.({ text: `Removed "${notchWidgetLabel(removed)}"`, canUndo: true });
-      } else if (e.key === 'Escape') {
-        setNotchSelectedId(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [liveNotch, effectiveNotchSelectedId, selectedItemId, removeItem, rootItems, onFeedback]);
-
-  useEffect(()=>{
-    const cancel = () => {
-      if (dragToken.current) notchBridge?.postMessage({action:'cancel',id:dragToken.current}).catch(()=>{});
-      dragToken.current = null;
-    };
-    window.addEventListener('blur',cancel);
-    return ()=>{window.removeEventListener('blur',cancel);cancel();};
-  },[notchBridge,profileId]);
-
-  const handleDragStart = (event) => {
-    const { active } = event;
-    if (notchBridge && !groupPath.length && event.activatorEvent.type==='pointerdown' &&
-        active.data.current?.type!=='native-control-strip') {
-      const id = String(event.activatorEvent.timeStamp);
-      const data = active.data.current;
-      const source = data?.type === 'palette-item'
-        ? createElement(data.elementType, data.template)
-        : rootItems.find(item => item.id === active.id);
-      if (source) {
-        const {lanes} = notchBarGuide(barItems,source,{dockPreferredWidth:dockPreview.preferredWidth});
-        dragToken.current = id;
-        notchBridge.postMessage({action:'begin',id,lanes}).catch(()=>{});
-      }
-    }
-    setActiveId(active.id);
-    setActiveData(active.data.current || null);
-    if (active.data.current?.type === 'palette-item' || active.data.current?.type === 'native-control-strip') {
-      setActiveType('palette');
+    let copy;
+    if (onNotch) {
+      copy = createElement(source.type, duplicateControl(source));
+      const zone = zoneOf(source);
+      if (!placeOnNotch(copy, {zone, beforeId: zones[zone][zones[zone].indexOf(source) + 1]?.id ?? null}, true)) return;
+    } else if (source.notchZone) {
+      copy = addItem(source.type, {...duplicateControl(source), notchZone: source.notchZone}, null, {select: false});
     } else {
-      setActiveType('touchbar');
+      const placed = bar.copyOf(source);
+      if (!placed) return;
+      copy = addItem(source.type, placed, undefined, {select: false});
     }
+    pick(onNotch ? copy.id : null);
+    onFeedback?.({text: `Duplicated ${widgetName(source)}`, canUndo: true});
+  };
+  const moveByKey = (item, step) => {
+    const zone = zoneOf(item);
+    const list = zones[zone];
+    const index = list.indexOf(item);
+    let target;
+    // The widget beside the camera is not in a piece: it can only move toward the middle.
+    if (step < 0 && index > 0) target = {zone, beforeId: list[index - 1].id};
+    else if (index >= 0 && step > 0 && index < list.length - 1) target = {zone, beforeId: list[index + 2]?.id ?? null};
+    else {
+      const next = inGroup || !notch.fit.sides ? null : ZONES[ZONES.indexOf(zone) + step];
+      if (!next) return;
+      target = {zone: next, beforeId: step < 0 ? null : zones[next][0]?.id ?? null};
+    }
+    if (!placeOnNotch(item, target)) return;
+    if (target.zone !== zone) onFeedback?.({text: `Moved ${widgetName(item)} to the ${SECTION_NAMES[target.zone]}`, canUndo: true});
+  };
+  const sortWidgets = () => {
+    saveLayout(sortByType(wholeLayout, {...placeOptions, sides: notch.fit.sides}));
+    pick(null);
+    onFeedback?.({text: 'Sorted your widgets by type', canUndo: true});
   };
 
-  const finishDrag = async event => {
-    const id = dragToken.current;
-    if (!id || !notchBridge) {
-      handleDragEnd(event);
-      return;
+  const handleNotchEvent = ({type, studioId, target, zone}) => {
+    if (!editing) return;
+    if (type === 'select' && !studioId) { pick(null); return; }
+    const item = row.find(entry => entry.id === studioId);
+    if (!item) return;
+    if (type === 'pick') pick(studioId);
+    else if (type === 'select') openSettings(item);
+    else if (type === 'edit' && item.type === 'group' && item.items?.length) { setPickedId(null); enterGroup(item.id); }
+    else if (type === 'edit') { if (selectedItemId !== studioId) openSettings(item); }
+    else if (type === 'move' && target) {
+      if (placeOnNotch(item, target)) pick(target.groupId ? null : studioId);
+    } else if (type === 'moveZone' && ZONES.includes(zone) && zoneOf(item) !== zone) {
+      if (!placeOnNotch(item, {zone, beforeId: null})) return;
+      pick(studioId);
+      onFeedback?.({text: `Moved ${widgetName(item)} to the ${SECTION_NAMES[zone]}`, canUndo: true});
+    } else if (type === 'remove') removeWidget(studioId);
+    else if (type === 'duplicate') duplicateWidget(studioId);
+  };
+  const notch = useRealNotch({
+    live: liveNotch, shows: editing || Boolean(trial), lookOnly: Boolean(trial), items: shown, isGroup: showsGroup, groupPlace: showsGroup ? groupPlace(rootItems, groupPath) : [],
+    defaults: shown === wholeLayout && usesDefaultSides(rootItems) ? shown.filter(item => item.notchZone).map(item => String(item.id)) : [], layoutId: `${profileId}/${groupPath.join('/')}`,
+    highlightedId, onEvent: handleNotchEvent,
+  });
+  const warning = editing && isClassic && liveNotch && notch.fit.overflow.length
+    ? wingOverflowMessage(notch.fit.overflow) + ' Move a widget to the middle, or remove one.' : null;
+
+  const [menu, setMenu] = useState(null);
+  const [previewSliderId, setPreviewSliderId] = useState(null);
+  const openMenu = (event, itemId) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setMenu({x: event.clientX, y: event.clientY, itemId});
+  };
+  useEffect(() => {
+    if (!menu) return undefined;
+    const close = () => setMenu(null);
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [menu]);
+  const onKeyDown = useEffectEvent(event => {
+    // Escape puts down whatever is being dragged, and nothing more.
+    if (!editing || activeId || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (event.target.isContentEditable || event.target.closest?.('input,textarea,select,[contenteditable]')) return;
+    // Inside its settings, keys only count while no control there has the focus.
+    const bubble = event.target.closest?.('.bubble');
+    const isFree = !bubble || bubble === event.target;
+    const step = event.altKey && {ArrowLeft: -1, ArrowRight: 1}[event.key];
+    if ((event.key === 'Delete' || event.key === 'Backspace') && highlighted && isFree) {
+      event.preventDefault();
+      removeWidget(highlightedId);
+    } else if (step && highlighted && onNotch && isFree) {
+      event.preventDefault();
+      moveByKey(highlighted, step);
+    } else if (event.key === 'Enter' && highlighted && !selectedItemId && event.target === document.body) {
+      event.preventDefault();
+      openSettings(highlighted);
+    } else if (event.key === 'Escape') {
+      if (highlighted) pick(null);
+      else if (inGroup) leaveGroup();
+      setPreviewSliderId(null);
+      setMenu(null);
     }
-    // DnD Kit clears its refs during the asynchronous bridge round trip.
+  });
+  useEffect(() => {
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const dragged = useRef(null);
+  const [carrying, setCarrying] = useState(null);
+  const handleDragStart = event => {
     const {active} = event;
     const data = active.data.current;
-    const snapshot = {...event, active:{...active, data:{current:data}, rect:{current:{...active.rect.current}}}};
-    let target;
-    try { target = await notchBridge.postMessage({action:'finish',id}); }
-    catch { target = null; }
-    if (dragToken.current !== id) return;
-    dragToken.current = null;
-    if (['leftWing','rightWing','bar'].includes(target?.zone)) {
-      const source = data?.type === 'palette-item'
-        ? createElement(data.elementType, data.template)
-        : rootItems.find(item => item.id === active.id);
-      const next = source && placeNotchDrop(rootItems, source, target, {dockPreferredWidth:dockPreview.preferredWidth});
-      clearDrag();
-      if (!next) {
-        onFeedback('No room here. Move a widget or use Auto-place evenly.');
-        return;
-      }
-      setDropRevision(value=>value+1);
-      reorderRootItems(next);
-      selectItem(source.id);
-    } else handleDragEnd(snapshot);
+    setMenu(null);
+    pick(null);
+    setActiveId(active.id);
+    setActiveData(data || null);
+    setActiveType(data?.type === 'palette-item' || data?.type === 'native-control-strip' ? 'palette' : 'touchbar');
+    if (!onNotch || data?.type !== 'palette-item') return;
+    const source = paletteSource(data);
+    const home = snapFor(source.type);
+    dragged.current = {source, home};
+    setCarrying({name: data.label, place: inGroup ? 'group' : SECTION_NAMES[home.zone]});
+    notch.pickUp({
+      token: String(event.activatorEvent.timeStamp), item: source, name: data.label, symbol: data.icon, home,
+      groups: shown.filter(item => item.type === 'group').map(item => item.id),
+    });
+  };
+  const endDrag = () => {
+    dragged.current = null;
+    setCarrying(null);
+    clearDrag();
+  };
+  // Another app came forward mid-drag. The drag library has no way to be told, but it lets go on a resize.
+  useEffect(() => {
+    if (!activeId) return undefined;
+    const letGo = () => window.dispatchEvent(new Event('resize'));
+    window.addEventListener('blur', letGo);
+    return () => window.removeEventListener('blur', letGo);
+  }, [activeId]);
+  const finishDrag = async event => {
+    if (!onNotch) { dropOnBar(event); return; }
+    const carried = dragged.current;
+    if (!carried) { clearDrag(); return; }
+    // Let go: the Mac flies the widget into its place, or lets it fade when that was not the notch.
+    const target = await notch.putDown();
+    endDrag();
+    if (!target) {
+      if (!liveNotch) onFeedback?.('Turn on the notch to drag widgets to it, or click a widget to add it.');
+      return;
+    }
+    addToNotch(carried.source, target.groupId ? {groupId: target.groupId} : carried.home);
   };
 
-  const handleDragEnd = (event) => {
+  const dropOnBar = (event) => {
     const { active, over } = event;
     const positioned = isPrecise(barItems);
     const previewCanvas=document.getElementById('precise-touchbar-canvas');
@@ -486,9 +407,7 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
           studioPosition: undefined,
           studioGap: undefined,
         }, null);
-        if (newItem) {
-          selectItem(newItem.id);
-        }
+        if (newItem) announceAdded(newItem);
         clearDrag();return;
       }
       if (over) {
@@ -511,9 +430,7 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
           }
         }
         const newItem = addItem(elementType, {...template,...overrides}, positioned?undefined:target?.id);
-        if (newItem) {
-          selectItem(newItem.id);
-        }
+        if (newItem) announceAdded(newItem);
       }
       clearDrag();return;
     }
@@ -614,91 +531,71 @@ export function AppContent({dockPreviewOverride = null, layoutTools, onTutorial,
     clearDrag();
   };
 
-  const activeItem = activeType === 'touchbar'
-    ? (rootItems.find((item) => item.id === activeId) || items.find((item) => item.id === activeId))
-    : null;
-  const activeItemDef = activeItem ? getElementDefinition(activeItem.type) : null;
-  const activeItemOverlayTitle = activeItem
-    ? (activeItem.title || activeItemDef?.defaultTitle || NOTCH_WING_LABELS[activeItem.type] || activeItem.type)
-    : '';
-  const paletteIconKey = activeData?.iconKey || (activeId ? activeId.split(':').at(-1) : null);
-  const paletteItemDef = activeType === 'palette' && paletteIconKey ?
-    getElementDefinition(paletteIconKey) : null;
-  const paletteLabel = activeData?.label || (activeId?.startsWith('palette:custom:') ? activeId.slice(15, -12) : paletteItemDef?.label);
+  const activeItem = activeType === 'touchbar' ? findWidget(activeId) : null;
+  const selected = editing && selectedItemId ? findWidget(selectedItemId) : null;
+  const sideCount = rootItems.filter(item => item.notchZone).length;
+  const hiddenSides = surface === 'floating' && sideCount > 0;
 
-  return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={collisionDetection}
-      onDragStart={handleDragStart}
-      onDragEnd={finishDrag}
-      onDragCancel={()=>{
-        if (dragToken.current && notchBridge) notchBridge.postMessage({action:'cancel',id:dragToken.current}).catch(()=>{});
-        dragToken.current = null;
-        clearDrag();
-      }}
-    >
-      <div className="app" data-notch={!!liveNotch}>
-        <main className="app-main">
-          <div className="control-library"><Palette layoutTools={layoutTools} onTutorial={onTutorial} liveNotch={liveNotch} deviceMode={deviceMode} showNotchFeatures={showNotchFeatures}/></div>
-          {selectedItemId && (items.some(item => item.id === selectedItemId) || rootItems.some(item => item.id === selectedItemId && item.notchZone)) &&
-            <WidgetSheet dockPreferredWidth={dockPreview.preferredWidth} key={selectedItemId} warning={warning}/>}
-        </main>
-        <div className="touchbar-wrapper">
-          {warning && !selectedItemId && <p className="layout-warning" role="alert">{warning}</p>}
-          <TouchBar
-            liveNotch={liveNotch}
-            surface={surface} physicalTouchBar={physicalTouchBar}
-            showNotchFeatures={showNotchFeatures}
-            notchSelectedId={effectiveNotchSelectedId}
-            onFeedback={onFeedback}
-            onClearNotchSelection={() => {
-              const removed = effectiveNotchSelectedId && rootItems.find(item => item.id === effectiveNotchSelectedId);
-              setNotchSelectedId(null);
-              if (removed) {
-                setDropRevision(v => v + 1);
-                onFeedback?.({ text: `Removed "${notchWidgetLabel(removed)}"`, canUndo: true });
-              }
-            }}
-            previewing={previewing}
-            onPreview={notchBridge && (() => previewNotch(false))}
-            key={JSON.stringify([profileId,...groupPath])}
-            dockPreview={dockPreview}
-          />
-        </div>
+  // More than the screen can show: the notch scrolls, so offer to tidy up once per layout.
+  const [dismissedFull, setDismissedFull] = useState(null);
+  const isFull = editing && onNotch && !isClassic && !showsGroup && !selected && !activeId && !menu && notch.fit.excess > 0 && dismissedFull !== profileId;
+  const tucked = isFull ? groupLastWidgets(wholeLayout.filter(item => !item.notchZone), Math.max(3, Math.ceil(notch.fit.excess / 62) + 1),
+    inside => createElement('group', {items: inside, align: 'right'}), placeOptions) : null;
+  const makeGroup = () => {
+    saveLayout([...tucked.row, ...wholeLayout.filter(item => item.notchZone)]);
+    onFeedback?.({text: `Moved ${tucked.group.items.length} widgets into a group`, canUndo: true});
+  };
+  const pointer = onNotch ? {x: notch.anchorX} : undefined;
+
+  return <DndContext sensors={sensors} collisionDetection={collisionDetection} autoScroll={false}
+    onDragStart={handleDragStart} onDragEnd={finishDrag} onDragCancel={() => { notch.cancel(); endDrag(); }}>
+    <Backdrop width={onNotch ? 460 : 620} height={84}/>
+    <header className="studio-header" data-surface={surface} {...headerProps}>
+      <div className="header-side"><span className="brand"><WidgetSymbol name="notchProfile" size={30}/>Brim</span></div>
+      <NotchStrip tabs={tabs} tab={tab} onTab={onTab}/>
+      <div className="header-side header-actions">{header}</div>
+    </header>
+    {children}
+    {trial && !onNotch && <div className="trial-bar"><TrialProvider items={trial.items}>
+      <TrialBar key={trial.id} physicalTouchBar={physicalTouchBar} surface={surface} dockPreview={dockPreview} showWings={showsSides}/>
+    </TrialProvider></div>}
+    {editing && <main className="studio-page" data-surface={surface}>
+      <div className="studio-row">
+        <LayoutsList {...layouts}/>
+        <StudioTools bar={bar} onNotch={onNotch} showsPlacement={!onNotch || isClassic} onSort={onNotch && !inGroup ? sortWidgets : null}
+          wings={{count: hiddenSides ? 0 : sideCount, ...layouts.wings, available: showsSides}}/>
       </div>
-      <DragOverlay dropAnimation={null}>
-        {activeType === 'touchbar' && activeItem && (
-          <div className="touchbar-item-overlay">
-            <span className="touchbar-item-title">
-              {activeItemOverlayTitle}
-            </span>
-          </div>
-        )}
-        {activeType === 'palette' && activeId !== 'palette-native-control-strip' && (paletteLabel || paletteItemDef) && (
-          <div className="touchbar-item-overlay">
-            <span className="touchbar-item-title">
-              <ControlIcon type={paletteIconKey}/> {paletteLabel}
-            </span>
-          </div>
-        )}
-        {activeType === 'palette' && activeId === 'palette-native-control-strip' && (
-          <div className="touchbar-item-overlay">
-            <span className="touchbar-item-title native-control-strip-overlay-title">
-              <ControlIcon type="brightness" className="touchbar-icon" /> macOS Control Strip
-            </span>
-          </div>
-        )}
-      </DragOverlay>
-
-    </DndContext>
-  );
+      {onNotch && <NotchGuide off={notchOff} rows={showsGroup || !notch.fit.sides ? {bar: zones.bar} : {
+        leftWing: [zones.beside.left, ...zones.leftWing].filter(Boolean), bar: zones.bar, rightWing: [zones.beside.right, ...zones.rightWing].filter(Boolean),
+      }} highlighted={selected ? null : highlighted} litId={highlightedId} isDefault={highlighted && isDefault(highlighted)} carrying={carrying}
+        groupName={showsGroup ? groupNames.at(-1) : null} onLeaveGroup={leaveGroup} onFocus={id => { if (id !== selectedItemId) pick(id); }} onOpen={openSettings}/>}
+      {warning && <p className="layout-warning studio-warning" role="alert">{warning}</p>}
+      {onNotch && bar.placementError && <p className="layout-warning studio-warning" role="alert">{bar.placementError}</p>}
+      {!onNotch && <TouchBar bar={bar} surface={surface} showWings={showsSides && layouts.wings.open} dockPreview={dockPreview}
+        previewSliderId={previewSliderId} onCloseSlider={() => setPreviewSliderId(null)} onOpen={openSettings} onMenu={openMenu}/>}
+      {hiddenSides && <p className="bar-caption">{sideCount === 1 ? '1 widget sits' : `${sideCount} widgets sit`} beside the camera, so {sideCount === 1 ? 'it only shows' : 'they only show'} on the notch.</p>}
+    </main>}
+    {editing && <WidgetDrawer fills={onNotch} deviceMode={deviceMode} showNotchFeatures={showNotchFeatures} onAdd={addWidget}/>}
+    {selected && !activeId && <Bubble key={selected.id} anchor={`[data-tile-id="${CSS.escape(selected.id)}"]`} at={pointer} label={`${widgetName(selected)} settings`}
+      width={selected.actions?.[0]?.action === 'launchSession' || ['appButton', 'appBlock'].includes(selected.type) ? 380 : 330} onClose={deselectItem}>
+      <PropertiesPanel dockPreferredWidth={dockPreview.preferredWidth} warning={warning} onNotch={onNotch} look={look}
+        onRemove={removeWidget} onDuplicate={duplicateWidget}
+        onPreviewSlider={onNotch ? null : id => { deselectItem(); setPreviewSliderId(id); }}/>
+    </Bubble>}
+    {isFull && <FullBarBubble count={ZONES.reduce((sum, zone) => sum + zones[zone].length, 0)} canGroup={Boolean(tucked)}
+      onGroup={makeGroup} onClose={() => setDismissedFull(profileId)}/>}
+    {menu && <WidgetMenu at={menu} onClose={() => setMenu(null)} onEdit={selectItem} onDuplicate={duplicateWidget} onRemove={removeWidget}/>}
+    <DragOverlay dropAnimation={null}>
+      {activeItem && <div className="touchbar-item-overlay"><span className="touchbar-item-title">{widgetName(activeItem)}</span></div>}
+      {activeType === 'palette' && !notch.isCarrying && (activeId === 'palette-native-control-strip'
+        ? <div className="touchbar-item-overlay"><span className="touchbar-item-title"><ControlIcon type="brightness" className="touchbar-icon"/> macOS Control Strip</span></div>
+        : <div className="widget dragged-widget" data-pack={activeData?.pack}><span className="widget-icon"><WidgetSymbol name={activeData?.icon} size={34}/></span></div>)}
+    </DragOverlay>
+  </DndContext>;
 }
 
-export default function App() {
-  return (
-    <AppProvider>
-      <AppContent />
-    </AppProvider>
-  );
+/** The bar with a starter setup on it, for looking at only. */
+function TrialBar({physicalTouchBar, surface, dockPreview, showWings}) {
+  const bar = useBarLayout({physicalTouchBar, dockPreview});
+  return <TouchBar bar={bar} surface={surface} showWings={showWings} dockPreview={dockPreview} locked/>;
 }

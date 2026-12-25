@@ -12,6 +12,17 @@ extension Notification.Name {
 }
 
 final class MicMuteBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let isMuted = lastKnownMuted == true
+        readout.symbol = isMuted ? "mic.slash.fill" : "mic.fill"
+        readout.name = isMuted ? "Muted" : "Mic On"
+        readout.tint = isMuted ? .red : .accent
+        readout.kind = .toggle(isOn: isMuted)
+        readout.detail = isMuted ? "Click to unmute" : "Click to mute"
+        return readout
+    }
+
     private static let mutedBackgroundColor = NSColor.systemRed.withAlphaComponent(0.75)
     private static let listenerQueue = DispatchQueue(label: "nz.caylum.brim.micMute", qos: .utility)
 

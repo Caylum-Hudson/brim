@@ -9,6 +9,13 @@
 import Cocoa
 
 class InputSourceBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.image = image
+        readout.kind = title.isEmpty ? .action : .value(title)
+        return readout
+    }
+
     fileprivate var notificationCenter: CFNotificationCenter
     let buttonSize = NSSize(width: 21, height: 21)
 

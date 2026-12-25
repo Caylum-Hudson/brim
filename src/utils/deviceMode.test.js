@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDeviceModeState, selectDeviceMode } from './deviceMode.js';
+import { parseDeviceModeState, previewSurface, selectDeviceMode } from './deviceMode.js';
 
 test('fresh device defaults to notch features visible until Touch Bar is selected', () => {
   assert.deepEqual(parseDeviceModeState(null, null), {
@@ -39,4 +39,13 @@ test('choosing Notch enables notch features and allows explicit hiding in Settin
     showNotchFeatures: false,
     hasChosenDevice: true,
   });
+});
+
+test('the editor follows what is on screen, and the chosen Mac while nothing is', () => {
+  const at = options => previewSurface({native: true, simulator: true, mode: 'notch', deviceMode: 'notch', ...options});
+  assert.equal(at({}), 'notch');
+  assert.equal(at({mode: 'bottom'}), 'floating');
+  assert.equal(at({simulator: false}), 'notch');
+  assert.equal(at({simulator: false, deviceMode: 'touchbar'}), 'touchbar');
+  assert.equal(at({native: false, deviceMode: 'touchbar'}), 'touchbar');
 });

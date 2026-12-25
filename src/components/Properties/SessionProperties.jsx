@@ -1,3 +1,4 @@
+import DisclosureChevron from '../DisclosureChevron';
 import {useEffect,useRef,useState} from 'react';
 import {normalizeSession,sessionError} from '../../utils/launchSession';
 import {useRuntimePermissions} from '../../context/useRuntimePermissions';
@@ -125,7 +126,7 @@ export default function SessionProperties({item,updateItem}) {
       <input type="checkbox" checked={newDesktop} onChange={e=>change({newDesktop:e.target.checked || undefined})}/>
     </label>
     {newDesktop && <>
-      <p>Creates a Space in Mission Control before launching. Existing windows may stay on their original Desktop. Leave the rest blank for a New Desktop button.</p>
+      <p>Makes a new Desktop first, then opens everything there. Windows that are already open may stay where they are. Leave the rest empty to only make a new Desktop.</p>
       {native && accessibilityAccess === false && <button type="button" disabled={busy} onClick={()=>run(()=>request('keyboard-permission',{}))}>Allow Accessibility…</button>}
     </>}
     <div className="session-heading"><strong>Apps · {apps.length}/12</strong>
@@ -152,7 +153,7 @@ export default function SessionProperties({item,updateItem}) {
     {apps.map(id=><AppRow key={id} id={id} native={native} remove={()=>change(current=>({apps:current.apps.filter(app=>app!==id)}))}/>)}
     <label className="property-label">Websites · {websiteCount}/20
       <textarea rows={4} spellCheck="false" value={websitesValue}
-        placeholder={'https://learn.canterbury.ac.nz\nhttps://www.youtube.com'}
+        placeholder={'https://www.apple.com\nhttps://www.youtube.com'}
         onChange={e=>{
           const text = e.target.value;
           const nextSites = text.split('\n').map(site=>site.trim()).filter(Boolean);
@@ -182,8 +183,8 @@ export default function SessionProperties({item,updateItem}) {
         }}/>
     </label>
     {native && <button type="button" disabled={busy} onClick={()=>run(pickShortcut)}>Choose from Shortcuts…</button>}
-    <details>
-      <summary>Focus, notifications & battery</summary>
+    <details className="property-more">
+      <summary>Focus, notifications and battery<DisclosureChevron/></summary>
       <ol>
         <li>In Shortcuts, create a shortcut named e.g. “Study time”.</li>
         <li>Add <b>Set Focus</b>. Turn on Do Not Disturb or Work for your chosen duration. Choose allowed people and apps in System Settings → Focus.</li>
@@ -197,6 +198,6 @@ export default function SessionProperties({item,updateItem}) {
     {native ? <button type="button" className="session-test" disabled={!!problem || busy}
       onClick={()=>run(()=>request('session-test',normalizeSession(latestRef.current.session)))}>Review & run…</button>
       : <p>Use the Mac app to choose apps and run sessions.</p>}
-    <p>Apply & Save to put this on the bar. The first run asks for approval on this Mac.</p>
+    <p>Choose Apply to use this. Brim asks for your approval the first time it runs.</p>
   </section>;
 }

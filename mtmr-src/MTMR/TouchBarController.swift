@@ -171,16 +171,23 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     struct StudioNavigationSnapshot {
         let items: [BarItemDefinition]
         let groupPath: [String]
+        let timerPlace: String
     }
     var navigationStack: [StudioNavigationSnapshot] = []
     private(set) var studioGroupPath: [String] = []
+    /// The groups that are open, by their order in the layout, such as "group-0.group-1.".
+    /// Timers inside a group count from there, so none shares a countdown with one outside it.
+    private var timerPlace = ""
+    private var groupPlaces: [NSTouchBarItem.Identifier: String] = [:]
     func resetStudioNavigation() {
         navigationStack = []
         studioGroupPath = []
+        timerPlace = ""
     }
-    func enterSubmenu(_ items: [BarItemDefinition], studioId: String? = nil) {
+    func enterSubmenu(_ items: [BarItemDefinition], studioId: String? = nil, timerPlace place: String? = nil) {
         guard AppSettings.touchBarEnabled else { return }
-        navigationStack.append(StudioNavigationSnapshot(items:jsonItems,groupPath:studioGroupPath))
+        navigationStack.append(StudioNavigationSnapshot(items:jsonItems,groupPath:studioGroupPath,timerPlace:timerPlace))
+        timerPlace = place ?? timerPlace
         if let studioId { studioGroupPath.append(studioId) }
         let back = BarItemDefinition(type: .staticButton(title: "‹ Back"), actions: [Action(trigger:.singleTap,value:.custom(closure:{ [weak self] in self?.leaveSubmenu() }))], action:.none, legacyLongAction:.none, additionalParameters:[.align:.align(.left),.width:.width(54)])
         createAndUpdatePreset(newJsonItems:[back] + items, navigating: true)
@@ -188,10 +195,13 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     func leaveSubmenu() {
         if let previous = navigationStack.popLast() {
             studioGroupPath = previous.groupPath
+            timerPlace = previous.timerPlace
             createAndUpdatePreset(newJsonItems:previous.items, navigating: true)
         }
     }
     var itemDefinitions: [NSTouchBarItem.Identifier: BarItemDefinition] = [:]
+    /// The timers of the layout in use, in order.
+    private var timerKeys: [String] = []
     private var pomodoroPersistenceKeys: [NSTouchBarItem.Identifier: String] = [:]
     var items: [NSTouchBarItem.Identifier: NSTouchBarItem] = [:]
     var leftIdentifiers: [NSTouchBarItem.Identifier] = []
@@ -199,8 +209,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var rightIdentifiers: [NSTouchBarItem.Identifier] = []
     var leftWingIdentifiers: [NSTouchBarItem.Identifier] = []
     var rightWingIdentifiers: [NSTouchBarItem.Identifier] = []
-    private var leftWingItems: [NSTouchBarItem] = []
-    private var rightWingItems: [NSTouchBarItem] = []
+    private(set) var leftWingItems: [NSTouchBarItem] = []
+    private(set) var rightWingItems: [NSTouchBarItem] = []
     var basicViewIdentifier = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollView.".appending(UUID().uuidString))
     var basicView: BasicView?
     private var simulatorInstance: StudioSimulator?
@@ -221,6 +231,14 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         simulatorInstance?.refreshPalette()
     }
 
+    /// Rebuilds the row for the new look, then opens the notch for a moment to show it.
+    func showLook() {
+        guard AppSettings.touchBarEnabled, AppSettings.simulatorEnabled, AppSettings.simulatorMode == "notch" else { return }
+        basicView = nil
+        updateActiveApp()
+        simulatorInstance?.revealEditorPreview(animated: true)
+    }
+
     var editorNotch: StudioSimulator? {
         guard AppSettings.touchBarEnabled, AppSettings.simulatorEnabled,
               AppSettings.simulatorMode == "notch" else { return nil }
@@ -230,15 +248,32 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     // Never write a preview to the workspace. A new preset (including Apply
     // & Save or a profile switch) supersedes the pending restoration.
     private var editorPreviewID: UUID?
+    private var isLoadingEditorPreview = false
     var isPreviewingEditorLayout: Bool { editorPreviewID != nil }
 
-    func previewEditorLayout(_ items: [[String:Any]], persistent: Bool = false) -> Bool {
+    /// Studio is showing what is inside one group. It has a single row and no sides.
+    private(set) var previewsGroup = false
+    private var previewTimerPlace = ""
+    /// Brim's own side widgets, shown until a layout has some. They have nothing to set.
+    private(set) var defaultWidgetIds: Set<String> = []
+
+    /// `groupPlace` says which group is open, each by its order among the groups beside it.
+    func previewEditorLayout(_ items: [[String:Any]], persistent: Bool = false, isGroup: Bool = false, groupPlace: [Int] = [], defaults: Set<String> = []) -> Bool {
+        // A group left open on the notch must not keep Studio out.
+        if persistent, editorNotch?.heldOpenForStudio == true { resetStudioNavigation() }
         guard let panel = editorNotch, navigationStack.isEmpty,
               StudioStore.shared.validates(items),
               let data = try? JSONSerialization.data(withJSONObject: items),
               data.count <= 10_000_000, let definitions = data.barItemDefinitions(),
               (!definitions.isEmpty || persistent) else { return false }
+        isLoadingEditorPreview = true
+        previewsGroup = isGroup
+        previewTimerPlace = groupPlace.map { "group-\($0)." }.joined()
+        defaultWidgetIds = defaults
+        panel.isRebuildingLayout = true
         createAndUpdatePreset(newJsonItems: definitions)
+        panel.isRebuildingLayout = false
+        isLoadingEditorPreview = false
         let id = UUID()
         editorPreviewID = id
         if persistent && panel.heldOpenForStudio {
@@ -251,6 +286,24 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             }
         }
         return true
+    }
+
+    var groupStudioIds: Set<String> {
+        Set(itemDefinitions.values.compactMap { definition in
+            if case .group = definition.type { return definition.studioId }
+            return nil
+        })
+    }
+
+    /// A widget picked up in Studio, made only to see how it will look and how much room it needs.
+    func carriedItem(_ json: [String: Any]) -> (item: NSTouchBarItem?, identity: NotchIdentity)? {
+        guard StudioStore.shared.validates([json]), let data = try? JSONSerialization.data(withJSONObject: [json]),
+              let definition = data.barItemDefinitions()?.first else { return nil }
+        switch definition.type {
+        // These ask for access, or go online, as soon as they exist.
+        case .upnext, .weather, .yandexWeather, .currency: return (nil, definition.notchIdentity)
+        default: return (createItem(forIdentifier: .init("studio.carried.\(UUID().uuidString)"), definition: definition), definition.notchIdentity)
+        }
     }
 
     /// Maps a live view inside the simulator back to its Studio editor ID and zone.
@@ -310,10 +363,14 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         setupControlStripPresence()
         simulatorInstance?.syncHotKey()
         (NSApp.delegate as? AppDelegate)?.createMenu()
+        DesignerWindowController.shared.notchAvailabilityChanged()
     }
 
     func applySimulatorPreferences(animateReveal: Bool = false) {
-        defer { (NSApp.delegate as? AppDelegate)?.createMenu() }
+        defer {
+            (NSApp.delegate as? AppDelegate)?.createMenu()
+            DesignerWindowController.shared.notchAvailabilityChanged()
+        }
         guard AppSettings.simulatorEnabled, AppSettings.touchBarEnabled else {
             simulatorInstance?.clear()
             return
@@ -379,6 +436,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             editorPreviewID = nil
             resetStudioNavigation()
         }
+        if !isLoadingEditorPreview { previewsGroup = false }
         cancelExpandedNativeSlider(restorePreviousBar: false)
         if !AppSettings.simulatorEnabled, let oldBar = self.touchBar {
             dismissSystemModal(oldBar)
@@ -389,6 +447,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         jsonItems = newJsonItems
         itemDefinitions = [:]
         pomodoroPersistenceKeys = [:]
+        groupPlaces = [:]
         leftIdentifiers = []
         centerIdentifiers = []
         rightIdentifiers = []
@@ -402,6 +461,31 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         loadItemDefinitions(jsonItems: jsonItems)
 
         updateActiveApp()
+        syncLiveWidgets()
+    }
+
+    /// Set at launch. Self-tests leave it off so they never read the clipboard.
+    static var runsLiveWidgets = false
+
+    /// Clipboard history and Keep Awake outlive layout changes. This stops them
+    /// once neither the current layout nor any saved one includes their widget.
+    private func syncLiveWidgets() {
+        guard Self.runsLiveWidgets else { return }
+        var showsClipboard = false
+        var showsKeepAwake = false
+        for definition in itemDefinitions.values {
+            if case .notchClipboard = definition.type { showsClipboard = true }
+            if case .notchKeepAwake = definition.type { showsKeepAwake = true }
+        }
+        let usesClipboard = showsClipboard || StudioStore.shared.savedLayoutsContain("notchClipboard")
+        if usesClipboard && AppSettings.touchBarEnabled {
+            NotchClipboardHistory.shared.startWatching()
+        } else {
+            NotchClipboardHistory.shared.stopWatching(forgetting: !usesClipboard)
+        }
+        if !showsKeepAwake, !StudioStore.shared.savedLayoutsContain("notchKeepAwake") {
+            KeepAwakeSession.shared.widgetWasRemoved()
+        }
     }
 
     func didItemsChange(prevItems: [NSTouchBarItem.Identifier: NSTouchBarItem]) -> Bool {
@@ -443,6 +527,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             let frames = preciseFrames(definitions)
             basicView = BasicView(identifier:basicViewIdentifier,items:visibleIdentifiers.compactMap { items[$0] },frames:frames,frameProvider:{ [weak self] preferredWidths in self?.preciseFrames(definitions,preferredContentWidths:preferredWidths) ?? frames })
             if let positionedView = basicView?.view as? StudioPositionedView {
+                positionedView.isPlacedByHand = StudioLayout.precise(definitions)
                 for (index, identifier) in visibleIdentifiers.enumerated() {
                     if let item = items[identifier] as? CustomButtonTouchBarItem {
                         positionedView.attachContentWidthItem(item, at:index)
@@ -498,6 +583,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func refreshFrontmostLayout() {
+        guard !isHeldByStudio else { return }
         let bundleIdentifier = frontmostApplicationIdentifier
         guard let items = selectedRuntimeItems(bundleIdentifier:bundleIdentifier) else {
             updateActiveApp()
@@ -534,7 +620,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             dismissSystemModal(bar)
         }
         updateControlStripPresence()
+        syncLiveWidgets()
         (NSApp.delegate as? AppDelegate)?.createMenu()
+        DesignerWindowController.shared.notchAvailabilityChanged()
     }
 
     func updateActiveApp() {
@@ -550,7 +638,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             dismissTouchBar()
         } else {
             prepareTouchBar()
-            if touchBarContainsAnyItems() {
+            if touchBarContainsAnyItems() || (isLoadingEditorPreview && AppSettings.simulatorEnabled) {
                 presentTouchBar()
             } else {
                 dismissTouchBar()
@@ -582,8 +670,13 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         return !items.isEmpty
     }
 
+    /// Studio is in front and the notch belongs to the layout being edited. Saving, or another
+    /// app coming forward, must not swap that for the layout in use. It returns when Studio lets go.
+    private var isHeldByStudio: Bool { editorPreviewID != nil && simulatorInstance?.heldOpenForStudio == true }
+
     func reloadStandardConfig() {
         focusDebouncer.cancel()
+        guard !isHeldByStudio else { return syncLiveWidgets() }
         if let items = selectedRuntimeItems(bundleIdentifier:frontmostApplicationIdentifier) {
             lastFocusConfigurationSignature = focusConfigurationSignature(bundleIdentifier: frontmostApplicationIdentifier)
             createAndUpdatePreset(newJsonItems:items)
@@ -627,14 +720,30 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             NSTouchBarItem.Identifier(item.type.identifierBase.appending(time + "--" + UUID().uuidString))
         }
 
-        for (index, item) in mainDefs.enumerated() {
-            let identifier = makeIdentifier(for: item)
-            if case .pomodoro(workTime: _, restTime: _) = item.type {
-                // Keep runtime identifiers ephemeral for Touch Bar change checks;
-                // timer persistence uses a separate, profile-scoped identity.
-                let identity = item.studioId ?? "position-\(index)"
-                pomodoroPersistenceKeys[identifier] = "\(StudioStore.shared.activeProfile).\(identity)"
+        // Keep runtime identifiers ephemeral for Touch Bar change checks; timer persistence
+        // uses a separate, profile-scoped identity. Studio gives every previewed widget an ID that
+        // saved layouts do not have, so a preview finds the running timers by counting them:
+        // the first is still the first wherever it has been moved to.
+        let place = isLoadingEditorPreview ? previewTimerPlace : timerPlace
+        var timers = 0, groups = 0
+        var savedKeys: [String] = []
+        func rememberTimer(_ item: BarItemDefinition, _ identifier: NSTouchBarItem.Identifier) {
+            if case .group = item.type {
+                groupPlaces[identifier] = "\(place)group-\(groups)."
+                groups += 1
             }
+            guard case .pomodoro(workTime: _, restTime: _) = item.type else { return }
+            let own = "\(StudioStore.shared.activeProfile).\((isLoadingEditorPreview ? nil : item.studioId) ?? "\(place)position-\(timers)")"
+            let key = isLoadingEditorPreview && place.isEmpty && timerKeys.indices.contains(timers) ? timerKeys[timers] : own
+            timers += 1
+            savedKeys.append(key)
+            pomodoroPersistenceKeys[identifier] = key
+        }
+        defer { if !isLoadingEditorPreview, navigationStack.isEmpty { timerKeys = savedKeys } }
+
+        for item in mainDefs {
+            let identifier = makeIdentifier(for: item)
+            rememberTimer(item, identifier)
             itemDefinitions[identifier] = item
             if item.align == .left {
                 leftIdentifiers.append(identifier)
@@ -649,12 +758,14 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
         for item in leftWingDefs {
             let identifier = makeIdentifier(for: item)
+            rememberTimer(item, identifier)
             itemDefinitions[identifier] = item
             leftWingIdentifiers.append(identifier)
         }
 
         for item in rightWingDefs {
             let identifier = makeIdentifier(for: item)
+            rememberTimer(item, identifier)
             itemDefinitions[identifier] = item
             rightWingIdentifiers.append(identifier)
         }
@@ -670,7 +781,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
 
         if AppSettings.simulatorEnabled {
-            if leftWingIdentifiers.isEmpty && rightWingIdentifiers.isEmpty {
+            if previewsGroup {
+                leftWingItems = []
+                rightWingItems = []
+            } else if leftWingIdentifiers.isEmpty && rightWingIdentifiers.isEmpty {
                 if navigationStack.isEmpty || (leftWingItems.isEmpty && rightWingItems.isEmpty) {
                     let dateFormatter = DateFormatter()
                     dateFormatter.dateFormat = "HH-mm-ss"
@@ -687,6 +801,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             } else {
                 leftWingItems = leftWingIdentifiers.compactMap { items[$0] }
                 rightWingItems = rightWingIdentifiers.compactMap { items[$0] }
+            }
+            for item in leftWingItems {
+                guard let item = item as? CustomButtonTouchBarItem, item.notchIdentity == nil else { continue }
+                item.notchIdentity = (item is NotchPinBarItem ? ItemType.notchPin : .notchProfile).notchIdentity
             }
         } else {
             leftWingItems = []
@@ -886,8 +1004,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case let .group(items: items):
             if AppSettings.simulatorEnabled {
                 let button = CustomButtonTouchBarItem(identifier:identifier,title:"Group")
+                let place = groupPlaces[identifier]
                 button.actions.append(ItemAction(trigger:.singleTap) { [weak self] in
-                    self?.enterSubmenu(items,studioId:item.studioId)
+                    self?.enterSubmenu(items,studioId:item.studioId,timerPlace:place)
                 })
                 barItem = button
             } else {
@@ -962,6 +1081,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
         if case let .background(color)? = item.additionalParameters[.background], let item = barItem as? CustomButtonTouchBarItem {
             item.backgroundColor = color
+            item.notchFill = color
         }
         let autoFitMonitor: Bool = {
             guard case .systemMonitor(metrics: _) = item.type,
@@ -987,6 +1107,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                 }
             }
         }
+        (barItem as? CustomButtonTouchBarItem)?.notchIdentity = item.notchIdentity
         return barItem
     }
 

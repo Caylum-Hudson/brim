@@ -51,6 +51,14 @@ enum StudioMain {
             StudioControlChecks.renderNativeAudit(to: CommandLine.arguments[index + 1])
             return
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--render-pieces"), CommandLine.arguments.count > index + 1 {
+            NotchPieceChecks.render(to: CommandLine.arguments[index + 1])
+            return
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--film-carry"), CommandLine.arguments.count > index + 1 {
+            NotchPieceChecks.film(to: CommandLine.arguments[index + 1])
+            return
+        }
         if CommandLine.arguments.contains("--self-test") {
             precondition(StudioStore.safeRegex("Safari|Music") != nil)
             precondition(StudioStore.safeRegex("(a+)+$") == nil)

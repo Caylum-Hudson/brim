@@ -10,6 +10,16 @@ import Cocoa
 import CoreLocation
 
 class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        if image != nil { readout.image = image }
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        readout.kind = text.contains(where: \.isNumber) ? .value(text) : .action
+        if case .action = readout.kind, !text.isEmpty { readout.name = text }
+        readout.detail = view.toolTip
+        return readout
+    }
+
     private let activity: NSBackgroundActivityScheduler
     private let unitsStr = "°C"
     private let iconsSource = [

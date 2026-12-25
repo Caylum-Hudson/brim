@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {sessionButton} from './launchSession.js';
 import {duplicateControl} from './jsonGenerator.js';
 import {contentFitWidth, nextSpacedPosition} from './positionLayout.js';
-import {notchBarGuide, notchPreviewItems, placeNotchDrop, wingSignature, wingOverflowMessage} from './notchDrop.js';
+import {barOrder, groupLastWidgets, notchBarGuide, notchZones, placeInRow, notchPreviewItems, placeNotchDrop, wingOverflowMessage} from './notchDrop.js';
 import {ActionTypes, appReducer, initialState} from '../context/appReducer.js';
 
 const a = {id:'a',type:'staticButton',notchZone:'rightWing'};
@@ -55,10 +55,7 @@ test('the highlighted intervals reflect configured spacing and available room',(
   assert.equal(placeNotchDrop(bar,{...key,id:'new'},{zone:'bar',fraction:.08}).at(-1).studioPosition,272);
 });
 
-test('overflow state follows the wings across unrelated edits',()=>{
-  assert.equal(wingSignature([a,key]),wingSignature([a,{...key,width:140}]));
-  assert.notEqual(wingSignature([a,key]),wingSignature([{...a,width:140},key]));
-  assert.notEqual(wingSignature([a,b]),wingSignature([b,a]));
+test('the overflow message names the side that is too full',()=>{
   assert.equal(wingOverflowMessage([]),null);
   assert.match(wingOverflowMessage(['right']),/right wing/);
 });
@@ -113,4 +110,50 @@ test('live-notch duplicate clears editor modal selection and profile switch clea
   const afterSwitch = appReducer(afterRemove, {type:'PROFILE_SWITCH', payload:'other'});
   assert.equal(afterSwitch.history.past.length, 0);
   assert.equal(afterSwitch.selectedItemId, null);
+});
+
+test('the notch places widgets by order, whatever the row looked like before',()=>{
+  const left = {id:'l',type:'staticButton',width:80,align:'left'};
+  const right = {id:'r',type:'staticButton',width:80,align:'right'};
+  const added = {id:'n',type:'staticButton',width:80,align:'center'};
+  const order = list => ids(barOrder(list.filter(item=>!item.notchZone)));
+  assert.deepEqual(order(placeNotchDrop([left,a,right],added,{zone:'bar',index:1,count:2,fraction:.5})),['l','n','r']);
+  assert.deepEqual(order(placeNotchDrop([left,right],added,{zone:'bar',beforeId:'l'})),['n','l','r']);
+  assert.deepEqual(order(placeNotchDrop([left,right],left,{zone:'bar',beforeId:null})),['r','l']);
+  assert.equal(placeNotchDrop([left,a,right],added,{zone:'bar',beforeId:null}).filter(item=>item.notchZone).length,1);
+  assert.deepEqual(ids(placeNotchDrop([a,b,key],key,{zone:'rightWing',beforeId:'b'})),['a','key','b']);
+});
+
+test('a hand-placed row keeps its positions when there is room and spreads out when there is not',()=>{
+  const at = (id,studioPosition,width=80) => ({id,type:'staticButton',width,studioPosition});
+  const roomy = placeInRow([at('x',0),at('y',400)],{id:'n',type:'staticButton',width:80},at('y'));
+  assert.deepEqual(roomy.map(item=>[item.id,item.studioPosition]),[['x',0],['y',400],['n',84]]);
+  const tight = placeInRow([at('x',0),at('y',84)],{id:'n',type:'staticButton',width:80},at('y'));
+  assert.deepEqual(ids(barOrder(tight)),['x','n','y']);
+  const full = placeInRow([at('x',0,600),at('y',600,480)],{id:'n',type:'staticButton',width:300},at('y'));
+  assert.deepEqual(ids(barOrder(full)),['x','n','y']);
+  assert.ok(full.every(item=>item.studioPosition>=0 && item.studioPosition<=1085));
+});
+
+test('the setup name and the clock sit beside the camera, not in a piece', () => {
+  const profile = {id: 'p', type: 'notchProfile', notchZone: 'leftWing'};
+  const pin = {id: 'pin', type: 'notchPin', notchZone: 'leftWing'};
+  const clock = {id: 'c', type: 'timeButton', notchZone: 'rightWing'};
+  const shelf = {id: 's', type: 'notchFileShelf', notchZone: 'rightWing'};
+  const zones = notchZones([profile, pin, clock, shelf]);
+  assert.deepEqual([zones.beside.left?.id, zones.beside.right?.id], ['p', 'c']);
+  assert.deepEqual(zones.leftWing.map(item => item.id), ['pin']);
+  assert.deepEqual(zones.rightWing.map(item => item.id), ['s']);
+  // The Mac reports a place among the widgets it draws in the piece.
+  const next = placeNotchDrop([profile, pin, clock, shelf], {id: 'n', type: 'notchMirror'}, {zone: 'leftWing', index: 0, count: 1, fraction: 0});
+  assert.deepEqual(next.filter(item => item.notchZone === 'leftWing').map(item => item.id), ['p', 'n', 'pin']);
+});
+
+test('a crowded row tucks its last widgets into one group and keeps the clock out', () => {
+  const row = ['a', 'b', 'c', 'd'].map(id => ({id, type: 'staticButton', align: 'left', width: 60}));
+  row.push({id: 'time', type: 'timeButton', align: 'right', width: 60});
+  const {row: next, group} = groupLastWidgets(row, 2, items => ({id: 'g', type: 'group', align: 'center', items}));
+  assert.deepEqual(group.items.map(item => item.id), ['c', 'd']);
+  assert.deepEqual(barOrder(next).map(item => item.id), ['a', 'b', 'g', 'time']);
+  assert.equal(groupLastWidgets(row.slice(-1), 2, items => ({id: 'g', type: 'group', items})), null);
 });

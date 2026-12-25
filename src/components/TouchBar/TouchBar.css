@@ -1,10 +1,4 @@
-/* TouchBar Container */
-.touchbar-container {
-  padding: 12px var(--edge);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
+
 
 /* TouchBar Frame (MacBook-like appearance) */
 .touchbar-frame {
@@ -33,27 +27,14 @@
   overflow: hidden;
   border-radius: 3px;
 }
-
-.preview-calibration-control {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 6px 12px;
-  margin-top: 12px;
-  color: var(--studio-text, #e8e8ef);
-  font-size: 12px;
-}
-.preview-calibration-control span { color: var(--studio-muted, #aaa); font-variant-numeric: tabular-nums; }
-.preview-calibration-control input { grid-column: 1 / -1; width: 100%; }
-.preview-calibration-control small { grid-column: 1 / -1; color: var(--studio-muted, #aaa); line-height: 1.45; }
 div.touchbar-frame.preview-projected { padding: 0; }
 div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: none; }
 
 .touchbar-frame.drag-over {
-  border-color: var(--notch-rim, #83f5d6);
+  border-color: var(--rim);
   box-shadow:
     0 2px 10px rgba(0, 0, 0, 0.5),
-    0 0 15px color-mix(in srgb, var(--notch-rim, #83f5d6) 35%, transparent),
+    0 0 15px color-mix(in srgb, var(--rim) 35%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
@@ -67,22 +48,6 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   overflow-x: auto;
   overflow-y: hidden;
 }
-
-/* TouchBar Items Container */
-.touchbar-items {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  padding: 4px 6px;
-  min-height: 36px;
-  flex: 1;
-}
-
-/* Alignment sections */
-.touchbar-section { display: flex; align-items: center; gap: 4px; }
-.touchbar-section-left { flex: 0 0 auto; order: 1; }
-.touchbar-section-center { flex: 1; order: 2; justify-content: center; }
-.touchbar-section-right { flex: 0 0 auto; order: 3; margin-left: auto; }
 
 /* Empty State */
 .touchbar-empty {
@@ -128,7 +93,7 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
 
 .touchbar-item.selected {
   box-shadow:
-    0 0 0 2px var(--notch-rim, #83f5d6),
+    0 0 0 2px var(--rim),
     0 0.5px 1px rgba(0, 0, 0, 0.3),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
 }
@@ -167,12 +132,10 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   object-fit: contain;
   filter: brightness(1.1);
 }
-.image-placeholder { font-size: 14px; }
 
 /* ============================================
    TYPE-SPECIFIC STYLES
    ============================================ */
-
 .touchbar-item.type-escape { min-width: 54px; padding: 4px 12px; }
 .touchbar-item.type-escape .touchbar-item-title {
   font-size: 11px;
@@ -223,14 +186,11 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
 .touchbar-item.type-play { min-width: 40px; }
 
 .touchbar-item.type-battery { min-width: 50px; padding: 4px 8px; gap: 3px; }
-.battery-icon { font-size: 11px; }
-.battery-percentage { font-size: 11px; font-weight: 500; color: #e0e0e0; }
 
 .touchbar-item.type-timeButton { min-width: 50px; padding: 4px 10px; }
 
 /* A visual-only model of macOS's native Control Strip, kept beside the custom layout. */
-.touchbar-frame.with-control-strip,
-.control-strip-full-frame { box-sizing: border-box; width: 100%; max-width: 1085px; }
+.touchbar-frame.with-control-strip { box-sizing: border-box; width: 100%; max-width: 1085px; }
 
 .touchbar-screen.with-control-strip,
 .control-strip-full-screen {
@@ -267,9 +227,9 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   box-shadow: none;
 }
 .control-strip-widget-slot .control-strip-compact:focus-within {
-  outline: 2px solid var(--notch-rim, var(--studio-accent));
+  outline: 2px solid var(--rim);
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--notch-rim, var(--studio-accent)) 24%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--rim) 24%, transparent);
 }
 .control-strip-remove {
   position: absolute !important;
@@ -315,8 +275,6 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   color: #eee8ff;
   box-shadow: inset 0 0 0 1px #b69af844;
 }
-.control-strip-stage-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.control-strip-stage-header .expanded-slider-caption { flex: 1; }
 
 .control-strip-compact {
   display: flex;
@@ -421,13 +379,6 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   gap: clamp(1px, 0.5vw, 8px);
   min-width: 0;
 }
-.control-strip-preview-note {
-  flex: 0 0 auto;
-  color: #9ca3af;
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
 
 @media (max-width: 760px) {
   .control-strip-compact { flex-basis: 144px; }
@@ -435,20 +386,13 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   .control-strip-expanded-controls { gap: 1px; }
   .control-strip-icon { width: 18px !important; height: 18px !important; }
   .control-strip-static-button { flex-basis: 24px; width: 24px; }
-  .control-strip-preview-note { display: none; }
 }
-
-.time-display { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .touchbar-item.type-weather,
 .touchbar-item.type-yandexWeather { min-width: 50px; padding: 4px 8px; gap: 4px; }
-.weather-icon { font-size: 12px; }
-.weather-temp { font-size: 11px; font-weight: 500; }
 .touchbar-item.type-cpu { min-width: 45px; padding: 4px 8px; }
 .touchbar-item.type-currency { min-width: 70px; padding: 4px 8px; }
 .touchbar-item.type-music { min-width: 80px; max-width: 150px; padding: 4px 8px; }
-.music-display { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
 .touchbar-item.type-inputsource { min-width: 32px; padding: 4px 8px; }
-.input-source-label { font-size: 11px; font-weight: 600; }
 .touchbar-item.type-nightShift,
 .touchbar-item.type-dnd,
 .touchbar-item.type-darkMode { min-width: 32px; padding: 4px 8px; }
@@ -494,12 +438,11 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
 .touchbar-item.type-staticButton { min-width: 40px; }
 .touchbar-item.type-appleScriptTitledButton,
 .touchbar-item.type-shellScriptTitledButton { min-width: 50px; max-width: 150px; }
-.script-output { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .selection-indicator {
   position: absolute;
   inset: -2px;
-  border: 2px solid var(--notch-rim, #83f5d6);
+  border: 2px solid var(--rim);
   border-radius: var(--r-compact);
   pointer-events: none;
 }
@@ -514,38 +457,20 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   border-radius: var(--r-hardware);
   box-shadow:
     0 4px 12px rgba(0, 0, 0, 0.5),
-    0 0 0 2px var(--notch-rim, #83f5d6);
+    0 0 0 2px var(--rim);
   cursor: grabbing;
 }
 .touchbar-item-overlay .touchbar-item-title { color: #e0e0e0; font-size: 12px; font-weight: 500; }
-.touchbar-item-overlay .native-control-strip-overlay-title { display: flex; align-items: center; gap: 6px; }
 
 /* Context Menu */
 .context-menu {
-  background: var(--studio-surface, rgba(40, 40, 40, 0.95));
-  border: 1px solid var(--studio-control-border, rgba(255, 255, 255, 0.14));
+  background: var(--g);
+  border: 1px solid var(--edge-line);
   border-radius: var(--r-group);
   padding: 6px;
   min-width: 136px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
 }
-.context-menu-item {
-  display: block;
-  width: 100%;
-  padding: 6px 10px;
-  background: none;
-  border: none;
-  border-radius: var(--r-compact);
-  color: inherit;
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
-}
-.context-menu-item:hover { background: var(--studio-accent-soft, rgba(131, 245, 214, 0.18)); }
-.context-menu-item.danger { color: var(--studio-danger, #ff6b6b); }
-.context-menu-item.danger:hover { background: rgba(255, 107, 107, 0.14); }
-.context-menu-divider { height: 1px; background: var(--studio-sep, rgba(255, 255, 255, 0.09)); margin: 4px 0; }
 
 .touchbar-item.unknown {
   border: 1px dashed #ff6b6b;
@@ -562,140 +487,12 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
 .touchbar-screen::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: var(--r-capsule); }
 .touchbar-screen::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.3); }
 
-.auto-place-button { white-space: nowrap; }
-.auto-place-feedback { margin: 0 0 10px; font-size: 12px; color: var(--studio-muted, #aaa); }
-.auto-place-feedback.layout-warning { color: var(--studio-warning, #f4be79); }
-
-/* ============================================
-   NOTCH WINGS PREVIEW (14px -> 8px -> 4px concentric)
-   ============================================ */
-
-.layout-heading .notch-wings-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: var(--r-control);
-  white-space: nowrap;
-}
-.layout-heading .notch-wings-toggle[aria-pressed='true'] {
-  background: var(--studio-accent-soft);
-  border-color: var(--studio-accent-border);
-  color: var(--studio-text);
-}
-.notch-wings-toggle-glyph { display: inline-flex; align-items: center; opacity: 0.9; }
-.notch-wings-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 5px;
-  border-radius: var(--r-capsule);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  background: var(--studio-accent);
-  color: var(--studio-primary-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.layout-menu-wrap { position: relative; display: inline-flex; }
-.layout-menu-popover {
-  position: absolute;
-  left: 0;
-  right: auto;
-  bottom: calc(100% + 8px);
-  top: auto;
-  z-index: 45;
-  min-width: 310px;
-  max-width: min(350px, calc(100vw - 32px));
-  max-height: min(360px, calc(100vh - 140px));
-  overflow-y: auto;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--studio-surface);
-  border: 1px solid var(--studio-control-border);
-  border-radius: var(--r-container);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
-}
-.layout-menu-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.layout-menu-actions button {
-  text-align: left;
-  width: 100%;
-  padding: 7px 10px;
-  border: 0;
-  background: transparent;
-  border-radius: var(--r-control);
-  font-size: 12.5px;
-}
-.layout-menu-section {
-  border-top: 1px solid var(--studio-sep);
-  padding-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.layout-menu-section .strip-button {
-  width: 100%;
-  justify-content: center;
-}
-.layout-menu-popover .layout-toolbar button,
-.layout-menu-popover .spacing-toolbar button {
-  width: auto;
-  text-align: center;
-  padding: 5px 10px;
-  border: 1px solid var(--studio-control-border);
-  background: var(--studio-input);
-}
-.layout-menu-popover .spacing-toolbar {
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 0;
-}
-.layout-menu-popover .preview-calibration-control {
-  margin-top: 4px;
-}
-
 .notch-preview-container {
   display: flex;
   flex-direction: column;
   gap: 6px;
   width: 100%;
   max-width: 1085px;
-}
-.notch-preview-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 22px;
-}
-.notch-preview-caption {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--studio-muted, #a1a1aa);
-  letter-spacing: 0.01em;
-}
-.studio-shell button.notch-reset-button {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: var(--r-control);
-  color: var(--studio-muted, #c4c4cc);
-  background: transparent;
-  border: 1px solid var(--studio-control-border);
-  white-space: nowrap;
-}
-.studio-shell button.notch-reset-button:hover {
-  color: var(--studio-text);
-  border-color: var(--studio-accent-border);
-  background: var(--studio-accent-soft);
 }
 
 /* Concentric 14px outer shell (5px pad + 1px border = 6px) -> 8px zone (3px pad + 1px border = 4px) -> 4px chip */
@@ -726,19 +523,17 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   overflow-x: auto;
   overflow-y: hidden;
 }
-.notch-wing-left { justify-content: flex-start; }
-.notch-wing-right { justify-content: flex-end; }
 .notch-wing-zone.is-drop-ready {
-  border-color: var(--studio-accent-border);
-  background: var(--studio-accent-soft);
+  border-color: var(--a);
+  background: var(--fill);
 }
 .notch-wing-zone.is-over {
   border-style: solid;
-  border-color: var(--notch-rim, #83f5d6);
-  background: color-mix(in srgb, var(--notch-rim, #83f5d6) 16%, transparent);
+  border-color: var(--rim);
+  background: color-mix(in srgb, var(--rim) 16%, transparent);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--notch-rim, #83f5d6) 35%, transparent),
-    inset 0 0 14px color-mix(in srgb, var(--notch-rim, #83f5d6) 12%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--rim) 35%, transparent),
+    inset 0 0 14px color-mix(in srgb, var(--rim) 12%, transparent);
 }
 .notch-wing-items { display: flex; align-items: center; gap: 4px; min-width: max-content; }
 .notch-wing-empty {
@@ -778,7 +573,6 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
   background: radial-gradient(circle at 35% 35%, #2b3f6b 0%, #0e1424 55%, #040508 100%);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
-.notch-camera-glyph { font-size: 10px; line-height: 1; opacity: 0.45; filter: grayscale(1); }
 
 .touchbar-item.in-notch-wing {
   min-height: 26px;
@@ -808,109 +602,33 @@ div.touchbar-screen.preview-projected { min-width: 0; min-height: 0; max-width: 
 .notch-wing-zone::-webkit-scrollbar { height: 3px; }
 .notch-wing-zone::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: var(--r-capsule); }
 
-/* Spatial zone inventory strip with overflow fade cues */
-.notch-zones-strip {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--studio-sep);
-  min-width: 0;
-}
-.studio-shell .notch-strip-nav {
-  position: relative;
-  z-index: 3;
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--r-compact);
-  color: var(--studio-muted);
-  background: var(--studio-input);
-  border: 1px solid var(--studio-control-border);
-}
-.studio-shell .notch-strip-nav:hover {
-  color: var(--studio-text);
-  background: var(--studio-surface-raised);
-}
-.notch-strip-scroller {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  flex: 1;
-  min-width: 0;
-  padding: 2px 0;
-}
-.notch-strip-scroller::-webkit-scrollbar { display: none; }
-.notch-zone-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.notch-zone-group + .notch-zone-group {
-  padding-left: 12px;
-  border-left: 1px solid var(--studio-sep);
-}
-.notch-strip-fade-left,
-.notch-strip-fade-right {
-  position: absolute;
-  top: 8px;
-  bottom: 0;
-  width: 28px;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 2;
-}
-.notch-strip-fade-left.is-visible,
-.notch-strip-fade-right.is-visible {
-  opacity: 1;
-}
-.notch-strip-fade-left {
-  left: 0;
-  background: linear-gradient(90deg, var(--studio-surface), transparent);
-}
-.notch-strip-fade-right {
-  right: 0;
-  background: linear-gradient(270deg, var(--studio-surface), transparent);
-}
-.notch-strip-nav-left + .notch-strip-fade-left {
-  left: 32px;
-}
-.notch-strip-fade-right:has(+ .notch-strip-nav-right) {
-  right: 32px;
-}
-.notch-selection-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 6px 10px;
-  border-radius: var(--r-control);
-  background: var(--studio-accent-soft);
-  border: 1px solid var(--studio-accent-border);
-}
-.notch-selection-bar :is(.notch-selection-actions, .notch-selection-btns) {
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
 @media (max-width: 760px) {
   .notch-camera-cutout { flex-basis: 64px; gap: 4px; }
-  .notch-preview-caption { font-size: 11px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   [data-motion=subtle] .touchbar-frame { transition: box-shadow 0.2s ease; }
   [data-motion=subtle] .touchbar-item { transition: transform 0.1s ease, opacity 0.1s ease, background 0.1s ease; }
-  [data-motion=subtle] .context-menu-item { transition: background 0.1s ease; }
   [data-motion=subtle] .notch-wing-zone { transition: background 0.15s ease, box-shadow 0.15s ease; }
 }
+.notch-wing-left { justify-content: flex-start; }
+.notch-wing-right { justify-content: safe flex-end; }
+
+/* The bar sits on a picture of the real keyboard. The picture's strip runs from 4.04% to 89.57% across. */
+.touchbar-stage { position: relative; z-index: 2; flex: none; display: grid; gap: 12px; justify-items: center; padding: 22px var(--edge) 0; }
+.keyboard-stage {
+  position: relative;
+  width: 100%;
+  max-width: 1240px;
+  aspect-ratio: 2600 / 620;
+  container-type: inline-size;
+  filter: drop-shadow(0 22px 28px var(--shadow));
+}
+.keyboard-stage > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 16px 16px 0 0; -webkit-mask: linear-gradient(#000 62%, transparent); mask: linear-gradient(#000 62%, transparent); }
+.keyboard-stage .bar-window { position: absolute; left: 4.3%; width: 84.95%; top: 2.24cqw; height: 3.22cqw; display: flex; align-items: center; }
+.studio-shell .keyboard-stage .touchbar-frame.preview-projected { align-self: center; }
+.keyboard-stage .touchbar-frame { border: 0; box-shadow: none !important; background: none !important; --bar-black: transparent; }
+.keyboard-stage .touchbar-frame.drag-over { box-shadow: 0 0 0 2px var(--rim) !important; }
+.floating-stage { width: 100%; max-width: 1120px; padding: 12px 18px; border-radius: 20px; background: #000; box-shadow: 0 18px 44px var(--shadow), inset 0 0 0 1px #ffffff26; }
+.group-crumb { display: flex; align-items: center; gap: 12px; }
+.bar-caption { font-size: 12.5px; }

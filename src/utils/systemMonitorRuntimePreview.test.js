@@ -97,7 +97,7 @@ test('workspace restore and reapply preserve stable native monitor IDs at root a
     assert.equal(matchSystemMonitorRuntimePreviews(context).get(restored.id).contentWidth,178);
     const reapplied=JSON.parse(generateJSON(profiles.default.items));
     assert.equal((nested?reapplied[0].items[0].items[0]:reapplied[0]).studioId,original.id);
-    assert.equal(matchSystemMonitorRuntimePreviews(context).size,1,'the saved native ID remains matchable after Apply & Save');
+    assert.equal(matchSystemMonitorRuntimePreviews(context).size,1,'the saved native ID remains matchable after Apply Changes');
     restored.background='#123456';
     assert.equal(matchSystemMonitorRuntimePreviews(context).size,0,'a retained ID must not bypass the configuration signature');
   }

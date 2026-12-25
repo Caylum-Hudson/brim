@@ -23,10 +23,10 @@ export function parseDeviceModeState(rawMode, rawShowNotch) {
   };
 }
 
-// Output routing can change independently of the user's preferred layout.
+// Output routing can change independently of the user's preferred layout. A Mac
+// with a notch is still edited as a notch while the notch itself is switched off.
 export function previewSurface({native, simulator, mode, deviceMode}) {
-  if (!native) return deviceMode;
-  if (!simulator) return 'touchbar';
+  if (!native || !simulator) return deviceMode === 'notch' ? 'notch' : 'touchbar';
   return mode === 'notch' ? 'notch' : 'floating';
 }
 

@@ -15,7 +15,7 @@ const WEATHER_UNITS = [
 ];
 
 const NETWORK_UNITS = [
-  { value: 'dynamic', label: 'Auto (dynamic)' },
+  { value: 'dynamic', label: 'Automatic' },
   { value: 'B/s', label: 'B/s' },
   { value: 'KB/s', label: 'KB/s' },
   { value: 'MB/s', label: 'MB/s' },
@@ -23,12 +23,12 @@ const NETWORK_UNITS = [
 ];
 
 const QUICK_TIPS = {
-  micMute: 'Tap to toggle your active microphone input mute state.',
-  audioOutput: 'Tap to cycle or switch between connected audio output devices.',
-  darkMode: 'Tap to toggle macOS Light and Dark appearance.',
-  dnd: 'Tap to toggle Do Not Disturb / Focus status.',
-  nightShift: 'Tap to turn Night Shift warmer display tint on or off.',
-  sleep: 'Tap to put your Mac to sleep immediately.',
+  micMute: 'Tap to mute or unmute your microphone.',
+  audioOutput: 'Tap to switch between your speakers and headphones.',
+  darkMode: 'Tap to switch between Light and Dark.',
+  dnd: 'Tap to open Focus settings, where you can turn Do Not Disturb on or off.',
+  nightShift: 'Tap to turn Night Shift on or off.',
+  sleep: 'Tap to put your Mac to sleep right away.',
 };
 
 async function requestShortcutChoice() {
@@ -87,9 +87,6 @@ function QuickShortcutProperties({ item, updateItem }) {
 
   return (
     <section className="session-editor">
-      <div className="session-heading">
-        <strong>Quick Shortcut</strong>
-      </div>
       <div className="property-field">
         <label htmlFor={titleId} className="property-label">Button title</label>
         <input
@@ -103,7 +100,7 @@ function QuickShortcutProperties({ item, updateItem }) {
         />
       </div>
       <div className="property-field">
-        <label htmlFor={shortcutId} className="property-label">Apple Shortcut name</label>
+        <label htmlFor={shortcutId} className="property-label">Apple Shortcut</label>
         <input
           id={shortcutId}
           type="text"
@@ -120,7 +117,7 @@ function QuickShortcutProperties({ item, updateItem }) {
       )}
       {error && <p className="layout-warning" role="alert">{error}</p>}
       <p className="placement-help">
-        The first run may ask for one-time local approval on this Mac.
+        Brim may ask for your approval the first time it runs.
       </p>
     </section>
   );
@@ -158,7 +155,7 @@ export default function NewWidgetProperties({ item, updateItem }) {
             </select>
           </div>
           <p className="placement-help">
-            Requires Accessibility permission in System Settings to move and resize windows.
+            Needs Accessibility access in System Settings to move windows.
           </p>
         </section>
       );

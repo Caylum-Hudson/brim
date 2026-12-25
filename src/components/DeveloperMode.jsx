@@ -20,30 +20,28 @@ export default function DeveloperMode(){
     if(data.widgets.some(w=>w.name.toLowerCase()===widget.name.toLowerCase())) return setError('Choose a different name.');
     if(save({...data,widgets:[...data.widgets,widget]})) setDraft(initial);
   }
-  return <section>
-    <label><strong>Developer mode</strong><input type="checkbox" checked={data.enabled}
-      onChange={e=>save({...data,enabled:e.target.checked})}/></label>
-    <p>Create shortcut widgets for the active app. Turning this off hides the library and keeps placed buttons working.</p>
+  return <>
+    <label className="setting"><span>Developer mode<small>Turn any keyboard shortcut into a widget. Buttons you’ve placed keep working if you turn this off.</small></span>
+      <input type="checkbox" role="switch" checked={data.enabled} onChange={e=>save({...data,enabled:e.target.checked})}/></label>
     {data.enabled && <>
-      <form onSubmit={create}>
+      <form className="shortcut-form" onSubmit={create}>
         <label>Button name<input placeholder="Copy" maxLength={12} value={draft.name}
           onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-        <div className="shortcut-keys">{Object.entries(modifiers).map(([m,symbol])=>
-          <button type="button" key={m} aria-pressed={draft.mods.includes(m)}
-            onClick={()=>setDraft({...draft,mods:draft.mods.includes(m)?draft.mods.filter(x=>x!==m):[...draft.mods,m]})}>
-            {symbol} {m}</button>)}
+        <div className="shortcut-keys" role="group" aria-label="Shortcut">{Object.entries(modifiers).map(([m,symbol])=>
+          <button type="button" key={m} aria-label={m} aria-pressed={draft.mods.includes(m)}
+            onClick={()=>setDraft({...draft,mods:draft.mods.includes(m)?draft.mods.filter(x=>x!==m):[...draft.mods,m]})}>{symbol}</button>)}
           <select aria-label="Shortcut key" value={draft.key} onChange={e=>setDraft({...draft,key:e.target.value})}>
             {Object.keys(keys).map(k=><option key={k}>{k}</option>)}
           </select>
         </div>
-        <button className="primary">Create widget · {shortcut(draft)}</button>
+        <button className="primary">Create {shortcut(draft)}</button>
       </form>
-      <p>Find saved buttons in Studio → My widgets. Shortcuts require Accessibility access and use US keyboard positions. Templates stay on this Mac.</p>
-      {data.widgets.map(w=><div className="shortcut-row" key={w.name}>
-        <strong>{w.name}</strong> <span>{shortcut(w)}</span>
-        <button onClick={()=>save({...data,widgets:data.widgets.filter(x=>x!==w)})}>Remove from library</button>
+      {data.widgets.map(w=><div className="setting" key={w.name}>
+        <span>{w.name}<small>{shortcut(w)}</small></span>
+        <button type="button" className="quiet" onClick={()=>save({...data,widgets:data.widgets.filter(x=>x!==w)})}>Remove</button>
       </div>)}
+      <p className="setting-note">Your buttons are in Studio under My Widgets. They need Accessibility access, use US key positions and stay on this Mac.</p>
     </>}
-    {error && <p role="alert">{error}</p>}
-  </section>;
+    {error && <p role="alert" className="layout-warning">{error}</p>}
+  </>;
 }

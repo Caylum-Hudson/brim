@@ -96,5 +96,11 @@ export function paletteTokens(palette) {
     '--notch-rim': palette.rim,
     '--notch-wing': palette.wing,
     '--notch-end': palette.end,
+    '--piece-left-1': palette.pieceLeft[0],
+    '--piece-left-2': palette.pieceLeft[1],
+    '--piece-middle': palette.pieceMiddle[0],
+    '--piece-right-1': palette.pieceRight[0],
+    '--piece-right-2': palette.pieceRight[1],
+    '--piece-right-rim': palette.pieceRightRim,
   };
 }

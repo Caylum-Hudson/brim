@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {appReducer,initialState,validGroupPath} from './appReducer.js';
+import {workspaceImportError} from '../utils/workspaceValidation.js';
 
 test('nested group updates and removals undo, and stale navigation stops at a real parent', () => {
   const items = [{id:'outer',type:'group',items:[{id:'inner',type:'group',items:[]}]}];
@@ -46,4 +47,21 @@ test('removing an unselected item preserves selection, undo reconciles selection
   assert.equal(reactivated.profileId, 'safari');
   assert.equal(reactivated.profiles.safari.enabled, true);
   assert.equal(reactivated.profiles.safari.bundleId, 'com.apple.Safari');
+});
+
+test('a widget can be added without opening its settings', () => {
+  const state = {...initialState, selectedItemId:'a', items:[{id:'a',type:'play'}]};
+  const item = {id:'b',type:'next'};
+  assert.equal(appReducer(state,{type:'ADD_ITEM',payload:{item}}).selectedItemId,'b');
+  const quiet = appReducer(state,{type:'ADD_ITEM',payload:{item,select:false}});
+  assert.equal(quiet.selectedItemId,null);
+  assert.deepEqual(appReducer(quiet,{type:'UNDO'}).items,state.items);
+});
+
+test('a side widget moved into a group drops its side and can be saved, and undo puts it back', () => {
+  const items = [{id:'clock',type:'timeButton',notchZone:'rightWing',studioPosition:40,studioGap:8},{id:'box',type:'group',title:'Box',items:[]}];
+  const moved = appReducer({...initialState,items},{type:'MOVE_ITEM',payload:{id:'clock',target:'box'}});
+  assert.deepEqual(moved.items[0].items,[{id:'clock',type:'timeButton'}]);
+  assert.equal(workspaceImportError({version:1,profiles:{default:{id:'default',name:'Default',items:moved.items}}}),null);
+  assert.equal(appReducer(moved,{type:'UNDO'}).items[0].notchZone,'rightWing');
 });

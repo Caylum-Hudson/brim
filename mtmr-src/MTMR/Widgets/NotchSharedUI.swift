@@ -20,7 +20,7 @@ final class FirstMouseButton: NSButton {
     var restingBorderColor: NSColor? { didSet { updateInteractionAppearance() } }
     var hoverBorderColor: NSColor? { didSet { updateInteractionAppearance() } }
     var horizontalPadding: CGFloat = 0 { didSet { invalidateIntrinsicContentSize() } }
-    var minimumHeight: CGFloat = 0 { didSet { invalidateIntrinsicContentSize() } }
+    var buttonHeight: CGFloat = 0 { didSet { invalidateIntrinsicContentSize() } }
 
     private var hoverTrackingArea: NSTrackingArea?
     private var isHovered = false
@@ -31,8 +31,13 @@ final class FirstMouseButton: NSButton {
     override var intrinsicContentSize: NSSize {
         var size = super.intrinsicContentSize
         if horizontalPadding > 0 { size.width += horizontalPadding * 2 }
-        if minimumHeight > 0 { size.height = max(size.height, minimumHeight) }
+        if buttonHeight > 0 { size.height = buttonHeight }
         return size
+    }
+
+    // Some symbols carry alignment padding that would make their button taller than its neighbors.
+    override var alignmentRectInsets: NSEdgeInsets {
+        buttonHeight > 0 ? NSEdgeInsetsZero : super.alignmentRectInsets
     }
 
     override func updateTrackingAreas() {
@@ -287,7 +292,10 @@ enum NotchPopoverStyle {
     static let headerHeight: CGFloat = 36
     static let sectionSpacing: CGFloat = 8
     static let rowHeight: CGFloat = 34
-    static let footerHeight: CGFloat = 30
+    static let footerHeight: CGFloat = 36
+    /// Every labeled button in a popover is one of these two heights.
+    static let actionButtonHeight: CGFloat = 28
+    static let compactButtonHeight: CGFloat = 24
     static let separatorHeight: CGFloat = 0.5
     static let maxScrollableListHeight: CGFloat = 320
 
@@ -329,6 +337,8 @@ enum NotchPopoverStyle {
     static var destructiveTint: NSColor { NSColor.systemRed.withAlphaComponent(0.92) }
     static var destructiveFill: NSColor { NSColor.systemRed.withAlphaComponent(0.16) }
 
+    /// `.primary` is a solid fill: the one thing to do here. `active: true` is a tinted
+    /// outline: this choice is on. Keep the two apart.
     enum ActionButtonStyle {
         case primary
         case secondary
@@ -397,10 +407,10 @@ enum NotchPopoverStyle {
         styleActionButton(btn, style: style)
         if style == .compact {
             btn.horizontalPadding = title.isEmpty ? 5 : 8
-            btn.minimumHeight = 22
+            btn.buttonHeight = compactButtonHeight
         } else {
             btn.horizontalPadding = title.isEmpty ? 6 : controlHorizontalPadding
-            btn.minimumHeight = 26
+            btn.buttonHeight = actionButtonHeight
         }
         return btn
     }
@@ -426,13 +436,13 @@ enum NotchPopoverStyle {
             radius = controlRadius
             fontSize = 12
             fontWeight = .semibold
-            restingBg = accent.withAlphaComponent(0.22)
-            hoverBg = accent.withAlphaComponent(0.30)
-            pressedBg = accent.withAlphaComponent(0.38)
-            borderWidth = 1.0
-            restingBorder = accent.withAlphaComponent(0.75)
-            hoverBorder = accent.withAlphaComponent(0.95)
-            tint = accent
+            restingBg = accent
+            hoverBg = accent.blended(withFraction: 0.22, of: .white) ?? accent
+            pressedBg = accent.blended(withFraction: 0.18, of: .black) ?? accent
+            borderWidth = 0
+            restingBorder = .clear
+            hoverBorder = .clear
+            tint = NSColor(white: 0.05, alpha: 1.0)
         case .secondary:
             radius = controlRadius
             fontSize = 12
@@ -531,7 +541,7 @@ enum NotchPopoverStyle {
         btn.toolTip = accessibilityLabel
         btn.setAccessibilityLabel(accessibilityLabel)
         btn.horizontalPadding = 0
-        btn.minimumHeight = 24
+        btn.buttonHeight = 24
         NSLayoutConstraint.activate([
             btn.widthAnchor.constraint(equalToConstant: 24),
             btn.heightAnchor.constraint(equalToConstant: 24),
@@ -794,7 +804,7 @@ enum NotchPopoverStyle {
         makeEmptyState(symbolName: symbol, title: title, subtitle: subtitle, actionTitle: nil, target: nil, action: nil)
     }
 
-    /// Standardized 30pt footer bar with top 0.5pt hairline divider and leading/trailing view slots.
+    /// Standardized footer bar with top 0.5pt hairline divider and leading/trailing view slots.
     static func makeFooterBar(
         leadingViews: [NSView] = [],
         trailingViews: [NSView] = [],

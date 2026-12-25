@@ -208,6 +208,24 @@ enum BrimColorFormat {
 }
 
 final class NotchColorPickerBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        if let hex = historyHex.first, let color = BrimColorFormat.color(fromHex: hex) {
+            readout.image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+                let dot = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+                color.setFill()
+                dot.fill()
+                NSColor(white: 1, alpha: 0.85).setStroke()
+                dot.lineWidth = 1.5
+                dot.stroke()
+                return true
+            }
+            readout.kind = .value(hex)
+        }
+        readout.detail = "Click for your colors, hold to pick one"
+        return readout
+    }
+
     private var popover: NSPopover?
     private var isSampling = false
     private var lastSampledColor: NSColor?
@@ -240,7 +258,7 @@ final class NotchColorPickerBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
         applyIdleAppearance()
-        view.toolTip = "Screen Color Picker — tap to open, hold to sample screen"
+        view.toolTip = "Color Picker. Click to open, or hold to pick a color right away."
         view.setAccessibilityLabel("Color Picker")
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
@@ -426,7 +444,7 @@ final class ColorPickerPopoverViewController: NSViewController {
     private var formatButtons: [String: FirstMouseButton] = [:]
     private let swatchesContainer = NSStackView()
     private let contrastDivider = NotchPopoverStyle.makeDivider()
-    private let contrastToggleButton = FirstMouseButton(title: "Contrast Check ▸", target: nil, action: nil)
+    private let contrastToggleButton = FirstMouseButton(title: "Contrast Check", target: nil, action: nil)
     private let contrastCard = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.groupRadius)
     private let contrastStack = NSStackView()
     private var clearButton: FirstMouseButton!
@@ -481,7 +499,7 @@ final class ColorPickerPopoverViewController: NSViewController {
             target: self,
             action: #selector(handleClear)
         )
-        clearButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        clearButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         let header = NotchPopoverStyle.makeHeader(
             title: "Color Picker",
@@ -505,7 +523,7 @@ final class ColorPickerPopoverViewController: NSViewController {
             action: #selector(handlePick)
         )
         pickButton.layer?.cornerRadius = NotchPopoverStyle.controlRadius
-        pickButton.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        pickButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
         bodyStack.addArrangedSubview(pickButton)
         pickButton.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
@@ -533,7 +551,7 @@ final class ColorPickerPopoverViewController: NSViewController {
             currentValueLabel.trailingAnchor.constraint(lessThanOrEqualTo: currentCopyButton.leadingAnchor, constant: -8),
             currentCopyButton.trailingAnchor.constraint(equalTo: currentValueCard.trailingAnchor, constant: -6),
             currentCopyButton.centerYAnchor.constraint(equalTo: currentValueCard.centerYAnchor),
-            currentCopyButton.heightAnchor.constraint(equalToConstant: 24),
+            currentCopyButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight),
         ])
         bodyStack.addArrangedSubview(currentValueCard)
         currentValueCard.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
@@ -574,7 +592,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         let emptyState = NotchPopoverStyle.makeEmptyState(
             symbolName: "eyedropper",
             title: "No colors yet",
-            subtitle: "Sample any pixel on screen to save swatches."
+            subtitle: "Colors you pick from your screen are kept here."
         )
         emptyContainer.addArrangedSubview(emptyState)
         emptyContainer.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
@@ -590,7 +608,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         contrastToggleButton.target = self
         contrastToggleButton.action = #selector(toggleContrastDisclosure)
         contrastToggleButton.translatesAutoresizingMaskIntoConstraints = false
-        contrastToggleButton.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        contrastToggleButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
         updateContrastToggleTitle()
         bodyStack.addArrangedSubview(contrastToggleButton)
         contrastToggleButton.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
@@ -641,7 +659,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         guard isViewLoaded else { return }
         let inset = NotchPopoverStyle.contentInset
         let section = NotchPopoverStyle.sectionSpacing
-        let pickHeight: CGFloat = 32
+        let pickHeight = NotchPopoverStyle.actionButtonHeight
         var bodyHeight: CGFloat = pickHeight
 
         if historyHex.isEmpty {
@@ -651,7 +669,7 @@ final class ColorPickerPopoverViewController: NSViewController {
             let swatchesHeight = CGFloat(swatchRows) * 26 + CGFloat(max(0, swatchRows - 1)) * 5
             bodyHeight += section + 36 + section + 24 + section + swatchesHeight
                 + section + NotchPopoverStyle.separatorHeight
-                + section + 20
+                + section + NotchPopoverStyle.compactButtonHeight
             if isContrastExpanded {
                 let contrastRows = historyHex.count >= 2 ? 3 : 2
                 let contrastContent = CGFloat(contrastRows) * 20 + CGFloat(max(0, contrastRows - 1)) * 5 + 16
@@ -669,9 +687,15 @@ final class ColorPickerPopoverViewController: NSViewController {
     }
 
     private func updateContrastToggleTitle() {
-        let arrow = isContrastExpanded ? "▾" : "▸"
+        let state = isContrastExpanded ? "chevron.down" : "chevron.right"
+        contrastToggleButton.image = NSImage(systemSymbolName: state, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+        contrastToggleButton.contentTintColor = NotchPopoverStyle.secondaryText
+        contrastToggleButton.imagePosition = .imageLeading
+        contrastToggleButton.imageHugsTitle = true
+        contrastToggleButton.setAccessibilityExpanded(isContrastExpanded)
         contrastToggleButton.attributedTitle = NSAttributedString(
-            string: "Contrast Check \(arrow)",
+            string: "Contrast Check",
             attributes: [
                 .foregroundColor: NotchPopoverStyle.secondaryText,
                 .font: NSFont.systemFont(ofSize: 11, weight: .medium),
@@ -1938,7 +1962,7 @@ final class NotchConvertBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NS
         super.init(identifier: identifier, title: "")
         attributedTitle = extraWidgetAttributedTitle("Convert")
         image = extraWidgetSymbol("arrow.left.arrow.right", description: "Quick Convert", size: 13.5)
-        view.toolTip = "Quick Convert — timezones, currency, units & math"
+        view.toolTip = "Quick Convert. Time zones, currencies, units and math."
         view.setAccessibilityLabel("Quick Convert")
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
@@ -2118,11 +2142,11 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
 
         convertModeButton.target = self
         convertModeButton.action = #selector(selectConvertMode)
-        convertModeButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        convertModeButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         clocksModeButton.target = self
         clocksModeButton.action = #selector(selectClocksMode)
-        clocksModeButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        clocksModeButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         let modeStack = NSStackView(views: [convertModeButton, clocksModeButton])
         modeStack.orientation = .horizontal
@@ -2170,10 +2194,9 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         resultDetailLabel.translatesAutoresizingMaskIntoConstraints = false
         resultCard.addSubview(resultDetailLabel)
 
-        copyButton.layer?.cornerRadius = NotchPopoverStyle.compactRadius
         copyButton.target = self
         copyButton.action = #selector(handleCopy)
-        NotchPopoverStyle.styleActionButton(copyButton, style: .compact, active: true)
+        NotchPopoverStyle.styleActionButton(copyButton, style: .primary)
         resultCard.addSubview(copyButton)
 
         NSLayoutConstraint.activate([
@@ -2187,7 +2210,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
             copyButton.centerYAnchor.constraint(equalTo: resultCard.centerYAnchor),
             copyButton.trailingAnchor.constraint(equalTo: resultCard.trailingAnchor, constant: -8),
             copyButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 60),
-            copyButton.heightAnchor.constraint(equalToConstant: 26),
+            copyButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight),
         ])
         convertContainer.addArrangedSubview(resultCard)
         resultCard.widthAnchor.constraint(equalTo: convertContainer.widthAnchor).isActive = true
@@ -2215,7 +2238,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
                     action: #selector(handleExampleTapped(_:))
                 )
                 chip.identifier = NSUserInterfaceItemIdentifier(example)
-                chip.heightAnchor.constraint(equalToConstant: 26).isActive = true
+                chip.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
                 row.addArrangedSubview(chip)
             }
             examplesContainer.addArrangedSubview(row)
@@ -2240,7 +2263,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         cssRow.translatesAutoresizingMaskIntoConstraints = false
         cssRow.isHidden = true
 
-        let cssLabel = NSTextField(labelWithString: "CSS root:")
+        let cssLabel = NSTextField(labelWithString: "Base text size:")
         cssLabel.font = NotchPopoverStyle.secondaryFont
         cssLabel.textColor = NotchPopoverStyle.secondaryText
         cssRow.addArrangedSubview(cssLabel)
@@ -2254,7 +2277,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
             )
             btn.tag = preset
             btn.layer?.cornerRadius = NotchPopoverStyle.compactRadius
-            btn.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            btn.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
             btn.widthAnchor.constraint(equalToConstant: 44).isActive = true
             cssRootButtons[preset] = btn
             cssRow.addArrangedSubview(btn)
@@ -2286,7 +2309,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         refreshRatesButton.layer?.cornerRadius = NotchPopoverStyle.compactRadius
         refreshRatesButton.target = self
         refreshRatesButton.action = #selector(handleRefreshRates)
-        refreshRatesButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        refreshRatesButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         fxRow.addArrangedSubview(rateStatusPill)
         fxRow.addArrangedSubview(fxSpacer)
@@ -2462,7 +2485,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
 
     private func setCopyButtonTitle(_ title: String) {
         copyButton.title = title
-        NotchPopoverStyle.styleActionButton(copyButton, style: .compact, active: true)
+        NotchPopoverStyle.styleActionButton(copyButton, style: .primary)
     }
 
     private func setRefreshButtonTitle(_ title: String) {
@@ -2632,7 +2655,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
             if updatedRates != nil {
                 self.updateEvaluation()
             } else {
-                self.rateStatusPill.stringValue = "  Offline · using cached  "
+                self.rateStatusPill.stringValue = "  Offline · using saved rates  "
                 self.rateStatusPill.textColor = .systemOrange
             }
         }

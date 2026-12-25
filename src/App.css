@@ -1,3 +1,0 @@
-.editor-host,.app,.app-main,.control-library { flex:1; min-width:0; min-height:0; display:flex }
-.app {flex-direction:column}
-.touchbar-wrapper {flex:none; position:relative; z-index:4}

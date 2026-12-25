@@ -81,6 +81,29 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
         }
     }
     
+    /// Name, logo and color in the notch, set from the widget's type.
+    var notchIdentity: NotchIdentity? { didSet { noteReadoutChanged() } }
+
+    /// Sits on the strip beside the camera instead of in a piece.
+    var isBesideCamera = false { didSet { if isBesideCamera != oldValue { button?.needsDisplay = true } } }
+
+    /// A color the user picked for this widget.
+    var notchFill: NSColor?
+
+    /// What this widget shows when the notch is open. Widgets with live
+    /// information override this.
+    var notchReadout: NotchReadout { baseReadout() }
+
+    /// Dock icons keep their own drawing, dots and badges.
+    var drawsAsTile: Bool { true }
+
+    /// Redraws the tile and lets the notch update its resting wings.
+    func noteReadoutChanged() {
+        guard let button else { return }
+        button.needsDisplay = true
+        (button.window as? StudioSimulator)?.readoutDidChange()
+    }
+
     private var button: NSButton!
     private var configuredStudioWidth: CGFloat?
     private var studioWidthConstraint: NSLayoutConstraint?
@@ -172,6 +195,7 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
     }
 
     private func notifyStudioContentWidthDidChange() {
+        noteReadoutChanged()
         updateStudioWidthConstraint()
         studioContentWidthDidChange?()
     }
@@ -286,11 +310,28 @@ class CustomHeightButton: NSButton {
         hoverTrackingArea = area
     }
 
+    /// The widget this button draws as a tile, when the notch is in pieces.
+    fileprivate var tileItem: CustomButtonTouchBarItem? {
+        guard (window as? StudioSimulator)?.showsTiles == true else { return nil }
+        guard let item = (cell as? CustomButtonCell)?.parentItem, item.drawsAsTile else { return nil }
+        return item
+    }
+
+    override func accessibilityLabel() -> String? {
+        guard let readout = tileItem?.notchReadout, !readout.name.isEmpty, !readout.isAction else { return super.accessibilityLabel() }
+        return readout.name
+    }
+
+    override func accessibilityValue() -> Any? {
+        tileItem?.notchReadout.spokenValue ?? super.accessibilityValue()
+    }
+
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        guard window is StudioSimulator else { return }
+        guard let simulator = window as? StudioSimulator else { return }
         isSimulatorHovered = true
         needsDisplay = true
+        if let item = tileItem { simulator.tileHoverChanged(item, on: self) }
     }
 
     override func viewDidHide() {
@@ -303,13 +344,37 @@ class CustomHeightButton: NSButton {
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        guard window is StudioSimulator else { return }
+        guard let simulator = window as? StudioSimulator else { return }
         isSimulatorHovered = false
         needsDisplay = true
+        simulator.tileHoverChanged(nil, on: self)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         window is StudioSimulator || super.acceptsFirstMouse(for: event)
+    }
+
+    // The notch handles clicks itself, so the button has no target or action for
+    // VoiceOver and other assistive apps to trigger.
+    override func accessibilityPerformPress() -> Bool {
+        if let notch = window as? StudioSimulator, notch.selectsInsteadOfActing(self) { return true }
+        guard isEnabled, let item = (cell as? CustomButtonCell)?.parentItem,
+              item.actions.contains(where: { $0.trigger == .singleTap }) else { return super.accessibilityPerformPress() }
+        item.callActions(for: .singleTap)
+        return true
+    }
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        guard let item = (cell as? CustomButtonCell)?.parentItem else { return super.accessibilityCustomActions() }
+        let extras: [(Action.Trigger, String)] = [(.doubleTap, "Double-click"), (.tripleTap, "Triple-click"), (.longTap, "Press and hold")]
+        return extras.compactMap { trigger, name in
+            guard item.actions.contains(where: { $0.trigger == trigger }) else { return nil }
+            return NSAccessibilityCustomAction(name: name) { [weak self, weak item] in
+                if let self, let notch = self.window as? StudioSimulator, notch.selectsInsteadOfActing(self) { return true }
+                item?.callActions(for: trigger)
+                return true
+            }
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -384,6 +449,22 @@ class CustomButtonCell: NSButtonCell {
     init(parentItem: CustomButtonTouchBarItem) {
         super.init(textCell: "")
         self.parentItem = parentItem
+    }
+
+    // In pieces the whole tile comes from the widget's readout, so the button's
+    // own title and image never show.
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard let button = controlView as? CustomHeightButton, let item = button.tileItem else {
+            super.draw(withFrame: cellFrame, in: controlView)
+            return
+        }
+        NotchTile.draw(item.notchReadout, in: controlView.bounds, look: NotchLook.current,
+                       state: .init(hovered: button.isSimulatorHovered, pressed: isHighlighted, selected: item.isNotchSelected, plain: item.isBesideCamera))
+    }
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        if (controlView as? CustomHeightButton)?.tileItem != nil { draw(withFrame: cellFrame, in: controlView) }
+        else { super.drawInterior(withFrame: cellFrame, in: controlView) }
     }
 
     override func drawImage(_ image: NSImage, withFrame frame: NSRect, in controlView: NSView) {

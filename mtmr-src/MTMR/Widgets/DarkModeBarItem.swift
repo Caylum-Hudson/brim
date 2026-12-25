@@ -1,6 +1,14 @@
 import Cocoa
 
 class DarkModeBarItem: CustomButtonTouchBarItem, Widget {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.kind = .toggle(isOn: DarkMode.isEnabled)
+        readout.symbol = DarkMode.isEnabled ? "moon.fill" : "sun.max.fill"
+        readout.name = DarkMode.isEnabled ? "Dark" : "Light"
+        return readout
+    }
+
     static var name: String = "darkmode"
     static var identifier: String = "com.toxblh.mtmr.darkmode"
 

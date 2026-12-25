@@ -28,9 +28,16 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     private var webView: WKWebView?
     private weak var dragPanel: StudioSimulator?
     private var releaseMonitor: Any?
-    private var releaseTarget: [String:Any]?
+    private var waitsToClearNotch = false
+    private var releaseTarget: StudioSimulator.CarryTarget?
     private var dragID: String?
     private var studioTabActive = false
+
+    /// Edits in Studio that have not been applied. Reported by the editor.
+    private(set) var hasUnsavedChanges = false { didSet { window?.isDocumentEdited = hasUnsavedChanges } }
+    private(set) var canSave = false
+    private var isConfirming = false
+    var isKeyWindow: Bool { window?.isKeyWindow == true }
 
     /// Returns the path to bundled web app files, or nil if the bundle is incomplete.
     private var bundledWebAppURL: URL? {
@@ -48,9 +55,11 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         return bundledWebAppURL != nil
     }
 
-    func showWindow() {
+    /// `tab` is one of the editor's own tab names.
+    func showWindow(tab: String? = nil) {
         // If window exists, just bring it forward
         if let window = window {
+            if let tab { webView?.evaluateJavaScript("window.__brimShowTab?.('\(tab)')", completionHandler: nil) }
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -64,6 +73,9 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         if compact {
             config.userContentController.addUserScript(WKUserScript(source:"document.documentElement.classList.add('compact-launcher');",injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
+        else {
+            config.userContentController.addUserScript(WKUserScript(source: "document.documentElement.classList.add('native-window');", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
 #if DEBUG
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
 #endif
@@ -75,8 +87,8 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
             NSLog("MTMR 2026: Using bundled web app from %@", webRoot.path)
         } else {
             let alert = NSAlert()
-            alert.messageText = "Studio’s editor is missing"
-            alert.informativeText = "Reinstall the app or rebuild it with build-local.sh."
+            alert.messageText = "Studio can’t open"
+            alert.informativeText = "Part of Brim is missing. Reinstall Brim to fix this."
             alert.runModal()
             return
         }
@@ -90,7 +102,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         // Create window
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: compact ? 700 : 1280, height: compact ? 480 : 820),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable],
+            styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -102,15 +114,22 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         window.center()
         window.setFrameAutosaveName(compact ? "StudioLauncher" : "MTMRDesignerWindow")
 
-        // Dark title bar to match the designer UI
+        // The editor's header doubles as the title bar. An empty toolbar gives
+        // the window controls the height to sit centered in it.
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = NSColor(red: 0.063, green: 0.063, blue: 0.075, alpha: 1.0) // #101013
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        let toolbar = NSToolbar(identifier: "StudioHeader")
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+        window.backgroundColor = NotchPalette.current.rim
 
         self.window = window
 
         // Load the designer from the app bundle
         if bundledWebAppURL != nil {
-            let url = URL(string: "\(AppSchemeHandler.scheme)://app/index.html")!
+            let url = URL(string: "\(AppSchemeHandler.scheme)://app/index.html\(tab.map { "#\($0)" } ?? "")")!
             webView.load(URLRequest(url: url))
 
         }
@@ -158,10 +177,138 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         else { alert.runModal(); completionHandler() }
     }
 
+    // MARK: - Saving
+
+    func save() {
+        webView?.evaluateJavaScript("void window.__brimSave?.()", completionHandler: nil)
+    }
+
+    func undo(redo: Bool) {
+        webView?.evaluateJavaScript("window.__brimUndo?.(\(redo))", completionHandler: nil)
+    }
+
+    /// Asks what to do with unsaved edits. Calls back with true when it is fine to go on.
+    func confirmDiscardingChanges(completion: @escaping (Bool) -> Void) {
+        guard hasUnsavedChanges, let window, let webView else { return completion(true) }
+        guard !isConfirming, window.attachedSheet == nil else { return completion(false) }
+        isConfirming = true
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        let finish: (Bool) -> Void = { [weak self] proceed in
+            self?.isConfirming = false
+            if proceed { self?.hasUnsavedChanges = false }
+            completion(proceed)
+        }
+        let alert = NSAlert()
+        alert.messageText = "Do you want to apply the changes to your layout?"
+        alert.informativeText = "Your changes will be lost if you don’t apply them."
+        alert.addButton(withTitle: "Apply")
+        alert.addButton(withTitle: "Cancel")
+        let discard = alert.addButton(withTitle: "Don’t Apply")
+        discard.hasDestructiveAction = true
+        discard.keyEquivalent = "d"
+        discard.keyEquivalentModifierMask = .command
+        alert.beginSheetModal(for: window) { response in
+            switch response {
+            case .alertFirstButtonReturn:
+                webView.callAsyncJavaScript("return await window.__brimSave()", in: nil, in: .page) { result in
+                    if case let .success(value) = result { finish(value as? Bool == true) } else { finish(false) }
+                }
+            case .alertThirdButtonReturn: finish(true)
+            default: finish(false)
+            }
+        }
+    }
+
     // MARK: - NSWindowDelegate
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard hasUnsavedChanges else { return true }
+        confirmDiscardingChanges { if $0 { sender.close() } }
+        return false
+    }
+
+    // Without this, full screen keeps an empty toolbar strip above the header.
+    func window(_: NSWindow, willUseFullScreenPresentationOptions _: NSApplication.PresentationOptions = []) -> NSApplication.PresentationOptions {
+        [.fullScreen, .autoHideMenuBar, .autoHideToolbar]
+    }
+
+    func windowDidEnterFullScreen(_: Notification) { setFullScreenLayout(true) }
+    func windowWillExitFullScreen(_: Notification) { setFullScreenLayout(false) }
+
+    private func setFullScreenLayout(_ fullScreen: Bool) {
+        webView?.evaluateJavaScript("document.documentElement.classList.toggle('native-fullscreen', \(fullScreen))", completionHandler: nil)
+        updateNotchRoom(isFullScreen: fullScreen)
+    }
+
+    /// The window cannot move down out of the notch's way in full screen, so its contents do.
+    /// They stay there on every page, so the navigation holds still.
+    private func updateNotchRoom(isFullScreen: Bool? = nil) {
+        guard let window, !compact else { return }
+        var room: CGFloat = 0
+        if isFullScreen ?? window.styleMask.contains(.fullScreen), let screen = window.screen,
+           let panel = TouchBarController.shared.editorNotch {
+            room = Self.notchRoom(windowTop: window.frame.maxY, notchBottom: panel.expandedNotchBottomY(for: screen))
+        }
+        webView?.evaluateJavaScript("(root => { root.style.setProperty('--notch-room', '\(Int(room))px'); root.classList.toggle('has-notch-room', \(room > 0)); })(document.documentElement)", completionHandler: nil)
+    }
+
+    static func notchRoom(windowTop: CGFloat, notchBottom: CGFloat) -> CGFloat {
+        windowTop > notchBottom ? ceil(windowTop - notchBottom + 10) : 0
+    }
+
+    func webView(_: WKWebView, didFinish _: WKNavigation!) {
+        if window?.styleMask.contains(.fullScreen) == true { setFullScreenLayout(true) }
+    }
+
+    /// The header reports clicks on its empty areas, since web content covers the title bar.
+    private func handleTitleBarClick(isDouble: Bool) {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        if isDouble {
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+            case "Minimize": window.performMiniaturize(nil)
+            case "None": break
+            default: window.performZoom(nil)
+            }
+            return
+        }
+        guard NSEvent.pressedMouseButtons & 1 != 0, let event = NSEvent.mouseEvent(
+            with: .leftMouseDown, location: window.mouseLocationOutsideOfEventStream, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1
+        ) else { return }
+        window.performDrag(with: event)
+    }
 
     func windowDidBecomeKey(_ notification: Notification) {
         if !compact { syncStudioNotchHold() }
+    }
+
+    /// The notch being edited is the one on Studio's own screen.
+    func windowDidChangeScreen(_: Notification) {
+        guard NSEvent.pressedMouseButtons & 1 == 0 else {
+            // Still being dragged over there.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                guard let self, self.window != nil else { return }
+                self.windowDidChangeScreen(Notification(name: NSWindow.didChangeScreenNotification))
+            }
+            return
+        }
+        syncStudioNotchHold()
+    }
+
+    func windowDidMove(_: Notification) { clearNotchSoon() }
+    func windowDidResize(_: Notification) { clearNotchSoon() }
+
+    /// Moved up over the notch, or zoomed: come back down once the mouse lets go.
+    private func clearNotchSoon() {
+        guard !compact, !waitsToClearNotch, TouchBarController.shared.editorNotch?.heldOpenForStudio == true else { return }
+        waitsToClearNotch = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            self.waitsToClearNotch = false
+            guard NSEvent.pressedMouseButtons & 1 == 0 else { return self.clearNotchSoon() }
+            if let panel = TouchBarController.shared.editorNotch, panel.heldOpenForStudio { self.ensureWindowClearsNotch(panel) }
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -172,6 +319,8 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     }
 
     func windowWillClose(_ notification: Notification) {
+        hasUnsavedChanges = false
+        canSave = false
         if !compact {
             studioTabActive = false
             cancelNotchEditing()
@@ -197,33 +346,40 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
     private func clearWidgetDrag() {
         if let monitor = releaseMonitor { NSEvent.removeMonitor(monitor) }
         releaseMonitor = nil
-        _ = dragPanel?.finishEditorDrag(cancelled: true)
+        dragPanel?.cancelCarry()
         dragPanel = nil
         releaseTarget = nil
         dragID = nil
     }
 
+    /// Studio can ask for the notch just before it is turned on, so take hold again once it is there.
+    func notchAvailabilityChanged() {
+        guard window != nil, !compact else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window != nil else { return }
+            if self.studioTabActive { self.syncStudioNotchHold() } else { self.updateNotchRoom() }
+        }
+    }
+
     private func syncStudioNotchHold() {
+        updateNotchRoom()
         guard studioTabActive, window?.isKeyWindow == true,
               let panel = TouchBarController.shared.editorNotch else {
             TouchBarController.shared.editorNotch?.onStudioNotchEvent = nil
-            TouchBarController.shared.editorNotch?.onDirectAction = nil
             TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
             return
         }
         panel.onStudioNotchEvent = { [weak self] payload in
             self?.dispatchStudioNotchEvent(payload)
         }
-        panel.onDirectAction = { [weak self] action, studioId, zone in
-            var payload: [String: Any] = ["action": action, "studioId": studioId]
-            if let zone { payload["zone"] = zone }
-            self?.dispatchDirectAction(payload)
-        }
         panel.setStudioKeepOpen(true, screen: window?.screen)
+        webView?.evaluateJavaScript("window.__brimNotchResync?.()", completionHandler: nil)
         ensureWindowClearsNotch(panel)
     }
 
-    private func dispatchStudioNotchEvent(_ payload: [String: Any]) {
+    private func dispatchStudioNotchEvent(_ event: [String: Any]) {
+        var payload = event
+        payload["x"] = windowX(of: event["studioId"] as? String)
         guard let webView,
               let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -233,14 +389,10 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
         webView.evaluateJavaScript("window.__brimNotchEvent && window.__brimNotchEvent(\(json));", completionHandler: nil)
     }
 
-    private func dispatchDirectAction(_ payload: [String: Any]) {
-        guard let webView,
-              let data = try? JSONSerialization.data(withJSONObject: payload),
-              let json = String(data: data, encoding: .utf8) else { return }
-        if let window, !window.isKeyWindow {
-            window.makeKeyAndOrderFront(nil)
-        }
-        webView.evaluateJavaScript("window.__brimNotchDirectAction?.(\(json));", completionHandler: nil)
+    /// Where a tile on the notch is, across Studio's window, so its settings can sit under it.
+    private func windowX(of studioId: String?) -> Any {
+        guard let window, let studioId, let center = TouchBarController.shared.editorNotch?.tileCenter(studioId) else { return NSNull() }
+        return Double(window.convertPoint(fromScreen: center).x)
     }
 
     private func ensureWindowClearsNotch(_ panel: StudioSimulator) {
@@ -254,6 +406,7 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
             frame.size.height = maxHeight
         }
         frame.origin.y = max(visibleMinY, safeTopY - frame.height)
+        guard frame != win.frame else { return }
         win.setFrame(frame, display: true, animate: true)
     }
 
@@ -273,14 +426,22 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
             }
             syncStudioNotchHold()
             replyHandler(true, nil)
+        case "unsaved":
+            hasUnsavedChanges = body["edited"] as? Bool == true
+            canSave = body["canSave"] as? Bool == true
+            replyHandler(true, nil)
+        case "titleBar":
+            handleTitleBarClick(isDouble: body["double"] as? Bool == true)
+            replyHandler(true, nil)
         case "selectHighlight":
             controller.editorNotch?.highlightStudioSelection(body["studioId"] as? String)
-            replyHandler(true, nil)
+            replyHandler(["x": windowX(of: body["studioId"] as? String)], nil)
         case "palette":
             guard let id, let palette = NotchPalette.all.first(where: { $0.id == id }) else {
                 replyHandler(false, nil); return
             }
             controller.showPalette(palette)
+            window?.backgroundColor = palette.rim
             if body["reveal"] as? Bool == true, window?.isKeyWindow == true,
                let panel = controller.editorNotch, panel.isVisible, !panel.isNotchOpen {
                 panel.revealEditorPreview(animated: true)
@@ -290,13 +451,17 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
             clearWidgetDrag()
             guard let id, window?.isKeyWindow == true, NSEvent.pressedMouseButtons & 1 != 0,
                   let panel = controller.editorNotch else { replyHandler(false,nil); return }
+            guard panel.pickUp(id: (body["item"] as? [String: Any])?["studioId"] as? String ?? id, item: body["item"] as? [String: Any] ?? [:],
+                               name: body["name"] as? String ?? "", symbol: body["symbol"] as? String ?? "",
+                               home: body["home"] as? [String: Any], groups: Set(body["groups"] as? [String] ?? [])) else {
+                replyHandler(false, nil); return
+            }
             dragID = id
             dragPanel = panel
-            panel.beginEditorDrag(lanes: body["lanes"] as? [[Double]] ?? [])
             // Capture the actual release before WebKit dispatches pointerup.
             releaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
                 guard let self else { return event }
-                self.releaseTarget = self.dragPanel?.finishEditorDrag(release: event)
+                self.releaseTarget = self.dragPanel?.putDown(release: event)
                 if let monitor = self.releaseMonitor { NSEvent.removeMonitor(monitor) }
                 self.releaseMonitor = nil
                 return event
@@ -305,7 +470,12 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
         case "finish":
             let target = id != nil && id == dragID ? releaseTarget : nil
             if id == dragID { clearWidgetDrag() }
-            replyHandler(target ?? [:], nil)
+            var reply: [String: Any] = [:]
+            if let target {
+                reply["dropped"] = true
+                if case let .group(groupId) = target { reply["groupId"] = groupId }
+            }
+            replyHandler(reply, nil)
         case "cancel":
             if id == dragID { clearWidgetDrag() }
             replyHandler(true,nil)
@@ -314,14 +484,18 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
                 replyHandler(false,nil); return
             }
             let persistent = body["persistent"] as? Bool == true
-            let shown = controller.previewEditorLayout(items, persistent: persistent)
+            controller.editorNotch?.isLookOnly = body["lookOnly"] as? Bool == true
+            let shown = controller.previewEditorLayout(items, persistent: persistent, isGroup: body["isGroup"] as? Bool == true,
+                                                       groupPlace: body["groupPlace"] as? [Int] ?? [], defaults: Set(body["defaults"] as? [String] ?? []))
+            updateNotchRoom()
             if shown, let selectedId = body["selectedId"] as? String {
                 controller.editorNotch?.highlightStudioSelection(selectedId)
             } else if shown, body.keys.contains("selectedId") {
                 controller.editorNotch?.highlightStudioSelection(nil)
             }
             let overflow = controller.editorNotch?.overflowingWings ?? []
-            replyHandler(["shown":shown, "overflow":overflow] as [String:Any], nil)
+            replyHandler(["shown": shown, "overflow": overflow, "sides": controller.editorNotch?.hasSides != false, "excess": Double(controller.editorNotch?.excessWidth ?? 0),
+                          "x": windowX(of: body["selectedId"] as? String)] as [String: Any], nil)
         default: replyHandler(false,nil)
         }
     }

@@ -107,7 +107,7 @@ describe('buildStarterPresetItems', () => {
       );
     });
 
-    it(`${preset.id} (notch) has <= 3 items per wing and main-row width <= 900`, () => {
+    it(`${preset.id} (notch) has <= 4 items per side and main-row width <= 900`, () => {
       const items = buildStarterPresetItems(preset.id, {
         deviceMode: 'notch',
         showNotchFeatures: true,
@@ -117,8 +117,8 @@ describe('buildStarterPresetItems', () => {
       const rightWing = items.filter((item) => item.notchZone === 'rightWing');
       const mainRow = items.filter((item) => !item.notchZone);
 
-      assert.ok(leftWing.length <= 3, `${preset.id} leftWing has ${leftWing.length} items`);
-      assert.ok(rightWing.length <= 3, `${preset.id} rightWing has ${rightWing.length} items`);
+      assert.ok(leftWing.length <= 4, `${preset.id} leftWing has ${leftWing.length} items`);
+      assert.ok(rightWing.length <= 4, `${preset.id} rightWing has ${rightWing.length} items`);
 
       const mainWidth = mainRow.reduce((sum, item) => sum + estimateItemWidth(item), 0);
       assert.ok(

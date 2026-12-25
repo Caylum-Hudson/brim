@@ -119,28 +119,32 @@ enum StudioControlChecks {
             didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
             guard let body = message.body as? [String:Any] else { replyHandler(false,nil); return }
             switch body["action"] as? String {
-            case "studioActive", "selectHighlight":
+            case "studioActive":
                 replyHandler(true, nil)
+            case "selectHighlight":
+                replyHandler(["x": NSNull()], nil)
             case "palette":
                 guard let id = body["id"] as? String, body["reveal"] as? Bool == true,
                       NotchPalette.all.contains(where: { $0.id == id }) else { replyHandler(false,nil); return }
                 paletteRequests.append(id)
                 replyHandler(true,nil)
             case "begin":
-                guard let lanes = body["lanes"] as? [[Double]], !lanes.isEmpty else {
+                // Study joins the other things that open apps, in the middle.
+                guard let home = body["home"] as? [String: Any], home["zone"] as? String == "bar",
+                      let item = body["item"] as? [String: Any], item["studioId"] is String, store.validates([item]) else {
                     replyHandler(false,nil); return
                 }
                 dragID = body["id"] as? String
                 replyHandler(true,nil)
             case "finish" where dragID != nil && dragID == body["id"] as? String:
                 dragID = nil
-                replyHandler(["zone":"rightWing","index":0,"fraction":0.4,"count":0] as [String:Any],nil)
+                replyHandler(["dropped": true],nil)
             case "preview":
                 let items = body["items"] as? [[String:Any]] ?? []
                 validPreview = store.validates(items) && items.contains {
-                    $0["notchZone"] as? String == "rightWing" && $0["title"] as? String == "Study"
+                    $0["notchZone"] == nil && $0["title"] as? String == "Study"
                 }
-                replyHandler(["shown":validPreview],nil)
+                replyHandler(["shown": true, "overflow": [String](), "excess": 0, "x": 420] as [String: Any],nil)
             default: replyHandler(false,nil)
             }
         }
@@ -170,7 +174,7 @@ enum StudioControlChecks {
             if pending || web.isLoading { continue }
             pending = true
             web.callAsyncJavaScript("""
-                if (!document.querySelector('.studio-shell') || !document.querySelector('.tutorial-modal')) return false;
+                if (!document.querySelector('.studio-shell') || !document.querySelector('.welcome')) return false;
                 const result = await fetch('/api/studio?statusOnly=1');
                 const status = await result.json();
                 const removed = await fetch('/api/open');
@@ -195,9 +199,9 @@ enum StudioControlChecks {
         var sessionResult: Bool?
         web.callAsyncJavaScript("""
             const wait = () => new Promise(resolve => setTimeout(resolve, 80));
-            const deviceBtns = document.querySelectorAll('.tutorial-modal .device-card');
+            const deviceBtns = document.querySelectorAll('.welcome .device-card');
             if (deviceBtns.length !== 2) return false;
-            document.querySelector('[aria-label="Close tutorial"]').click();
+            document.querySelector('.welcome button.primary').click();
             await wait();
             const tabs = document.querySelectorAll('.studio-header nav button');
             tabs[3].click();
@@ -212,22 +216,22 @@ enum StudioControlChecks {
                     getComputedStyle(tabs[0].parentElement).borderWidth !== '0px') return false;
             }
             // Verify Touch Bar mode shows the bottom Touch Bar preview and hides Notch wings & File shelf;
-            // Notch mode removes the duplicate bar/wings preview while keeping the Notch layout toolbar.
-            if (document.querySelectorAll('.settings-device-grid .device-card').length !== 2) return false;
-            document.querySelectorAll('.settings-device-grid .device-card')[1].click();
+            // Notch mode shows no notch of its own: the real one is the editor.
+            if (document.querySelectorAll('.settings-device-grid button').length !== 2) return false;
+            document.querySelectorAll('.settings-device-grid button')[1].click();
             await wait();
             tabs[0].click();
             await wait();
-            if (document.querySelector('.notch-zones-strip') || document.querySelector('[aria-label="Add File shelf"]') || !document.querySelector('.touchbar-frame')) return false;
+            if (document.querySelector('.notch-guide') || document.querySelector('[aria-label="Add File Shelf"]') || !document.querySelector('.touchbar-frame')) return false;
             tabs[3].click();
             await wait();
-            document.querySelectorAll('.settings-device-grid .device-card')[0].click();
+            document.querySelectorAll('.settings-device-grid button')[0].click();
             await wait();
             await wait();
             tabs[0].click();
             await wait();
-            if (!document.querySelector('.notch-zones-strip') || !document.querySelector('[aria-label="Add File shelf"]') || document.querySelector('.touchbar-frame') || document.querySelector('.notch-preview-container')) return false;
-            const key = document.querySelector('[aria-label="Add Study mode"]').closest('article').querySelector('.widget-face');
+            if (!document.querySelector('.notch-guide') || !document.querySelector('[aria-label="Add File Shelf"]') || document.querySelector('.touchbar-frame') || document.querySelector('.notch-preview-container')) return false;
+            const key = document.querySelector('[aria-label="Add Study Mode"]').closest('article').querySelector('.widget-face');
             const rect = key.getBoundingClientRect();
             function pointer(type, x, y) {
                 key.dispatchEvent(new PointerEvent(type, {pointerId:1, pointerType:'mouse', isPrimary:true,
@@ -240,7 +244,7 @@ enum StudioControlChecks {
             await wait();
             pointer('pointerup',640,-70);
             for (let i = 0; i < 20 && !document.querySelector('.session-editor'); i++) await wait();
-            if (!document.querySelector('.notch-zones-strip .notch-item-chip')) return false;
+            if (!document.querySelector('.notch-guide [data-tile-id]')) return false;
             const editor = document.querySelector('.session-editor');
             if (!editor || !editor.querySelector('.session-test').disabled) return false;
             const addAppBtn = Array.from(editor.querySelectorAll('button')).find(b => b.textContent.trim() === '+ Add app');
@@ -260,7 +264,7 @@ enum StudioControlChecks {
             return !editor.querySelector('.session-test').disabled &&
                 Array.isArray(study?.actions[0].session.apps) && study.actions[0].session.apps.length === 1 &&
                 study?.actions[0].session.websites[0] === 'https://example.org' &&
-                !!document.querySelector('[aria-label="Add Work mode"]');
+                !!document.querySelector('[aria-label="Add Work Mode"]');
             """, arguments:[:], in:nil, in:.page) { result in
                 sessionResult = (try? result.get() as? Bool) == true
                 if case let .failure(error) = result { print(error.localizedDescription) }
@@ -273,7 +277,7 @@ enum StudioControlChecks {
         print("PASS: WebKit selects all three palettes and sends the matching notch preview requests.")
         precondition(sessionResult == true, "Could not configure a Study session")
         precondition(dropCheck.validPreview, "Dropped Study key must produce a valid native preview")
-        print("PASS: WebKit drags Study onto a simulated wing, validates the native preview, opens settings and edits its links.")
+        print("PASS: WebKit hands Study to a simulated notch, which snaps it into the middle, validates the native preview, opens settings and edits its links.")
         print("PASS: bundled editor renders in WebKit, status fetch succeeds, removed routes return 404.")
     }
 
@@ -866,6 +870,48 @@ enum StudioControlChecks {
         print("PASS: Resolve Color Bars uses direct spaced mode tabs and numeric sibling readouts; unsafe grade structures fail closed. Relative jog bounds and leaf-only menu dispatch pass. 90/140 pt native width floors hold at 685/1085 pt capacities.")
     }
 
+    private static func checkApprovedReliabilityFixes() {
+        let accents = "Café Māori 日本 \"quoted\""
+        precondition(NotchScratchpadPopoverViewController.runOsascript(
+            "if (item 1 of inputs) is not (character id {\(accents.unicodeScalars.map { String($0.value) }.joined(separator: ", "))}) then error",
+            inputs: [accents]), "Notes sent to other apps must keep accents and quotes")
+        precondition(!NotchScratchpadPopoverViewController.runOsascript("error \"no\"", inputs: []), "A failed export must be reported")
+        precondition(NotchScratchpadPopoverViewController.notesHTML(from: "a < b\n\nc & d") == "<div>a &lt; b</div><div><br></div><div>c &amp; d</div>")
+
+        // A notes file that can't be written keeps its text.
+        let fm = FileManager.default
+        let notes = fm.temporaryDirectory.appendingPathComponent("brim-selftest-\(UUID().uuidString).md")
+        defer { try? fm.removeItem(at: notes) }
+        try! Data("keep me".utf8).write(to: notes)
+        try! fm.setAttributes([.posixPermissions: 0o400], ofItemAtPath: notes.path)
+        precondition(!NotchScratchpadPopoverViewController.appendTimestampedMarkdown("new", to: notes), "A locked file must report failure")
+        precondition((try? String(contentsOf: notes, encoding: .utf8)) == "keep me", "A locked file must keep its text")
+        try! fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: notes.path)
+        precondition(NotchScratchpadPopoverViewController.appendTimestampedMarkdown("new", to: notes))
+        let saved = (try? String(contentsOf: notes, encoding: .utf8)) ?? ""
+        precondition(saved.hasPrefix("keep me") && saved.hasSuffix("new\n"), "Appending must keep earlier notes")
+
+        // CPU Guard never says Calm next to something busy, or before it has a fair sample.
+        precondition(RunawayVerdict.evaluate(cpuPercents: [(100, false)], interval: 3, systemPercent: 10) == .busyApp(index: 0, sustained: false))
+        precondition(RunawayVerdict.evaluate(cpuPercents: [(5, false)], interval: 3, systemPercent: 90) == .busySystem(percent: 90))
+        precondition(RunawayVerdict.evaluate(cpuPercents: [(5, false)], interval: 3, systemPercent: 10) == .calm)
+        precondition(RunawayVerdict.evaluate(cpuPercents: [], interval: 0, systemPercent: nil) == .checking)
+        precondition(RunawayVerdict.evaluate(cpuPercents: [(5, false)], interval: 600, systemPercent: 10) == .checking)
+
+        precondition(TimeTouchBarItem.showsSeconds("HH:mm:ss") && !TimeTouchBarItem.showsSeconds("HH:mm") && !TimeTouchBarItem.showsSeconds("h 'hours'"))
+        precondition(NetworkBarItem.byteCounters() != nil, "Network counters must be readable")
+
+        // VoiceOver can press a notch button.
+        var presses = 0
+        let button = CustomButtonTouchBarItem(identifier: .init("simulator.voiceOverPress"), title: "Press")
+        button.actions = [ItemAction(trigger: .singleTap) { presses += 1 }]
+        func press(_ view: NSView) -> Bool {
+            if view is NSButton { return view.accessibilityPerformPress() }
+            return view.subviews.contains(where: press)
+        }
+        precondition(press(button.view) && presses == 1, "VoiceOver must be able to press a notch button")
+    }
+
     private static func objectReleasesAfterScope<T: AnyObject>(_ create: () -> T) -> Bool {
         weak var reference: T?
         autoreleasepool {
@@ -1215,18 +1261,23 @@ enum StudioControlChecks {
         let second = wingKey("two", 70)
         panel.setWingItems(left: [first, second], right: [wingKey("wide", 1600)])
         panel.expandNotch(animated: false)
-        precondition(panel.overflowingWings == ["right"])
+        precondition(panel.isVisible && panel.overflowingWings == ["right"])
         let mid = first.view.convert(NSPoint(x:first.view.frame.width + 3,y:14), to:nil)
         let location = origin.convertPoint(fromScreen: panel.convertPoint(toScreen: mid))
         let release = NSEvent.mouseEvent(with:.leftMouseUp,location:location,modifierFlags:[],
             timestamp:1,windowNumber:origin.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:0)!
-        panel.beginEditorDrag(lanes:[[0,1]])
-        let target = panel.finishEditorDrag(release: release)
-        precondition(target?["zone"] as? String == "leftWing" && target?["index"] as? Int == 1,
-                     "Release from another window must insert between the two native controls")
-        panel.beginEditorDrag(lanes:[[0,1]])
-        precondition(panel.finishEditorDrag(cancelled: true) == nil && panel.finishEditorDrag(release: release) == nil)
-        print("PASS: AppKit cross-window release coordinates, between-widget insertion, overflow and cancellation.")
+        panel.setStudioKeepOpen(true)
+        defer { panel.setStudioKeepOpen(false) }
+        let shelf: [String: Any] = ["type": "notchFileShelf", "studioId": "new-shelf"]
+        func pickUp() -> Bool { panel.pickUp(id: "new-shelf", item: shelf, name: "File Shelf", symbol: "tray", home: ["zone": "rightWing"], groups: [], at: NSPoint(x: 10, y: 10)) }
+        precondition(pickUp())
+        precondition(panel.putDown(release: release) == .place(zone: 2, before: nil),
+                     "A new widget released over the notch from another window goes to its own section")
+        precondition(pickUp() && panel.putDown(at: NSPoint(x: 10, y: 10)) == nil, "Released away from the notch, nothing is added")
+        precondition(pickUp())
+        panel.cancelCarry()
+        precondition(panel.putDown(release: release) == nil)
+        print("PASS: AppKit cross-window release coordinates, snapping to a section, overflow and cancellation.")
     }
 
     private static func capturePalettes(_ panel: StudioSimulator, row: NSView, prefix: String) {
@@ -1283,6 +1334,10 @@ enum StudioControlChecks {
                          "Self-test must never overwrite the user's persisted simulatorMode in UserDefaults")
         }
         AppSettings.setSimulatorModeForSessionOnly("bottom")
+        // These cover the Classic look. NotchPieceChecks covers the notch in pieces.
+        let savedLook = UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.notchLook")
+        defer { UserDefaults.standard.set(savedLook, forKey: "nz.caylum.touchbarstudio.notchLook") }
+        AppSettings.notchLook = NotchLook.classic.rawValue
         let screen = NSRect(x:100,y:40,width:900,height:700)
         let frame = StudioSimulator.panelFrame(in:screen)
         precondition(screen.contains(frame) && frame.midX == screen.midX && frame.minY == 48)
@@ -1472,8 +1527,25 @@ enum StudioControlChecks {
         shelf.addItems((1...8).map { .text(id: UUID(), value: "item-\($0)", displayName: "item-\($0)") })
         precondition(shelf.items.count == NotchFileShelfView.maxItems && shelf.items.count == 6,
                      "NotchFileShelfView must cap stored items at 6")
-        precondition(shelf.items.first?.displayName == "item-3" && shelf.items.last?.displayName == "item-8",
-                     "NotchFileShelfView must evict oldest items past max capacity")
+        precondition(shelf.items.first?.displayName == "dup" && shelf.items.last?.displayName == "item-5",
+                     "A full shelf must keep the user's items and refuse new ones")
+
+        // Only screenshots Brim added itself make room, and items outlive the view that showed them.
+        do {
+            let store = NotchShelfStore(defaults: UserDefaults(suiteName: "mtmr.selftest.shelf.\(UUID().uuidString)")!)
+            let first = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30), store: store)
+            func text(_ name: String) -> NotchShelfItem { .text(id: UUID(), value: name, displayName: name) }
+            first.addItems([text("mine-1")])
+            first.addItems([text("auto")], autoAdded: true)
+            first.addItems((2...5).map { text("mine-\($0)") })
+            first.addItems([text("mine-6")])
+            let expected = (1...6).map { "mine-\($0)" }
+            precondition(first.items.map(\.displayName) == expected, "An auto-added screenshot must make room first")
+            precondition(!first.addItems([text("late")], autoAdded: true) && first.items.map(\.displayName) == expected,
+                         "An auto-added screenshot must never push out the user's items")
+            let rebuilt = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30), store: store)
+            precondition(rebuilt.items.map(\.displayName) == expected, "Shelf items must survive a layout change")
+        }
 
         // Non-overlapping chip layout across narrow and wide wings with 1, 3, 4, and 6 items
         for width in [CGFloat(140), CGFloat(168), CGFloat(220)] {
@@ -1514,8 +1586,9 @@ enum StudioControlChecks {
         profile.greet()
         let _ = NotchPinBarItem(identifier: .init("simulator.notchPin"))
         let _ = NotchScratchpadBarItem(identifier: .init("simulator.notchScratchpad"))
+        checkApprovedReliabilityFixes()
         let _ = NotchMirrorBarItem(identifier: .init("simulator.notchMirror"))
-        let clipItem = NotchClipboardBarItem(identifier: .init("simulator.notchClipboard"))
+        let clipItem = NotchClipboardBarItem(identifier: .init("simulator.notchClipboard"), history: NotchClipboardHistory())
         let testPB = NSPasteboard(name: .init("mtmr.selftest.clipboard.\(UUID().uuidString)"))
         defer { testPB.releaseGlobally() }
         for concealed in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "org.nspasteboard.AutoGeneratedType", "com.agilebits.onepassword"] {
@@ -1633,6 +1706,11 @@ enum StudioControlChecks {
         precondition(!StudioSimulator.matchesFullScreenWindowRect(CGRect(x: 0, y: 37, width: 1512, height: 900),
                      screenFrame: mbpScreen, safeAreaTop: 37, primaryHeight: 982),
                      "Normal maximized window below menu bar (1512x900) must not count as full-screen")
+        // A window can fill the same room without being full screen. Then the desktop is still there.
+        let desktop: [String: Any] = [kCGWindowLayer as String: Int(CGWindowLevelForKey(.desktopIconWindow)), kCGWindowBounds as String: mbpScreen.dictionaryRepresentation]
+        precondition(StudioSimulator.showsDesktop([desktop], on: mbpScreen, primaryHeight: 982) && !StudioSimulator.showsDesktop([], on: mbpScreen, primaryHeight: 982))
+        precondition(!StudioSimulator.showsDesktop([desktop], on: CGRect(x: 1512, y: 0, width: 1920, height: 1080), primaryHeight: 982), "Each screen has its own")
+        precondition(!StudioSimulator.matchesFullScreenWindowRect(CGRect(x: 0, y: 37, width: 1512, height: 945), screenFrame: mbpScreen, safeAreaTop: 0, primaryHeight: 982))
         precondition(!StudioSimulator.isNewFileDrag(pasteboardChangeCount: 10, lastObservedChangeCount: 10, hasFileTypes: true, pressedMouseButtons: 1),
                      "Stale drag pasteboard must never trigger file-drag auto-open")
         precondition(StudioSimulator.isNewFileDrag(pasteboardChangeCount: 11, lastObservedChangeCount: 10, hasFileTypes: true, pressedMouseButtons: 1),
@@ -1673,6 +1751,7 @@ enum StudioControlChecks {
         let _ = NotchAppVolumeBarItem(identifier: .init("simulator.notchAppVolume"))
         let keepAwake = NotchKeepAwakeBarItem(identifier: .init("simulator.notchKeepAwake"))
         precondition(keepAwake.activate(durationMinutes: 30) && keepAwake.isAwakeActive, "NotchKeepAwakeBarItem must acquire IOPMAssertion")
+        precondition(NotchKeepAwakeBarItem(identifier: .init("simulator.notchKeepAwake.rebuilt")).isAwakeActive, "Keep Awake must survive a layout change")
         keepAwake.deactivate()
         precondition(!keepAwake.isAwakeActive, "NotchKeepAwakeBarItem must release IOPMAssertion cleanly")
         let _ = NotchRunawayAlertBarItem(identifier: .init("simulator.notchRunawayAlert"))
@@ -1745,6 +1824,10 @@ enum StudioControlChecks {
         click(.leftMouseUp, 9.05, clickCount: 1, targetView: multiItem.view)
         RunLoop.current.run(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.05))
         precondition(multiSingle == 0 && multiDouble == 0, "Clicks during Studio preview mode must never fire widget actions")
+        precondition(multiItem.view.accessibilityPerformPress(), "VoiceOver should still get an answer while editing")
+        multiItem.view.accessibilityCustomActions()?.forEach { _ = $0.handler?() }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        precondition(multiSingle == 0 && multiDouble == 0, "VoiceOver must never run a widget while Studio shows an edit")
         panel.setStudioKeepOpen(false)
         precondition(!panel.isPreviewOnlyMode, "Leaving Studio preview must restore normal interactive mode")
         AppSettings.clearSessionOverrides()
@@ -1801,6 +1884,39 @@ enum StudioControlChecks {
         controller.endEditorPreview()
         precondition(controller.jsonItems.count == 2, "An applied layout supersedes the preview timer")
         print("PASS: notch previews restore after submenu navigation and respect an applied layout.")
+        let timerJSON: [[String: Any]] = [["type": "pomodoro", "workTime": 600, "restTime": 300]]
+        controller.createAndUpdatePreset(newJsonItems: try! JSONSerialization.data(withJSONObject: timerJSON).barItemDefinitions()!)
+        let running = controller.items.values.first as! PomodoroBarItem
+        precondition(running.notchReadout.live == .none)
+        running.actions.first { $0.trigger == .singleTap }.map { _ in running.callActions(for: .singleTap) }
+        precondition(running.notchReadout.live != .none, "The timer should be running")
+        precondition(controller.previewEditorLayout([timerJSON[0].merging(["studioId": "editor-id"]) { $1 }]))
+        let previewed = controller.items.values.first as! PomodoroBarItem
+        precondition(previewed !== running && previewed.notchReadout.live != .none, "A preview must show the timer that is already running")
+        // One inside a group counts on its own, in the group and in Studio's look inside it.
+        let nested: [[String: Any]] = timerJSON + [["type": "group", "title": "More", "items": timerJSON]]
+        let saved = try! JSONSerialization.data(withJSONObject: nested).barItemDefinitions()!
+        controller.createAndUpdatePreset(newJsonItems: saved)
+        func timer() -> PomodoroBarItem { controller.items.values.compactMap { $0 as? PomodoroBarItem }.first! }
+        let openGroup = controller.items.values.first { controller.itemDefinitions[$0.identifier]?.studioId == nil && !($0 is PomodoroBarItem) } as! CustomButtonTouchBarItem
+        openGroup.callActions(for: .singleTap)
+        precondition(controller.jsonItems.count == 2 && timer().notchReadout.live == .none, "A timer in a group must not share the one outside it")
+        timer().callActions(for: .singleTap)
+        precondition(timer().notchReadout.live != .none)
+        controller.leaveSubmenu()
+        timer().callActions(for: .singleTap)
+        precondition(timer().notchReadout.live == .none, "The one outside still answers to itself")
+        precondition(controller.previewEditorLayout(timerJSON, isGroup: true, groupPlace: [0]))
+        precondition(timer().notchReadout.live != .none, "Studio shows the group's own timer")
+        timer().callActions(for: .singleTap)
+        controller.createAndUpdatePreset(newJsonItems: saved)
+        timer().callActions(for: .singleTap)
+        precondition(controller.previewEditorLayout([timerJSON[0].merging(["studioId": "editor-id"]) { $1 }]) && timer().notchReadout.live != .none, "Looking inside a group must not change which timer is which")
+        precondition(controller.previewEditorLayout([["type": "sleep"], timerJSON[0].merging(["studioId": "editor-id", "notchZone": "rightWing"]) { $1 }]))
+        precondition((controller.items.values.first { $0 is PomodoroBarItem } as! PomodoroBarItem).notchReadout.live != .none, "It is still running once it has been moved")
+        previewed.callActions(for: .singleTap)
+        controller.endEditorPreview()
+        print("PASS: VoiceOver never runs a previewed widget, and a preview keeps a running timer.")
         AppSettings.setSimulatorModeForSessionOnly("bottom")
         controller.createAndUpdatePreset(newJsonItems: priorItems)
         controller.clearSimulatorIfPresent()
@@ -2127,6 +2243,7 @@ enum StudioControlChecks {
 
         _ = NSApplication.shared
         checkSimulator()
+        NotchPieceChecks.run()
         let fakeSlider = NSSlider(frame: .zero)
         var backCount = 0
         let item = ExpandedNativeSliderTouchBarItem(
@@ -2321,10 +2438,13 @@ enum StudioControlChecks {
         let darkAqua = NSAppearance(named: .darkAqua)
         let originalPalette = NotchPalette.current
         let originalNotchStyle = AppSettings.simulatorNotchStyle
+        let originalLook = AppSettings.notchLook
+        AppSettings.notchLook = NotchLook.classic.rawValue
         let originalSimWidth = UserDefaults.standard.object(forKey: "studio.simulatorWidth")
         defer {
             NotchPalette.current = originalPalette
             AppSettings.simulatorNotchStyle = originalNotchStyle
+            AppSettings.notchLook = originalLook
             if let originalSimWidth {
                 UserDefaults.standard.set(originalSimWidth, forKey: "studio.simulatorWidth")
             } else {

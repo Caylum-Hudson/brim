@@ -255,15 +255,15 @@ function getItemDisplay(item, definition) {
     case 'yandexWeather':
       return { type: 'sample', controlType: type, content: 'Weather' };
     case 'cpu':
-      return { type: 'sample', controlType: type, content: '100%' };
+      return { type: 'sample', controlType: type, content: '—%' };
     case 'ramUsage':
-      return { type: 'sample', controlType: type, content: '100%' };
+      return { type: 'sample', controlType: type, content: '—%' };
     case 'gpuUsage':
-      return { type: 'sample', controlType: type, content: '100%' };
+      return { type: 'sample', controlType: type, content: '—%' };
     case 'boardTemperature':
       return { type: 'sample', controlType: type, content: 'Board —' };
     case 'cpuTemperature':
-      return { type: 'sample', controlType: type, content: '130°C' };
+      return { type: 'sample', controlType: type, content: '—°C' };
     case 'systemMonitor':
       return { type: 'sample', controlType: type, content: systemMonitorPreview(item).join(' · ') };
     case 'currency':

@@ -2,6 +2,12 @@ import Cocoa
 import CryptoKit
 
 final class QuickShortcutBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.name = title
+        return readout
+    }
+
     private static let maxVisibleTitleCharacters = 16
     private let shortcut: String
 

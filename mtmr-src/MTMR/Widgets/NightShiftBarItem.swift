@@ -9,6 +9,12 @@
 import Cocoa
 
 class NightShiftBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.kind = .toggle(isOn: isNightShiftEnabled)
+        return readout
+    }
+
     private let nsclient = CBBlueLightClient()
     private var openObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?

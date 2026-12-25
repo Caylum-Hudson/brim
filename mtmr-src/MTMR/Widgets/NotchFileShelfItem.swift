@@ -574,6 +574,15 @@ final class NotchShelfStore {
     static let customShortcutNameKey = "brim.fileShelf.customShortcutName"
     static let expirationInterval: TimeInterval = 24 * 60 * 60
 
+    /// The live shelf. Widgets are rebuilt whenever a layout is applied, so the
+    /// files have to outlive them.
+    static let shared = NotchShelfStore()
+    static let itemsDidChangeNotification = Notification.Name("BrimShelfItemsDidChange")
+
+    private(set) var items: [NotchShelfItem] = []
+    /// Screenshots Brim added on its own. Only these can make room for new files.
+    private var autoAddedIDs: Set<UUID> = []
+
     private let defaults: UserDefaults
     private(set) var stagedDates: [UUID: Date] = [:]
 
@@ -607,8 +616,17 @@ final class NotchShelfStore {
         }
     }
 
-    func recordStaged(_ id: UUID, at date: Date = Date()) {
+    func setItems(_ newItems: [NotchShelfItem], from sender: AnyObject) {
+        items = newItems
+        autoAddedIDs.formIntersection(newItems.map(\.id))
+        NotificationCenter.default.post(name: Self.itemsDidChangeNotification, object: self, userInfo: ["sender": ObjectIdentifier(sender)])
+    }
+
+    func isAutoAdded(_ id: UUID) -> Bool { autoAddedIDs.contains(id) }
+
+    func recordStaged(_ id: UUID, at date: Date = Date(), autoAdded: Bool = false) {
         stagedDates[id] = date
+        if autoAdded { autoAddedIDs.insert(id) } else { autoAddedIDs.remove(id) }
     }
 
     func stagedDate(for id: UUID) -> Date? {
@@ -837,7 +855,7 @@ final class NotchFileShelfBarItem: NSCustomTouchBarItem {
     var itemCount: Int { shelfView.items.count }
 
     override init(identifier: NSTouchBarItem.Identifier) {
-        shelfView = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30))
+        shelfView = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30), store: .shared)
         super.init(identifier: identifier)
         view = shelfView
     }
@@ -865,6 +883,127 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private static let pinLeadingGap: CGFloat = 5
     private static let dragThreshold: CGFloat = 3
 
+    /// `bar` is the classic strip. In pieces the shelf is a `tile` that says how
+    /// much it holds, and opens as a `tray` to show, drop and drag files.
+    enum Presentation { case bar, tile, tray }
+    var presentation = Presentation.bar {
+        didSet {
+            guard presentation != oldValue else { return }
+            for button in [pinButton, recentButton, toolsButton] { button.isHidden = presentation == .tile }
+            chipRects = []
+            displayedItemIndices = []
+            needsLayout = true
+            needsDisplay = true
+            if presentation == .tray { stopScreenshotWatcher() }
+        }
+    }
+    /// Clicking the tile asks the notch to open the tray.
+    var onOpenTray: (() -> Void)?
+    private var isTileHovered = false { didSet { if isTileHovered != oldValue { needsDisplay = true } } }
+
+    static func thumbnail(for item: NotchShelfItem) -> NSImage {
+        switch item {
+        case let .image(_, thumbnail, data, _, _):
+            return cachedThumbnail(item.id.uuidString) { NSImage(data: data) } ?? thumbnail
+        case let .file(_, url, icon, _):
+            return NotchShelfThumbnails.shared.image(for: url) ?? icon
+        case .text:
+            return textSheet
+        }
+    }
+
+    private static let thumbnails: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 24
+        return cache
+    }()
+    private static func cachedThumbnail(_ key: String, _ make: () -> NSImage?) -> NSImage? {
+        if let cached = thumbnails.object(forKey: key as NSString) { return cached }
+        guard let image = make() else { return nil }
+        let small = image.resize(maxSize: NSSize(width: 160, height: 160))
+        thumbnails.setObject(small, forKey: key as NSString)
+        return small
+    }
+
+    /// A little page, for snippets of text that have no file of their own.
+    private static let textSheet = NSImage(size: NSSize(width: 60, height: 74), flipped: true) { rect in
+        NSGradient(starting: .white, ending: NSColor(srgbRed: 0.87, green: 0.90, blue: 0.92, alpha: 1))?
+            .draw(in: NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6), angle: 90)
+        for line in 0..<4 {
+            NSColor(srgbRed: 0.50, green: 0.58, blue: 0.62, alpha: line == 0 ? 0.95 : 0.45).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 11, y: 15 + CGFloat(line) * 12, width: line == 3 ? 22 : 38, height: 5), xRadius: 2, yRadius: 2).fill()
+        }
+        return true
+    }
+
+    var notchReadout: NotchReadout {
+        let identity = ItemType.notchFileShelf.notchIdentity
+        return NotchReadout(symbol: identity.symbol, image: nil, name: identity.name, tint: identity.tint,
+                            kind: .files(count: items.count, thumbnails: items.suffix(3).map(Self.thumbnail)),
+                            detail: items.isEmpty ? "Drop files here" : items.map(\.displayName).suffix(3).joined(separator: ", "))
+    }
+
+    static func trayWidth(count: Int) -> CGFloat {
+        CGFloat(min(count, maxItems)) * (trayCell + 5) + trayDrop + 8 + pinButtonSize + 12
+    }
+    private static let trayCell: CGFloat = 56
+    private static let trayDrop: CGFloat = 86
+
+    private var trayDropRect: NSRect {
+        NSRect(x: bounds.width - Self.pinButtonSize - 10 - Self.trayDrop, y: 6, width: Self.trayDrop, height: bounds.height - 12)
+    }
+
+    private func drawTile() {
+        NotchTile.flipped(in: bounds) {
+            var state = NotchTile.State()
+            state.hovered = isTileHovered || isDragOver || isFlashingAccent
+            NotchTile.draw(notchReadout, in: bounds, look: NotchLook.current, state: state)
+        }
+        guard isDragOver else { return }
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: NotchTile.radius - 1, yRadius: NotchTile.radius - 1)
+        outline.lineWidth = 1.5
+        outline.setLineDash([5, 4], count: 2, phase: 0)
+        NotchPalette.current.rim.setStroke()
+        outline.stroke()
+    }
+
+    private func drawTray() {
+        for (slot, index) in displayedItemIndices.enumerated() where slot < chipRects.count && items.indices.contains(index) {
+            let cell = chipRects[slot]
+            let isHovered = hoveredChipIndex == index
+            if isHovered {
+                NSColor(white: 1, alpha: 0.10).setFill()
+                NSBezierPath(roundedRect: cell, xRadius: 10, yRadius: 10).fill()
+            }
+            NotchTile.flipped(in: bounds) {
+                let top = bounds.height - cell.maxY
+                NotchTile.drawSheet(Self.thumbnail(for: items[index]), in: NSRect(x: cell.minX + 6, y: top + 5, width: cell.width - 12, height: 50),
+                                    degrees: isHovered ? 0 : [-4, 2, -1][slot % 3])
+                NotchTile.text(items[index].displayName, .systemFont(ofSize: 10.5, weight: .medium), NotchPieceColors.text,
+                               in: NSRect(x: cell.minX + 1, y: top + cell.height - 16, width: cell.width - 2, height: 14), align: .center)
+                if isHovered {
+                    NotchTile.logo("xmark.circle.fill", in: NSRect(x: cell.maxX - 16, y: top + 1, width: 15, height: 15), color: .white)
+                }
+            }
+        }
+        let rim = NotchPalette.current.rim
+        let drop = trayDropRect
+        let outline = NSBezierPath(roundedRect: drop, xRadius: 13, yRadius: 13)
+        rim.withAlphaComponent(isDragOver || isFlashingAccent ? 0.30 : 0.12).setFill()
+        outline.fill()
+        rim.withAlphaComponent(isDragOver ? 1 : 0.75).setStroke()
+        outline.lineWidth = isDragOver ? 2 : 1.5
+        outline.setLineDash([5, 4], count: 2, phase: 0)
+        outline.stroke()
+        NotchTile.flipped(in: bounds) {
+            let top = bounds.height - drop.maxY
+            NotchTile.logo(isFlashingAccent ? "checkmark.circle.fill" : "tray.and.arrow.down.fill",
+                           in: NSRect(x: drop.midX - 14, y: top + drop.height / 2 - 26, width: 28, height: 28), color: rim)
+            NotchTile.text(isFlashingAccent ? "Added" : "Drop here", .systemFont(ofSize: 11.5, weight: .medium), NotchPieceColors.text,
+                           in: NSRect(x: drop.minX, y: top + drop.height / 2 + 9, width: drop.width, height: 16), align: .center)
+        }
+    }
+
     private(set) var items: [NotchShelfItem] = [] {
         didSet {
             chipRects = []
@@ -878,9 +1017,14 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             invalidateIntrinsicContentSize()
             needsLayout = true
             needsDisplay = true
+            if !isMirroringStore { store.setItems(items, from: self) }
             onItemsDidChange?(items.count)
         }
     }
+
+    private var isMirroringStore = false
+    private var storeObserver: NSObjectProtocol?
+    private var thumbnailObserver: NSObjectProtocol?
 
     var onItemsDidChange: ((Int) -> Void)?
 
@@ -924,7 +1068,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private var pendingDragIndex: Int?
     private var pendingDragStart: NSPoint?
     private var activeDraggedItemID: UUID?
-    private let store = NotchShelfStore()
+    private let store: NotchShelfStore
     private var notchOpenObserver: NSObjectProtocol?
 
     internal var debugChipRects: [NSRect] { chipRects }
@@ -949,10 +1093,25 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private var pendingScreenshotScanWorkItem: DispatchWorkItem?
     private var knownScreenshotNames: Set<String> = []
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect, store: NotchShelfStore = NotchShelfStore()) {
+        self.store = store
         super.init(frame: frameRect)
         wantsLayer = true
         registerForDraggedTypes(Self.acceptedTypes)
+        mirrorStoreItems()
+        storeObserver = NotificationCenter.default.addObserver(
+            forName: NotchShelfStore.itemsDidChangeNotification,
+            object: store,
+            queue: nil
+        ) { [weak self] note in
+            guard let self, note.userInfo?["sender"] as? ObjectIdentifier != ObjectIdentifier(self) else { return }
+            self.mirrorStoreItems()
+        }
+
+        thumbnailObserver = NotificationCenter.default.addObserver(forName: NotchShelfThumbnails.didLoad, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.presentation != .bar else { return }
+            self.needsDisplay = true
+        }
 
         pinButton.title = ""
         pinButton.isBordered = false
@@ -965,20 +1124,20 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
         recentButton.title = ""
         recentButton.isBordered = false
-        recentButton.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "Recent Screenshots and Downloads")
-        recentButton.toolTip = "Recent Screenshots & Downloads — drag out, stage to shelf, copy, OCR, or trash"
+        recentButton.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "Recent Files")
+        recentButton.toolTip = "Recent Files"
         recentButton.target = self
         recentButton.action = #selector(toggleRecentPopoverAction)
-        recentButton.setAccessibilityLabel("Recent Screenshots and Downloads")
+        recentButton.setAccessibilityLabel("Recent Files")
         addSubview(recentButton)
 
         toolsButton.title = ""
         toolsButton.isBordered = false
-        toolsButton.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "Smart Drop Actions")
-        toolsButton.toolTip = "Smart Actions: Shrink & Strip EXIF, Merge PDFs, Zip, or OCR Text"
+        toolsButton.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "File actions")
+        toolsButton.toolTip = "More actions for these files"
         toolsButton.target = self
         toolsButton.action = #selector(openSmartActionsMenu(_:))
-        toolsButton.setAccessibilityLabel("Smart Drop Actions")
+        toolsButton.setAccessibilityLabel("File actions")
         toolsButton.isHidden = true
         addSubview(toolsButton)
 
@@ -1000,7 +1159,15 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private func mirrorStoreItems() {
+        isMirroringStore = true
+        items = store.items
+        isMirroringStore = false
+    }
+
     deinit {
+        if let storeObserver { NotificationCenter.default.removeObserver(storeObserver) }
+        if let thumbnailObserver { NotificationCenter.default.removeObserver(thumbnailObserver) }
         if let observer = notchOpenObserver {
             NotificationCenter.default.removeObserver(observer)
             notchOpenObserver = nil
@@ -1027,7 +1194,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window is StudioSimulator {
+        if window is StudioSimulator, presentation != .tray {
             startScreenshotWatcher()
         } else {
             stopScreenshotWatcher()
@@ -1155,8 +1322,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 icon.size = NSSize(width: 16, height: 16)
                 return .file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)
             }
-            self.addItems(shelfItems)
-            self.flashMintConfirmation()
+            if self.addItems(shelfItems, autoAdded: true) {
+                self.flashMintConfirmation()
+            }
         }
     }
 
@@ -1168,6 +1336,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override var intrinsicContentSize: NSSize {
+        if presentation == .tile { return NSSize(width: NotchTile.size(of: notchReadout, look: NotchLook.current).ideal, height: NotchTile.height) }
+        if presentation == .tray { return NSSize(width: Self.trayWidth(count: items.count), height: NotchPieceLayout.trayHeight - 10) }
         let buttonCount: CGFloat = items.isEmpty ? 2 : 3
         let buttonsWidth = buttonCount * Self.pinButtonSize + (buttonCount - 1) * 4
         let pinReserve = Self.pinLeadingGap + buttonsWidth + Self.outerPaddingX
@@ -1192,6 +1362,19 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     override func layout() {
         super.layout()
+        if presentation != .bar {
+            for button in [pinButton, recentButton, toolsButton] { button.isHidden = presentation == .tile }
+            toolsButton.isHidden = presentation == .tile || items.isEmpty
+            let x = bounds.width - Self.pinButtonSize - 3
+            let step = Self.pinButtonSize + 4
+            let count: CGFloat = items.isEmpty ? 2 : 3
+            let top = (bounds.height + count * step - 4) / 2 - Self.pinButtonSize
+            for (index, button) in [pinButton, recentButton, toolsButton].enumerated() {
+                button.frame = NSRect(x: x, y: top - CGFloat(index) * step, width: Self.pinButtonSize, height: Self.pinButtonSize)
+            }
+            recomputeChipRects()
+            return
+        }
         let y = (bounds.height - Self.pinButtonSize) / 2
         pinButton.frame = NSRect(
             x: bounds.width - Self.outerPaddingX - Self.pinButtonSize,
@@ -1216,11 +1399,20 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     private func recomputeChipRects() {
-        guard !items.isEmpty else {
+        guard !items.isEmpty, presentation != .tile else {
             chipRects = []
             displayedItemIndices = []
             overflowBadgeRect = nil
             overflowHiddenIndices = []
+            return
+        }
+        if presentation == .tray {
+            overflowBadgeRect = nil
+            overflowHiddenIndices = []
+            displayedItemIndices = Array(items.indices)
+            chipRects = items.indices.map {
+                NSRect(x: 2 + CGFloat($0) * (Self.trayCell + 5), y: 3, width: Self.trayCell, height: bounds.height - 6)
+            }
             return
         }
         let trailingAnchor = toolsButton.isHidden ? recentButton.frame.minX : toolsButton.frame.minX
@@ -1333,7 +1525,15 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         trackingAreaRef = area
     }
 
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        guard presentation == .tile else { return }
+        isTileHovered = true
+        (window as? StudioSimulator)?.showTileLabel(for: notchReadout, under: self)
+    }
+
     override func mouseMoved(with event: NSEvent) {
+        guard presentation != .tile else { return }
         let point = convert(event.locationInWindow, from: nil)
         isOverflowHovered = overflowBadgeRect?.contains(point) == true
         hoveredChipIndex = isOverflowHovered ? nil : chipIndex(at: point)
@@ -1343,13 +1543,18 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     override func mouseExited(with event: NSEvent) {
         isOverflowHovered = false
         hoveredChipIndex = nil
+        if presentation == .tile {
+            isTileHovered = false
+            (window as? StudioSimulator)?.hideTileLabel()
+            return
+        }
         toolTip = items.isEmpty ? "Drop files, links, images, or text snippets" : nil
     }
 
     private func updateToolTip(for index: Int?) {
         if isOverflowHovered, !overflowHiddenIndices.isEmpty {
             let hiddenCount = overflowHiddenIndices.count
-            toolTip = "\(hiddenCount) more staged item\(hiddenCount == 1 ? "" : "s") — click to preview, copy, AirDrop, or bring to front"
+            toolTip = "\(hiddenCount) more item\(hiddenCount == 1 ? "" : "s"). Click to see them."
             return
         }
         guard let index, items.indices.contains(index) else {
@@ -1375,12 +1580,24 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     private func closeBadgeRect(for chipRect: NSRect) -> NSRect {
+        if presentation == .tray { return NSRect(x: chipRect.maxX - 18, y: chipRect.maxY - 18, width: 18, height: 18) }
+        return barCloseBadgeRect(for: chipRect)
+    }
+
+    private func barCloseBadgeRect(for chipRect: NSRect) -> NSRect {
         NSRect(x: chipRect.maxX - 13, y: chipRect.midY - 6, width: 11, height: 12)
     }
 
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
+        if presentation == .tile { return drawTile() }
+        if presentation == .tray {
+            if chipRects.count != items.count { recomputeChipRects() }
+            drawTray()
+            if let statusBadgeText { drawStatusOverlay(statusBadgeText) }
+            return
+        }
         let pillRect = bounds.insetBy(dx: 0.75, dy: 0.75)
         let radius = min(NotchPopoverStyle.controlRadius, pillRect.height / 2)
         let containerPath = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
@@ -1625,34 +1842,46 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             NSSound.beep()
             return false
         }
-        addItems(extracted)
+        guard addItems(extracted) else { return false }
         flashMintConfirmation()
         return true
     }
 
-    func addItems(_ newItems: [NotchShelfItem]) {
-        guard !newItems.isEmpty else { return }
+    /// Adds what fits. A full shelf drops its own auto-added screenshots to make
+    /// room, but never a file the user put there. Returns false if any were refused.
+    @discardableResult
+    func addItems(_ newItems: [NotchShelfItem], autoAdded: Bool = false) -> Bool {
+        guard !newItems.isEmpty else { return true }
         pruneExpiredItemsIfNeeded()
         NotchPopoverRegistry.shared.recordFileActivity()
         let now = Date()
         var updated = items
+        var refused = 0
         for item in newItems {
-            let removed = updated.filter { $0.matches(item) }
-            for old in removed {
+            let existing = updated.filter { $0.matches(item) }
+            let keepsUserFile = autoAdded && existing.contains { !store.isAutoAdded($0.id) }
+            if keepsUserFile { continue }
+            if existing.isEmpty, updated.count >= Self.maxItems {
+                guard let spare = updated.firstIndex(where: { store.isAutoAdded($0.id) }) else {
+                    refused += 1
+                    continue
+                }
+                store.removeTimestamp(for: updated[spare].id)
+                updated.remove(at: spare)
+            }
+            for old in existing {
                 store.removeTimestamp(for: old.id)
             }
             updated.removeAll { $0.matches(item) }
             updated.append(item)
-            store.recordStaged(item.id, at: now)
+            store.recordStaged(item.id, at: now, autoAdded: autoAdded)
         }
-        if updated.count > Self.maxItems {
-            let evicted = updated.prefix(updated.count - Self.maxItems)
-            for old in evicted {
-                store.removeTimestamp(for: old.id)
-            }
-            updated.removeFirst(updated.count - Self.maxItems)
+        if updated.map(\.id) != items.map(\.id) { items = updated }
+        if refused > 0, !autoAdded {
+            NSSound.beep()
+            showStatus("Shelf is full")
         }
-        items = updated
+        return refused == 0
     }
 
     func removeItem(at index: Int) {
@@ -1728,7 +1957,15 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     // MARK: Mouse Handling (Drag-Out & Clear)
 
+    override func accessibilityPerformPress() -> Bool {
+        if let notch = window as? StudioSimulator, notch.selectsInsteadOfActing(self) { return true }
+        guard presentation == .tile, let onOpenTray else { return super.accessibilityPerformPress() }
+        onOpenTray()
+        return true
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if presentation == .tile { return }
         let point = convert(event.locationInWindow, from: nil)
         if let badgeRect = overflowBadgeRect, badgeRect.contains(point), !overflowHiddenIndices.isEmpty {
             pendingDragIndex = nil
@@ -1786,6 +2023,10 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if presentation == .tile {
+            if bounds.contains(convert(event.locationInWindow, from: nil)) { onOpenTray?() }
+            return
+        }
         let clickedIndex = pendingDragIndex
         pendingDragIndex = nil
         pendingDragStart = nil
@@ -2013,8 +2254,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                         guard let self else { return }
                         let icon = NSWorkspace.shared.icon(forFile: url.path)
                         icon.size = NSSize(width: 16, height: 16)
-                        self.addItems([.file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)])
-                        self.flashMintConfirmation()
+                        if self.addItems([.file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)]) {
+                            self.flashMintConfirmation()
+                        }
                     },
                     onDismiss: { [weak self] in
                         self?.recentPopover?.performClose(nil)
@@ -2108,7 +2350,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
         if !imageFiles.isEmpty {
             let shrink = menu.addItem(
-                withTitle: imageFiles.count == 1 ? "Shrink Image & Strip EXIF" : "Shrink \(imageFiles.count) Images & Strip EXIF",
+                withTitle: imageFiles.count == 1 ? "Shrink Image & Remove Location" : "Shrink \(imageFiles.count) Images & Remove Location",
                 action: #selector(shrinkStagedImagesAction),
                 keyEquivalent: ""
             )
@@ -2144,13 +2386,13 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         }
 
         if !imageFiles.isEmpty || hasPastedImage {
-            let ocr = menu.addItem(withTitle: "Grab Text (OCR → Clipboard)", action: #selector(ocrStagedImageAction), keyEquivalent: "")
+            let ocr = menu.addItem(withTitle: "Copy Text from Image", action: #selector(ocrStagedImageAction), keyEquivalent: "")
             ocr.target = self
             ocr.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil)
         }
 
         if pdfFiles.count >= 2 {
-            let merge = menu.addItem(withTitle: "Merge \(pdfFiles.count) PDFs into 1", action: #selector(mergeStagedPDFsAction), keyEquivalent: "")
+            let merge = menu.addItem(withTitle: "Merge \(pdfFiles.count) PDFs into One", action: #selector(mergeStagedPDFsAction), keyEquivalent: "")
             merge.target = self
             merge.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
         }
@@ -2164,7 +2406,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             zip.target = self
             zip.image = NSImage(systemSymbolName: "doc.zipper", accessibilityDescription: nil)
 
-            let airDrop = menu.addItem(withTitle: "AirDrop Staged Files", action: #selector(airDropStagedAction), keyEquivalent: "")
+            let airDrop = menu.addItem(withTitle: "AirDrop These Files", action: #selector(airDropStagedAction), keyEquivalent: "")
             airDrop.target = self
             airDrop.image = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right", accessibilityDescription: nil)
         }
@@ -2237,7 +2479,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         switch targetItem {
         case .file(_, let url, _, _) where NotchFileUtilities.isImageFile(url):
             let shrink = menu.addItem(
-                withTitle: "Shrink & Strip EXIF",
+                withTitle: "Shrink & Remove Location",
                 action: #selector(shrinkStagedImagesAction),
                 keyEquivalent: ""
             )
@@ -2271,12 +2513,12 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             toPDF.target = self
             toPDF.image = NSImage(systemSymbolName: "doc.richtext", accessibilityDescription: nil)
 
-            let ocr = menu.addItem(withTitle: "Grab Text (Vision OCR)", action: #selector(ocrStagedImageAction), keyEquivalent: "")
+            let ocr = menu.addItem(withTitle: "Copy Text from Image", action: #selector(ocrStagedImageAction), keyEquivalent: "")
             ocr.target = self
             ocr.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil)
 
         case .image:
-            let ocr = menu.addItem(withTitle: "Grab Text (Vision OCR)", action: #selector(ocrStagedImageAction), keyEquivalent: "")
+            let ocr = menu.addItem(withTitle: "Copy Text from Image", action: #selector(ocrStagedImageAction), keyEquivalent: "")
             ocr.target = self
             ocr.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil)
 
@@ -2361,7 +2603,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             alert.messageText = "Custom Drop Shortcut"
             alert.informativeText = names.isEmpty
                 ? "No Apple Shortcuts were found. Enter a shortcut name manually or create one in the Shortcuts app."
-                : "Choose an Apple Shortcut to run on staged shelf files."
+                : "Choose an Apple Shortcut to run on the files in your shelf."
             alert.addButton(withTitle: "Save")
             alert.addButton(withTitle: "Cancel")
 
@@ -2405,7 +2647,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             return nil
         }
         guard !files.isEmpty else {
-            showStatus("No staged files")
+            showStatus("No files on the shelf")
             return
         }
         showStatus("Running \(shortcutName)…", duration: 4.0)
@@ -2460,9 +2702,10 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                         icon.size = NSSize(width: 16, height: 16)
                         return .file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)
                     }
-                    self.addItems(shelfItems)
-                    self.flashMintConfirmation()
-                    self.showStatus("Converted → \(format.displayName)")
+                    if self.addItems(shelfItems) {
+                        self.flashMintConfirmation()
+                        self.showStatus("Converted → \(format.displayName)")
+                    }
                 } else if unsupported {
                     NSSound.beep()
                     self.showStatus("\(format.displayName) encoder unsupported", duration: 3.0)
@@ -2494,9 +2737,10 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                     icon.size = NSSize(width: 16, height: 16)
                     return .file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)
                 }
-                self.addItems(shelfItems)
-                self.flashMintConfirmation()
-                self.showStatus("Converted → JPG")
+                if self.addItems(shelfItems) {
+                    self.flashMintConfirmation()
+                    self.showStatus("Converted → JPG")
+                }
             }
         }
     }
@@ -2513,8 +2757,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 guard let self else { return }
                 let icon = NSWorkspace.shared.icon(forFile: pdfURL.path)
                 icon.size = NSSize(width: 16, height: 16)
-                self.addItems([.file(id: UUID(), url: pdfURL, icon: icon, displayName: pdfURL.lastPathComponent)])
-                self.flashMintConfirmation()
+                if self.addItems([.file(id: UUID(), url: pdfURL, icon: icon, displayName: pdfURL.lastPathComponent)]) {
+                    self.flashMintConfirmation()
+                }
             }
         }
     }
@@ -2534,8 +2779,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                     icon.size = NSSize(width: 16, height: 16)
                     return .file(id: UUID(), url: url, icon: icon, displayName: url.lastPathComponent)
                 }
-                self.addItems(shelfItems)
-                self.flashMintConfirmation()
+                if self.addItems(shelfItems) {
+                    self.flashMintConfirmation()
+                }
             }
         }
     }
@@ -2552,8 +2798,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 guard let self else { return }
                 let icon = NSWorkspace.shared.icon(forFile: merged.path)
                 icon.size = NSSize(width: 16, height: 16)
-                self.addItems([.file(id: UUID(), url: merged, icon: icon, displayName: merged.lastPathComponent)])
-                self.flashMintConfirmation()
+                if self.addItems([.file(id: UUID(), url: merged, icon: icon, displayName: merged.lastPathComponent)]) {
+                    self.flashMintConfirmation()
+                }
             }
         }
     }
@@ -2570,8 +2817,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 guard let self else { return }
                 let icon = NSWorkspace.shared.icon(forFile: archive.path)
                 icon.size = NSSize(width: 16, height: 16)
-                self.addItems([.file(id: UUID(), url: archive, icon: icon, displayName: archive.lastPathComponent)])
-                self.flashMintConfirmation()
+                if self.addItems([.file(id: UUID(), url: archive, icon: icon, displayName: archive.lastPathComponent)]) {
+                    self.flashMintConfirmation()
+                }
             }
         }
     }
@@ -2604,8 +2852,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         pb.clearContents()
         pb.setString(text, forType: .string)
         let preview = text.count > 18 ? String(text.prefix(17)) + "…" : text
-        addItems([.text(id: UUID(), value: text, displayName: "OCR: \(preview)")])
-        flashMintConfirmation()
+        if addItems([.text(id: UUID(), value: text, displayName: "Text: \(preview)")]) {
+            flashMintConfirmation()
+        }
     }
 
     @objc private func airDropStagedAction() {
@@ -2700,9 +2949,12 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         let extracted = Self.extractItems(from: sender.draggingPasteboard)
         guard !extracted.isEmpty else { return false }
         NotchPopoverRegistry.shared.recordFileActivity()
-        addItems(extracted)
-        flashMintConfirmation()
-        return true
+        if addItems(extracted) {
+            flashMintConfirmation()
+            return true
+        }
+        let added = Set(items.map(\.id))
+        return extracted.contains { added.contains($0.id) }
     }
 
     private func canAccept(_ pasteboard: NSPasteboard) -> Bool {
@@ -2780,6 +3032,35 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 }
 
+/// Small previews of the files on the shelf, made once and redrawn when ready.
+final class NotchShelfThumbnails {
+    static let shared = NotchShelfThumbnails()
+    static let didLoad = Notification.Name("BrimShelfThumbnailDidLoad")
+    private let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 24
+        return cache
+    }()
+    private var requested = Set<String>()
+
+    /// Call on the main thread. Returns nil until the preview is ready.
+    func image(for url: URL) -> NSImage? {
+        let key = url.path
+        if let image = cache.object(forKey: key as NSString) { return image }
+        guard requested.insert(key).inserted else { return nil }
+        if requested.count > 200 { requested = [key] }
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 80, height: 80), scale: 2, representationTypes: .thumbnail)
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] result, _ in
+            guard let result else { return }
+            DispatchQueue.main.async {
+                self?.cache.setObject(result.nsImage, forKey: key as NSString)
+                NotificationCenter.default.post(name: Self.didLoad, object: nil)
+            }
+        }
+        return nil
+    }
+}
+
 // MARK: - AirDrop Drop Zone Bar Item
 
 final class NotchAirDropBarItem: NSCustomTouchBarItem {
@@ -2815,6 +3096,38 @@ final class NotchAirDropView: NSView {
     private var isPressed = false {
         didSet {
             if isPressed != oldValue { needsDisplay = true }
+        }
+    }
+
+    var presentation = NotchFileShelfView.Presentation.bar { didSet { needsDisplay = true } }
+
+    var notchReadout: NotchReadout {
+        let identity = ItemType.notchAirDrop.notchIdentity
+        return NotchReadout(symbol: identity.symbol, image: nil, name: identity.name, tint: identity.tint, kind: .action,
+                            detail: "Drop files on it, or click to choose")
+    }
+
+    private func drawPiece() {
+        NotchTile.flipped(in: bounds) {
+            if presentation == .tile {
+                NotchTile.draw(notchReadout, in: bounds, look: NotchLook.current,
+                               state: .init(hovered: isHovered || isDragOver, pressed: isPressed, selected: isDragOver))
+                return
+            }
+            let rim = NotchPalette.current.rim
+            if isDragOver || isHovered || isPressed {
+                let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 16, yRadius: 16)
+                rim.withAlphaComponent(isDragOver ? 0.30 : 0.14).setFill()
+                shape.fill()
+                if isDragOver {
+                    rim.setStroke()
+                    shape.lineWidth = 2
+                    shape.stroke()
+                }
+            }
+            NotchTile.logo("dot.radiowaves.left.and.right", in: NSRect(x: bounds.midX - 17, y: bounds.midY - 28, width: 34, height: 34), color: rim)
+            NotchTile.text("AirDrop", .systemFont(ofSize: 11.5, weight: .medium), NotchPieceColors.text,
+                           in: NSRect(x: 0, y: bounds.midY + 13, width: bounds.width, height: 16), align: .center)
         }
     }
 
@@ -2857,10 +3170,12 @@ final class NotchAirDropView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
+        if presentation == .tile { (window as? StudioSimulator)?.showTileLabel(for: notchReadout, under: self) }
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
+        if presentation == .tile { (window as? StudioSimulator)?.hideTileLabel() }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -2881,6 +3196,7 @@ final class NotchAirDropView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if presentation != .bar { return drawPiece() }
         let pillRect = bounds.insetBy(dx: 0.75, dy: 0.75)
         let radius = min(NotchPopoverStyle.controlRadius, pillRect.height / 2)
         let path = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
@@ -3253,7 +3569,7 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
             buttonRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             buttonRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
             buttonRow.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
-            buttonRow.heightAnchor.constraint(equalToConstant: 28),
+            buttonRow.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight),
         ])
 
         view = root

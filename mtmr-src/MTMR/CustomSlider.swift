@@ -69,6 +69,16 @@ class CustomSliderCell: NSSliderCell {
 class CustomSlider: NSSlider {
     var currentValue: CGFloat = 0
 
+    override func accessibilityPerformIncrement() -> Bool {
+        if let notch = window as? StudioSimulator, notch.selectsInsteadOfActing(self) { return true }
+        return super.accessibilityPerformIncrement()
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        if let notch = window as? StudioSimulator, notch.selectsInsteadOfActing(self) { return true }
+        return super.accessibilityPerformDecrement()
+    }
+
     override func setNeedsDisplay(_ invalidRect: NSRect) {
         super.setNeedsDisplay(invalidRect)
     }

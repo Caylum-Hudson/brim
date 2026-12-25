@@ -176,7 +176,7 @@ private final class SmoothMarqueeView: NSView {
         primaryLayer.isHidden = false
 
         let textWidth = measureWidth(currentText)
-        if disableMarquee || textWidth <= availableWidth {
+        if disableMarquee || textWidth <= availableWidth || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             secondaryLayer.isHidden = true
             primaryLayer.truncationMode = .end
             primaryLayer.string = currentText
@@ -224,7 +224,46 @@ private final class SmoothMarqueeView: NSView {
     }
 }
 
-class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport {
+    private var track: NotchTrack?
+    private var artwork: NSImage?
+    private var artworkKey = ""
+
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.name = "Music"
+        // A browser tab only gives a title, so show it as the song.
+        let title = track?.title ?? songTitle ?? ""
+        readout.kind = .media(title: title, artist: track?.artist ?? "", artwork: artwork,
+                              progress: track?.progress, isPlaying: track?.isPlaying ?? false)
+        readout.detail = title.isEmpty ? "Nothing playing" : [title, track?.artist ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        if track?.isPlaying == true { readout.live = .music }
+        return readout
+    }
+
+    /// The tile draws the song itself, so the scrolling title steps aside.
+    func tileModeDidChange() {
+        marqueeView.isHidden = (view.window as? StudioSimulator)?.showsTiles == true
+    }
+
+    private func show(_ next: NotchTrack?) {
+        guard next != track else { return }
+        track = next
+        if let next, next.key != artworkKey {
+            artworkKey = next.key
+            artwork = nil
+            NotchNowPlayingPopoverViewController.loadArtwork(for: next) { [weak self] image in
+                guard let self, self.artworkKey == next.key else { return }
+                self.artwork = image
+                self.noteReadoutChanged()
+            }
+        } else if next == nil {
+            artworkKey = ""
+            artwork = nil
+        }
+        noteReadoutChanged()
+    }
+
     private enum Player: String {
         case Music = "com.apple.Music"
         case iTunes = "com.apple.iTunes"
@@ -396,10 +435,34 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         !NSRunningApplication.runningApplications(withBundleIdentifier: ident.rawValue).isEmpty
     }
 
+    private static let playing: OSType = 0x6b505350 // 'kPSP'
+    /// The player last seen playing, so Play resumes it after a pause.
+    /// Shared because widgets are rebuilt with the layout.
+    private static var lastPlaying: Player?
+    private static let lastPlayingLock = NSLock()
+
+    /// Players in the order to try: what's playing now, then what played last.
+    private func playersByRelevance() -> [Player] {
+        let active = [Player.Spotify, .Music].first { ident in
+            guard isPlayerRunning(ident), let app = SBApplication(bundleIdentifier: ident.rawValue), app.isRunning else { return false }
+            let state = ident == .Spotify ? (app as SpotifyApplication).playerState : (app as MusicApplication).playerState
+            return state == Self.playing
+        }
+        Self.lastPlayingLock.lock()
+        defer { Self.lastPlayingLock.unlock() }
+        if let active { Self.lastPlaying = active }
+        return Self.order(playerBundleIdentifiers, first: Self.lastPlaying)
+    }
+
+    private static func order(_ players: [Player], first: Player?) -> [Player] {
+        guard let first, players.contains(first) else { return players }
+        return [first] + players.filter { $0 != first }
+    }
+
     @objc func playPause() {
         queryQueue.async { [weak self] in
             guard let self else { return }
-            for ident in self.playerBundleIdentifiers {
+            for ident in self.playersByRelevance() {
                 guard self.isPlayerRunning(ident),
                       let musicPlayer = SBApplication(bundleIdentifier: ident.rawValue),
                       musicPlayer.isRunning else { continue }
@@ -446,7 +509,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     @objc func nextTrack() {
         queryQueue.async { [weak self] in
             guard let self else { return }
-            for ident in self.playerBundleIdentifiers {
+            for ident in self.playersByRelevance() {
                 guard self.isPlayerRunning(ident),
                       let musicPlayer = SBApplication(bundleIdentifier: ident.rawValue),
                       musicPlayer.isRunning else { continue }
@@ -497,7 +560,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     @objc func previousTrack() {
         queryQueue.async { [weak self] in
             guard let self else { return }
-            for ident in self.playerBundleIdentifiers {
+            for ident in self.playersByRelevance() {
                 guard self.isPlayerRunning(ident),
                       let musicPlayer = SBApplication(bundleIdentifier: ident.rawValue),
                       musicPlayer.isRunning else { continue }
@@ -593,7 +656,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             var resolvedTitle = ""
             var resolvedPlayer: Player?
 
-            for ident in self.playerBundleIdentifiers {
+            for ident in self.playersByRelevance() {
                 guard self.isPlayerRunning(ident),
                       let musicPlayer = SBApplication(bundleIdentifier: ident.rawValue),
                       musicPlayer.isRunning else { continue }
@@ -659,6 +722,8 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 }
             }
 
+            let track = resolvedPlayer.flatMap { NotchNowPlayingPopoverViewController.currentTrack(in: $0.rawValue) }
+
             let appIcon: NSImage?
             if !resolvedTitle.isEmpty,
                let resolvedPlayer,
@@ -672,6 +737,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
 
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.isInvalidated else { return }
+                self.show(track)
                 if resolvedTitle == self.songTitle {
                     return
                 }
@@ -684,6 +750,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                     disableMarquee: self.disableMarquee
                 )
                 self.studioContentWidthDidChange?()
+                self.noteReadoutChanged()
             }
         }
     }

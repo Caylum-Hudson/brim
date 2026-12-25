@@ -376,6 +376,17 @@ final class StudioStore {
             return item
         }
     }
+    /// Whether any enabled saved layout includes this widget, submenus included.
+    func savedLayoutsContain(_ type: String) -> Bool {
+        func contains(_ items: [[String:Any]]) -> Bool {
+            items.contains { $0["type"] as? String == type || contains($0["items"] as? [[String:Any]] ?? []) }
+        }
+        let profiles = workspace["profiles"] as? [String:[String:Any]] ?? [:]
+        return profiles.contains { key, profile in
+            (key == "default" || profile["enabled"] as? Bool != false) &&
+            contains(profile["items"] as? [[String:Any]] ?? [])
+        }
+    }
     func selectedItems(bundle: String?) -> [BarItemDefinition]? {
         guard let profiles = workspace["profiles"] as? [String:[String:Any]] else {
             let starter: [[String:Any]] = [

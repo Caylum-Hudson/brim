@@ -9,146 +9,99 @@
 import Cocoa
 
 class NetworkBarItem: CustomButtonTouchBarItem, Widget {
+    private var speeds = (down: "—", up: "—")
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let rows = [(symbol: "arrow.down", text: speeds.down), (symbol: "arrow.up", text: speeds.up)]
+        readout.kind = .rows(flip ? rows.reversed() : rows)
+        readout.detail = "\(speeds.down) down, \(speeds.up) up"
+        return readout
+    }
+
     static var name: String = "network"
     static var identifier: String = "com.toxblh.mtmr.network"
 
     private let flip: Bool
     private let units: String
-    private var pipe: Pipe?
-    private var outputHandle: FileHandle?
-    private var bandwidthProcess: Process?
-    private var terminationObserver: NSObjectProtocol?
-    private let stateLock = NSLock()
-    private var pendingOutput = Data()
-    private var isStopped = false
+    private var timer: Timer?
+    private var activeObserver: NSObjectProtocol?
+    private var previous: (down: UInt64, up: UInt64, time: TimeInterval)?
 
     init(identifier: NSTouchBarItem.Identifier, flip: Bool = false, units: String) {
         self.flip = flip
         self.units = units
         super.init(identifier: identifier, title: " ")
-        startMonitoringProcess()
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.start() }
+        start()
     }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func startMonitoringProcess() {
-        let pipe = Pipe()
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/netstat")
-        process.arguments = ["-w1", "-l", "en0"]
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        let outputHandle = pipe.fileHandleForReading
-
-        stateLock.lock()
-        isStopped = false
-        pendingOutput.removeAll(keepingCapacity: true)
-        self.pipe = pipe
-        self.outputHandle = outputHandle
-        self.bandwidthProcess = process
-        stateLock.unlock()
-
-        terminationObserver = NotificationCenter.default.addObserver(
-            forName: Process.didTerminateNotification,
-            object: process,
-            queue: .main
-        ) { [weak self] _ in
-            self?.stopMonitoringProcess(terminate: false)
-        }
-
-        // readabilityHandler executes off the main thread so pipe reads never block UI rendering.
-        outputHandle.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard let self else {
-                handle.readabilityHandler = nil
-                return
-            }
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                self.stopMonitoringProcess(terminate: true)
-                return
-            }
-            self.processNetworkData(data)
-        }
-
-        do {
-            try process.run()
-        } catch {
-            stopMonitoringProcess(terminate: false)
-            NSLog("Could not start network monitor: %@", error.localizedDescription)
-        }
-    }
-
-    private func processNetworkData(_ data: Data) {
-        var latestSample: (up: String, down: String)?
-
-        stateLock.lock()
-        guard !isStopped else {
-            stateLock.unlock()
-            return
-        }
-        pendingOutput.append(data)
-        // netstat emits a header and one row per interval. Process complete
-        // lines only, and cap retained data if an unexpected producer floods
-        // the pipe without line breaks.
-        if pendingOutput.count > 16_384 {
-            pendingOutput.removeAll(keepingCapacity: true)
-        } else if let text = String(data: pendingOutput, encoding: .utf8),
-                  let lastNewline = text.lastIndex(of: "\n") {
-            let complete = text[..<lastNewline]
-            pendingOutput = Data(text[text.index(after: lastNewline)...].utf8)
-            for line in complete.split(whereSeparator: \.isNewline) {
-                let columns = line.split(whereSeparator: \.isWhitespace)
-                if columns.count >= 6, let down = UInt64(columns[2]), let up = UInt64(columns[5]) {
-                    latestSample = (up: getHumanizeSize(speed: up), down: getHumanizeSize(speed: down))
-                }
-            }
-        }
-        stateLock.unlock()
-
-        if let sample = latestSample {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.stateLock.lock()
-                let stopped = self.isStopped
-                self.stateLock.unlock()
-                guard !stopped else { return }
-                self.setTitle(up: sample.up, down: sample.down)
-            }
-        }
-    }
-
-    private func stopMonitoringProcess(terminate: Bool) {
-        stateLock.lock()
-        if isStopped {
-            stateLock.unlock()
-            return
-        }
-        isStopped = true
-        let handle = outputHandle
-        let process = bandwidthProcess
-        let observer = terminationObserver
-        outputHandle = nil
-        pipe = nil
-        bandwidthProcess = nil
-        terminationObserver = nil
-        pendingOutput.removeAll(keepingCapacity: false)
-        stateLock.unlock()
-
-        handle?.readabilityHandler = nil
-        if let observer {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        if terminate, let process, process.isRunning {
-            process.terminate()
-        }
-        try? handle?.close()
-    }
-
     deinit {
-        stopMonitoringProcess(terminate: true)
+        timer?.invalidate()
+        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
+    }
+
+    /// Reads the counters once a second, and only while someone can see them.
+    private func start() {
+        guard timer == nil else { return }
+        previous = nil
+        update()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            guard BrimActivityGate.shared.shouldPoll() else {
+                self?.timer?.invalidate()
+                self?.timer = nil
+                return
+            }
+            self?.update()
+        }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func update() {
+        guard let now = Self.byteCounters() else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        defer { previous = (now.down, now.up, time) }
+        guard let previous, time > previous.time else { return }
+        let elapsed = time - previous.time
+        // Counters restart when an interface goes away; show nothing rather than a spike.
+        let down = now.down >= previous.down ? UInt64(Double(now.down - previous.down) / elapsed) : 0
+        let up = now.up >= previous.up ? UInt64(Double(now.up - previous.up) / elapsed) : 0
+        setTitle(up: getHumanizeSize(speed: up), down: getHumanizeSize(speed: down))
+    }
+
+    /// Total bytes through the Mac's Wi-Fi and Ethernet interfaces (en0, en1, …).
+    static func byteCounters() -> (down: UInt64, up: UInt64)? {
+        var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
+        var length = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &length, nil, 0) == 0, length > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: length)
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &length, nil, 0) == 0 else { return nil }
+        var down: UInt64 = 0
+        var up: UInt64 = 0
+        buffer.withUnsafeBytes { raw in
+            var offset = 0
+            while offset + MemoryLayout<if_msghdr>.size <= length {
+                let header = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr.self)
+                guard header.ifm_msglen > 0 else { return }
+                if Int32(header.ifm_type) == RTM_IFINFO2, offset + MemoryLayout<if_msghdr2>.size <= length {
+                    let info = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
+                    var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+                    if if_indextoname(UInt32(info.ifm_index), &name) != nil, String(cString: name).hasPrefix("en") {
+                        down += info.ifm_data.ifi_ibytes
+                        up += info.ifm_data.ifi_obytes
+                    }
+                }
+                offset += Int(header.ifm_msglen)
+            }
+        }
+        return (down, up)
     }
 
     func getHumanizeSize(speed: UInt64) -> String {
@@ -209,6 +162,7 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget {
     }
 
     func setTitle(up: String, down: String) {
+        speeds = (down, up)
         let titleFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .light)
         let newTitle = NSMutableAttributedString(string: "")
 

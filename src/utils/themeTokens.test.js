@@ -34,7 +34,7 @@ test('theme tokens follow the selected background and maintain readable foregrou
 });
 
 
-test('palette selection migrates legacy colours and gives an explicit choice priority', () => {
+test('palette selection migrates legacy colors and gives an explicit choice priority', () => {
   assert.deepEqual(palettes.map(p => p.id), ['tide', 'iris', 'daybreak']);
   assert.equal(paletteFor({accent:'#d357fe', background:'#000000'}).id, 'iris');
   assert.equal(paletteFor({accent:'#d5f8'}).id, 'iris');

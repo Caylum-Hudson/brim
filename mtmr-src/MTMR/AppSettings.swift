@@ -60,6 +60,10 @@ struct AppSettings {
     @UserDefault(key: "nz.caylum.touchbarstudio.simulatorNotchStyle", defaultValue: "auto")
     static var simulatorNotchStyle: String
 
+    /// See `NotchLook`.
+    @UserDefault(key: "nz.caylum.touchbarstudio.notchLook", defaultValue: "dials")
+    static var notchLook: String
+
     @UserDefault(key: "nz.caylum.touchbarstudio.simulatorTrigger", defaultValue: "hover")
     static var simulatorTrigger: String
 

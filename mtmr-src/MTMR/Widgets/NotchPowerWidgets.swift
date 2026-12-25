@@ -243,8 +243,8 @@ final class NotchRecentTrayBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
         super.init(identifier: identifier, title: "")
         attributedTitle = powerWidgetAttributedTitle("Recents")
         image = powerWidgetSymbol("photo.stack", description: "Recent Screenshots & Downloads", size: 14)
-        view.toolTip = "Recent Screenshots & Downloads — drag straight into any app"
-        view.setAccessibilityLabel("Recent Screenshots & Downloads")
+        view.toolTip = "Recent Files. Your latest screenshots and downloads."
+        view.setAccessibilityLabel("Recent Files")
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.togglePopover()
@@ -423,10 +423,10 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
         pinBtn.setAccessibilityLabel(isPinned ? "Unpin file" : "Pin file")
         pinBtn.contentTintColor = isPinned ? NotchPopoverStyle.accent : NotchPopoverStyle.secondaryText
         pinBtn.horizontalPadding = 0
-        pinBtn.minimumHeight = 24
+        pinBtn.buttonHeight = 24
         NSLayoutConstraint.activate([
             pinBtn.widthAnchor.constraint(equalToConstant: 24),
-            pinBtn.heightAnchor.constraint(equalToConstant: 24),
+            pinBtn.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight),
         ])
 
         let primaryBtn: FirstMouseButton
@@ -493,7 +493,7 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
         let menu = NSMenu(title: file.name)
 
         if file.isImage {
-            let ocrItem = NSMenuItem(title: "Copy Text (OCR)", action: #selector(ocrFile), keyEquivalent: "")
+            let ocrItem = NSMenuItem(title: "Copy Text from Image", action: #selector(ocrFile), keyEquivalent: "")
             ocrItem.target = self
             menu.addItem(ocrItem)
 
@@ -511,7 +511,7 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
         menu.addItem(airDropItem)
 
         if onStageToShelf != nil {
-            let stageItem = NSMenuItem(title: "Stage to File Shelf", action: #selector(stageFile), keyEquivalent: "")
+            let stageItem = NSMenuItem(title: "Add to File Shelf", action: #selector(stageFile), keyEquivalent: "")
             stageItem.target = self
             menu.addItem(stageItem)
         }
@@ -568,7 +568,7 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
 
     @objc private func stageFile() {
         onStageToShelf?(file.url)
-        onActionFeedback("Staged ✓")
+        onActionFeedback("Added ✓")
     }
 
     @objc private func openFile() {
@@ -610,7 +610,7 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
     }
 
     @objc private func ocrFile() {
-        onActionFeedback("OCR…")
+        onActionFeedback("Reading text…")
         NotchFileUtilities.recognizeText(fromFile: file.url) { [weak self] rawText in
             let text = rawText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !text.isEmpty else {
@@ -621,7 +621,7 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(text, forType: .string)
-            self?.onActionFeedback("OCR copied ✓")
+            self?.onActionFeedback("Text copied ✓")
         }
     }
 
@@ -660,7 +660,7 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
     private let docView = PowerFlippedDocumentView()
     private let stack = NSStackView()
     private var scrollHeightConstraint: NSLayoutConstraint?
-    private let statusLabel = NSTextField(labelWithString: "Drag any item out")
+    private let statusLabel = NSTextField(labelWithString: "Drag files into any app")
     private var filterButtons: [NotchRecentFilter: FirstMouseButton] = [:]
 
     private static func listHeight(forDisplayedCount count: Int) -> CGFloat {
@@ -2858,15 +2858,56 @@ final class AppAudioMixerEngine {
 }
 
 final class NotchAppVolumeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    private var output = (volume: Float(0.5), muted: false)
+    private var volumeTimer: Timer?
+    private var activeObserver: NSObjectProtocol?
+
+    /// Follows the Mac's volume once a second, and only while the notch is open.
+    private func followVolume() {
+        readVolume()
+        guard volumeTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
+            guard let self, BrimActivityGate.shared.shouldPoll() else {
+                timer.invalidate()
+                self?.volumeTimer = nil
+                return
+            }
+            self.readVolume()
+        }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        volumeTimer = timer
+    }
+
+    private func readVolume() {
+        let now = AppAudioMixerEngine.shared.masterVolume()
+        guard now.volume != output.volume || now.muted != output.muted else { return }
+        output = now
+        noteReadoutChanged()
+    }
+
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.symbol = output.muted || output.volume <= 0 ? "speaker.slash.fill" : "speaker.wave.2.fill"
+        let percent = Int((output.volume * 100).rounded())
+        readout.kind = .gauge(value: output.muted ? "0" : "\(percent)", progress: output.muted ? 0 : Double(output.volume))
+        readout.detail = output.muted ? "Muted. Click for each app" : "\(percent)%. Click for each app"
+        return readout
+    }
+
     private var popover: NSPopover?
     private var discoverGeneration: UInt64 = 0
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
         attributedTitle = powerWidgetAttributedTitle("Mixer")
-        image = powerWidgetSymbol("slider.horizontal.3", description: "App Volume Mixer", size: 14)
-        view.toolTip = "Per-App Volume Mixer — adjust Spotify, Music, or mute individual noisy apps"
-        view.setAccessibilityLabel("Per-App Volume Mixer")
+        image = powerWidgetSymbol("slider.horizontal.3", description: "App Mixer", size: 14)
+        view.toolTip = "App Mixer. Set the volume of each app, or mute just one."
+        view.setAccessibilityLabel("App Mixer")
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.followVolume() }
+        readVolume()
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.togglePopover()
@@ -2878,6 +2919,8 @@ final class NotchAppVolumeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     }
 
     deinit {
+        volumeTimer?.invalidate()
+        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
         discoverGeneration &+= 1
         if let pop = popover {
             NotchPopoverRegistry.shared.unregister(pop)
@@ -3062,7 +3105,7 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
         setNote(initialNote)
 
         let header = NotchPopoverStyle.makeHeader(
-            title: "Audio Mixer",
+            title: "App Mixer",
             trailingViews: [noteButton],
             showsDivider: true
         )
@@ -3143,7 +3186,7 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
 
         let duckActive = AppAudioMixerEngine.shared.isDucked
         let duckBtn = NotchPopoverStyle.makeActionButton(
-            title: duckActive ? "Restore levels" : "Lower all",
+            title: duckActive ? "Restore Levels" : "Lower All",
             symbolName: "speaker.wave.1",
             style: .compact,
             target: self,
@@ -3349,7 +3392,7 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
     private func refreshDuckButton() {
         guard let duckButton else { return }
         let active = AppAudioMixerEngine.shared.isDucked
-        duckButton.title = active ? "Restore levels" : "Lower all"
+        duckButton.title = active ? "Restore Levels" : "Lower All"
         NotchPopoverStyle.styleActionButton(duckButton, style: .compact, active: active)
     }
 
@@ -3446,7 +3489,7 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
             )
         }
         muteBtn.horizontalPadding = 6
-        muteBtn.minimumHeight = 22
+        muteBtn.buttonHeight = NotchPopoverStyle.compactButtonHeight
         appMuteButtons[index] = muteBtn
 
         row.addSubview(iconView)
@@ -3651,23 +3694,24 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
 
 // MARK: - 3. Keep Awake / Caffeine (Native IOPMAssertion, 0% Idle CPU)
 
-final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+/// Owns the sleep assertion so a session outlives the widget that started it.
+/// Widgets are rebuilt whenever a layout is applied or the front app changes.
+final class KeepAwakeSession {
+    static let shared = KeepAwakeSession()
+    static let didChangeNotification = Notification.Name("BrimKeepAwakeSessionDidChange")
     static let stopAtLowBatteryKey = "brim.keepAwake.stopAtLowBattery"
     static let watchAppBundleIDKey = "brim.keepAwake.watchAppBundleID"
     private static let lowBatteryShutoffPercent = 20
 
     private var assertionID: IOPMAssertionID = 0
     private(set) var isAwakeActive = false
-    private var activeDurationMinutes: Int?
+    private(set) var activeDurationMinutes: Int?
+    private(set) var expiresAt: Date?
+    private(set) var lowBatteryStatusMessage: String?
     private var activatedByWatchedApp = false
-    private var expiresAt: Date?
+    private var isInUse = false
     private var countdownTimer: Timer?
-    private var terminateObserver: NSObjectProtocol?
-    private var appLaunchObserver: NSObjectProtocol?
-    private var appQuitObserver: NSObjectProtocol?
     private var batteryRunLoopSource: CFRunLoopSource?
-    private var lowBatteryStatusMessage: String?
-    private var popover: NSPopover?
 
     var stopAtLowBattery: Bool {
         get { UserDefaults.standard.bool(forKey: Self.stopAtLowBatteryKey) }
@@ -3679,6 +3723,7 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             } else {
                 stopBatteryMonitoring()
             }
+            notifyChange()
         }
     }
 
@@ -3692,19 +3737,12 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             UserDefaults.standard.set(trimmed.isEmpty ? nil : trimmed, forKey: Self.watchAppBundleIDKey)
             syncWatchedAppRule(previousBundleID: previous)
+            notifyChange()
         }
     }
 
-    init(identifier: NSTouchBarItem.Identifier) {
-        super.init(identifier: identifier, title: "")
-        view.setAccessibilityLabel("Keep Mac Awake")
-        updateAppearance()
-
-        actions.append(ItemAction(trigger: .singleTap) { [weak self] in
-            self?.togglePopover()
-        })
-
-        terminateObserver = NotificationCenter.default.addObserver(
+    private init() {
+        NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
@@ -3713,12 +3751,12 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         }
 
         let wnc = NSWorkspace.shared.notificationCenter
-        appLaunchObserver = wnc.addObserver(
+        wnc.addObserver(
             forName: NSWorkspace.didLaunchApplicationNotification,
             object: nil,
             queue: .main
         ) { [weak self] note in
-            guard let self,
+            guard let self, self.isInUse,
                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let target = self.watchedAppBundleID,
                   app.bundleIdentifier == target else { return }
@@ -3727,12 +3765,12 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             }
         }
 
-        appQuitObserver = wnc.addObserver(
+        wnc.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil,
             queue: .main
         ) { [weak self] note in
-            guard let self,
+            guard let self, self.isInUse,
                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let target = self.watchedAppBundleID,
                   app.bundleIdentifier == target else { return }
@@ -3743,25 +3781,32 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 self.deactivate()
             }
         }
+    }
 
+    /// Called when a Keep Awake widget appears in the layout.
+    func widgetDidAppear() {
+        // Only the first appearance applies the app rule, so a rebuild never
+        // restarts a session the user has just turned off.
+        guard !isInUse else { return }
+        isInUse = true
         syncWatchedAppRule()
     }
 
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    /// Called once no layout contains the widget, so the Mac is never kept
+    /// awake without a visible way to stop it.
+    func widgetWasRemoved() {
+        guard isInUse else { return }
+        isInUse = false
+        deactivate()
     }
 
-    deinit {
-        if let terminateObserver { NotificationCenter.default.removeObserver(terminateObserver) }
-        if let appLaunchObserver { NSWorkspace.shared.notificationCenter.removeObserver(appLaunchObserver) }
-        if let appQuitObserver { NSWorkspace.shared.notificationCenter.removeObserver(appQuitObserver) }
-        stopBatteryMonitoring()
-        if let pop = popover {
-            NotchPopoverRegistry.shared.unregister(pop)
-            pop.delegate = nil
-            pop.close()
-        }
-        deactivate(updateUI: false)
+    func clearStatusMessage() {
+        lowBatteryStatusMessage = nil
+        notifyChange()
+    }
+
+    private func notifyChange() {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
     private func syncWatchedAppRule(previousBundleID: String? = nil) {
@@ -3791,9 +3836,9 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         let context = Unmanaged.passUnretained(self).toOpaque()
         let callback: IOPowerSourceCallbackType = { ctx in
             guard let ctx else { return }
-            let item = Unmanaged<NotchKeepAwakeBarItem>.fromOpaque(ctx).takeUnretainedValue()
-            DispatchQueue.main.async { [weak item] in
-                item?.checkBatteryForLowShutoff()
+            let session = Unmanaged<KeepAwakeSession>.fromOpaque(ctx).takeUnretainedValue()
+            DispatchQueue.main.async { [weak session] in
+                session?.checkBatteryForLowShutoff()
             }
         }
         if let source = IOPSNotificationCreateRunLoopSource(callback, context)?.takeRetainedValue() {
@@ -3842,14 +3887,14 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
 
     @discardableResult
     func activate(durationMinutes: Int?, fromWatchedApp: Bool = false) -> Bool {
-        deactivate(updateUI: false)
+        deactivate(notify: false)
         lowBatteryStatusMessage = nil
         if stopAtLowBattery,
            let info = Self.currentBatteryState(),
            info.isOnBattery,
            info.percent <= Self.lowBatteryShutoffPercent {
             lowBatteryStatusMessage = "Auto-stopped at \(info.percent)% battery"
-            updateAppearance()
+            notifyChange()
             return false
         }
         let reason = "Brim Keep Awake active" as CFString
@@ -3880,11 +3925,11 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             startBatteryMonitoring()
             checkBatteryForLowShutoff()
         }
-        updateAppearance()
+        notifyChange()
         return isAwakeActive
     }
 
-    func deactivate(updateUI: Bool = true) {
+    func deactivate(notify: Bool = true) {
         countdownTimer?.invalidate()
         countdownTimer = nil
         expiresAt = nil
@@ -3896,8 +3941,8 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         assertionID = 0
         isAwakeActive = false
         activatedByWatchedApp = false
-        if updateUI {
-            updateAppearance()
+        if notify {
+            notifyChange()
         }
     }
 
@@ -3906,8 +3951,82 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         if Date() >= expiresAt {
             deactivate()
         } else {
-            updateAppearance()
+            notifyChange()
         }
+    }
+}
+
+final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.symbol = isAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer"
+        guard isAwakeActive else {
+            readout.kind = .toggle(isOn: false)
+            readout.detail = lowBatteryStatusMessage ?? "Let this Mac sleep as usual"
+            return readout
+        }
+        readout.live = .awake
+        guard let expiresAt else {
+            readout.kind = .toggle(isOn: true)
+            readout.detail = "Until you turn it off"
+            return readout
+        }
+        let minutes = max(1, Int(ceil(expiresAt.timeIntervalSinceNow / 60)))
+        let total = Double(session.activeDurationMinutes ?? minutes)
+        readout.kind = .gauge(value: minutes > 99 ? "\(minutes / 60)h" : "\(minutes)m", progress: Double(minutes) / max(1, total))
+        readout.detail = "\(minutes) minute\(minutes == 1 ? "" : "s") left"
+        return readout
+    }
+
+    private let session = KeepAwakeSession.shared
+    private var sessionObserver: NSObjectProtocol?
+    private var popover: NSPopover?
+
+    var isAwakeActive: Bool { session.isAwakeActive }
+    private var expiresAt: Date? { session.expiresAt }
+    private var lowBatteryStatusMessage: String? { session.lowBatteryStatusMessage }
+    private var stopAtLowBattery: Bool { session.stopAtLowBattery }
+    private var watchedAppBundleID: String? { session.watchedAppBundleID }
+
+    init(identifier: NSTouchBarItem.Identifier) {
+        super.init(identifier: identifier, title: "")
+        view.setAccessibilityLabel("Keep Awake")
+
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in
+            self?.togglePopover()
+        })
+
+        sessionObserver = NotificationCenter.default.addObserver(
+            forName: KeepAwakeSession.didChangeNotification,
+            object: session,
+            queue: nil
+        ) { [weak self] _ in
+            self?.updateAppearance()
+        }
+        session.widgetDidAppear()
+        updateAppearance()
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        if let sessionObserver { NotificationCenter.default.removeObserver(sessionObserver) }
+        if let pop = popover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+        }
+    }
+
+    @discardableResult
+    func activate(durationMinutes: Int?) -> Bool {
+        session.activate(durationMinutes: durationMinutes)
+    }
+
+    func deactivate() {
+        session.deactivate()
     }
 
     private func updateAppearance() {
@@ -3923,8 +4042,8 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             image = powerWidgetSymbol("cup.and.saucer.fill", description: "Keeping Mac Awake", size: 14, color: powerWidgetAccent)
             backgroundColor = powerWidgetAccent.withAlphaComponent(0.20)
             var tip = "Keep Mac Awake: Active (\(label))"
-            if stopAtLowBattery { tip += " · stops ≤20% battery" }
-            if let bid = watchedAppBundleID { tip += " · watching \(bid)" }
+            if stopAtLowBattery { tip += " · stops at 20% battery" }
+            if let bid = watchedAppBundleID { tip += " · while \(NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid)?.deletingPathExtension().lastPathComponent ?? bid) is open" }
             view.toolTip = tip
         } else if let msg = lowBatteryStatusMessage {
             attributedTitle = powerWidgetAttributedTitle("Low Bat", color: .systemOrange)
@@ -3950,7 +4069,7 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         }
         let vc = KeepAwakePopoverViewController(
             isActive: isAwakeActive,
-            activeDurationMinutes: activeDurationMinutes,
+            activeDurationMinutes: session.activeDurationMinutes,
             expiresAt: expiresAt,
             stopAtLowBattery: stopAtLowBattery,
             watchedAppBundleID: watchedAppBundleID,
@@ -3959,18 +4078,16 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 if let mins = choice {
                     _ = self?.activate(durationMinutes: mins == 0 ? nil : mins)
                 } else {
-                    self?.lowBatteryStatusMessage = nil
+                    self?.session.clearStatusMessage()
                     self?.deactivate()
                 }
                 self?.popover?.performClose(nil)
             },
             onToggleLowBattery: { [weak self] enabled in
-                self?.stopAtLowBattery = enabled
-                self?.updateAppearance()
+                self?.session.stopAtLowBattery = enabled
             },
             onSelectWatchedApp: { [weak self] bundleID in
-                self?.watchedAppBundleID = bundleID
-                self?.updateAppearance()
+                self?.session.watchedAppBundleID = bundleID
             }
         )
         let pop = NSPopover()
@@ -4076,8 +4193,8 @@ private final class KeepAwakePopoverViewController: NSViewController {
 
     private func optionsSummaryText() -> String {
         var parts: [String] = []
-        if stopAtLowBattery { parts.append("≤20%") }
-        if watchedAppBundleID != nil { parts.append("App rule") }
+        if stopAtLowBattery { parts.append("Stops at 20%") }
+        if watchedAppBundleID != nil { parts.append("With an app") }
         return parts.joined(separator: " · ")
     }
 
@@ -4170,7 +4287,7 @@ private final class KeepAwakePopoverViewController: NSViewController {
                 target: self,
                 action: #selector(turnOff)
             )
-            stopBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            stopBtn.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
             stack.addArrangedSubview(stopBtn)
             stopBtn.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
@@ -4494,16 +4611,16 @@ struct SystemHealthSnapshot {
         let thermalColor: NSColor
         switch ProcessInfo.processInfo.thermalState {
         case .nominal:
-            thermalLabel = "Nominal"
+            thermalLabel = "Normal"
             thermalColor = .systemGreen
         case .fair:
-            thermalLabel = "Fair"
+            thermalLabel = "Warm"
             thermalColor = .systemYellow
         case .serious:
-            thermalLabel = "Serious"
+            thermalLabel = "Hot"
             thermalColor = .systemOrange
         case .critical:
-            thermalLabel = "Critical"
+            thermalLabel = "Very Hot"
             thermalColor = .systemRed
         @unknown default:
             thermalLabel = "Unknown"
@@ -4528,7 +4645,7 @@ struct SystemHealthSnapshot {
                 memoryLabel = "High"
                 memoryColor = .systemRed
             } else if usedRatio >= 0.72 {
-                memoryLabel = "Warn"
+                memoryLabel = "Elevated"
                 memoryColor = .systemYellow
             } else {
                 memoryLabel = "Normal"
@@ -4545,6 +4662,34 @@ struct SystemHealthSnapshot {
             memoryLabel: memoryLabel,
             memoryColor: memoryColor
         )
+    }
+}
+
+struct RunawaySampleResult {
+    let readings: [RunawayAppReading]
+    /// Seconds covered by the readings; 0 for the first baseline sample.
+    let interval: TimeInterval
+    /// Load across all cores, 0–100.
+    let systemPercent: Int?
+}
+
+/// What the CPU Guard button may claim, given the latest sample.
+enum RunawayVerdict: Equatable {
+    case checking
+    case calm
+    case busyApp(index: Int, sustained: Bool)
+    case busySystem(percent: Int)
+
+    static let systemThreshold = 70
+
+    static func evaluate(cpuPercents: [(percent: Double, sustained: Bool)], interval: TimeInterval, systemPercent: Int?) -> RunawayVerdict {
+        guard interval > 0 else { return .checking }
+        if let hot = cpuPercents.firstIndex(where: { $0.percent >= RunawayAppSampler.alertThreshold }) {
+            return .busyApp(index: hot, sustained: cpuPercents[hot].sustained)
+        }
+        if let systemPercent, systemPercent >= systemThreshold { return .busySystem(percent: systemPercent) }
+        // A long average can hide something that started a moment ago.
+        return interval > RunawayAppSampler.maxSampleGap ? .checking : .calm
     }
 }
 
@@ -4580,6 +4725,8 @@ final class RunawayAppSampler {
     }
 
     private var previousSample: (time: CFAbsoluteTime, cpuNs: [pid_t: UInt64])?
+    private var previousTicks: [UInt32]?
+    private var lastResult: RunawaySampleResult?
     private var highCPUSince: [pid_t: CFAbsoluteTime] = [:]
     private var lastSampledAt: [pid_t: CFAbsoluteTime] = [:]
     private let timebaseInfo: mach_timebase_info_data_t = {
@@ -4588,9 +4735,24 @@ final class RunawayAppSampler {
         return info
     }()
 
-    /// Samples running GUI applications using native Darwin proc_pidinfo (sub-millisecond, zero subprocesses).
-    func sampleTopApps(limit: Int = 6) -> [RunawayAppReading] {
+    func sampleTopApps(limit: Int = 6) -> [RunawayAppReading] { sample(limit: limit).readings }
+
+    /// Samples running apps with proc_pidinfo, plus the whole processor, since a
+    /// busy background process is not listed as an app.
+    func sample(limit: Int = 6) -> RunawaySampleResult {
         let now = CFAbsoluteTimeGetCurrent()
+        // Too soon to measure anything new: keep the last answer instead of zeros.
+        if let lastResult, let prev = previousSample, now - prev.time < 0.5 { return lastResult }
+        let ticks = SystemMetrics.readCPUTicks()
+        let systemPercent = previousTicks.flatMap { old in ticks.flatMap { SystemMetrics.cpuPercent(previous: old, current: $0) } }.map { Int($0) }
+        previousTicks = ticks
+        let interval = previousSample.map { now - $0.time } ?? 0
+        let result = RunawaySampleResult(readings: sampleApps(limit: limit, now: now), interval: interval, systemPercent: systemPercent)
+        lastResult = result
+        return result
+    }
+
+    private func sampleApps(limit: Int, now: CFAbsoluteTime) -> [RunawayAppReading] {
         let myPID = ProcessInfo.processInfo.processIdentifier
         let myBundleID = Bundle.main.bundleIdentifier
         let apps = NSWorkspace.shared.runningApplications.filter { app in
@@ -4651,12 +4813,16 @@ final class RunawayAppSampler {
                   cur >= old,
                   let name = app.localizedName, !name.isEmpty else { continue }
             let pct = (Double(cur - old) / elapsedNs) * 100.0
-            let updatedStart = Self.updateSustainedStart(
+            var updatedStart = Self.updateSustainedStart(
                 previousStart: highCPUSince[pid],
                 lastSampleAt: lastSampledAt[pid],
                 now: now,
                 isOverThreshold: pct >= Self.alertThreshold
             )
+            // The average since the last sample is itself proof of sustained use.
+            if pct >= Self.alertThreshold, now - prev.time >= Self.sustainedThresholdSeconds {
+                updatedStart = min(updatedStart ?? now, prev.time)
+            }
             highCPUSince[pid] = updatedStart
             lastSampledAt[pid] = now
             let isSustained = Self.isSustained(since: updatedStart, now: now)
@@ -4690,14 +4856,28 @@ final class RunawayAppSampler {
 }
 
 final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        readout.kind = .value(text)
+        let isCalm = text == "Calm" || text == "Checking"
+        readout.symbol = isCalm ? "checkmark.shield.fill" : "flame.fill"
+        readout.tint = isCalm ? .accent : .coral
+        readout.detail = view.toolTip
+        return readout
+    }
+
     static let ignoredAppsKey = "brim.cpuGuard.ignoredApps"
     private static let alertThreshold: Double = RunawayAppSampler.alertThreshold
     private let sampler = RunawayAppSampler()
     private let sampleQueue = DispatchQueue(label: "nz.caylum.brim.runaway", qos: .utility)
     private var openObserver: NSObjectProtocol?
+    private var closeObserver: NSObjectProtocol?
+    private var sampleTimer: Timer?
     private var popover: NSPopover?
     private var popoverGeneration: UInt = 0
     private var latestReadings: [RunawayAppReading] = []
+    private var latestResult: RunawaySampleResult?
     private var latestSampleDate: Date?
 
     static func ignoredApps() -> [String] {
@@ -4723,25 +4903,44 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
-        attributedTitle = powerWidgetAttributedTitle("Calm")
-        image = powerWidgetSymbol("flame", description: "Runaway App Monitor", size: 14)
-        view.toolTip = "Smart Runaway-App Monitor — spots sustained CPU hogs on demand (0% idle CPU)"
-        view.setAccessibilityLabel("Runaway App Monitor")
+        showChecking()
+        view.setAccessibilityLabel("CPU Guard")
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.togglePopover()
         })
 
-        // Baseline sample on launch + on-demand check whenever notch opens (0% idle CPU when closed!)
-        sampleQueue.async { [weak self] in _ = self?.sampler.sampleTopApps(limit: 8) }
+        // A baseline now, then live samples only while the notch is open.
+        sampleQueue.async { [weak self] in _ = self?.sampler.sample(limit: 8) }
         openObserver = NotificationCenter.default.addObserver(
             forName: Notification.Name("StudioSimulatorDidOpen"),
             object: nil,
             queue: .main
         ) { [weak self] _ in
             guard BrimActivityGate.shared.isScreenAwake else { return }
+            self?.startSampling()
+        }
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("StudioSimulatorDidClose"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.sampleTimer?.invalidate()
+            self?.sampleTimer = nil
+        }
+        // The widget is rebuilt with the layout, sometimes while the notch is open.
+        if BrimActivityGate.shared.isNotchOpen { startSampling() }
+    }
+
+    private func startSampling() {
+        refreshReadings(openPopoverAfter: false)
+        sampleTimer?.invalidate()
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             self?.refreshReadings(openPopoverAfter: false)
         }
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        sampleTimer = timer
     }
 
     required init?(coder _: NSCoder) {
@@ -4759,6 +4958,8 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
             NotificationCenter.default.removeObserver(openObserver)
             self.openObserver = nil
         }
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        sampleTimer?.invalidate()
     }
 
     func refreshReadings(openPopoverAfter: Bool) {
@@ -4787,7 +4988,8 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
                 }
                 return
             }
-            let readings = self.sampler.sampleTopApps(limit: 8)
+            let result = self.sampler.sample(limit: 8)
+            let readings = result.readings
             DispatchQueue.main.async { [weak self] in
                 defer {
                     if openPopoverAfter {
@@ -4796,8 +4998,9 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
                 }
                 guard let self else { return }
                 self.latestReadings = readings
+                self.latestResult = result
                 self.latestSampleDate = Date()
-                self.updateButtonSummary(readings)
+                self.updateButtonSummary()
                 if openPopoverAfter, let generation, self.popoverGeneration == generation {
                     self.presentPopover(with: readings)
                 }
@@ -4805,25 +5008,48 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
         }
     }
 
-    private func updateButtonSummary(_ readings: [RunawayAppReading]) {
+    private func updateButtonSummary() {
+        guard let result = latestResult else { return showChecking() }
         let ignored = Self.ignoredAppsSet()
-        let active = readings.filter { !ignored.contains($0.ignoreKey) && !ignored.contains($0.name) }
-        if let hot = active.first(where: { $0.isSustainedSpike && $0.cpuPercent >= Self.alertThreshold }) {
-            let short = hot.name.count > 10 ? String(hot.name.prefix(9)) + "…" : hot.name
-            attributedTitle = powerWidgetAttributedTitle("\(short) \(Int(hot.cpuPercent))%", color: NSColor.systemOrange)
-            image = powerWidgetSymbol("flame.fill", description: "Sustained High CPU App", size: 14, color: NSColor.systemOrange)
-            backgroundColor = NSColor.systemOrange.withAlphaComponent(0.22)
-            view.toolTip = "Sustained high CPU (≥12s): \(hot.name) using \(Int(hot.cpuPercent))% CPU — click to inspect or quit"
-        } else {
-            attributedTitle = powerWidgetAttributedTitle("Calm")
-            image = powerWidgetSymbol("checkmark.shield", description: "System Calm", size: 14, color: powerWidgetAccent)
-            backgroundColor = nil
-            if let top = active.first, top.cpuPercent >= 1 {
-                view.toolTip = "All apps calm (top: \(top.name) \(Int(top.cpuPercent))%) — click for top CPU apps"
-            } else {
-                view.toolTip = "All apps calm — click for top CPU apps"
-            }
+        let active = result.readings.filter { !ignored.contains($0.ignoreKey) && !ignored.contains($0.name) }
+        // An ignored app's work still shows in the total, so only trust the
+        // total when nothing the user ignored could explain it.
+        let ignoredIsBusy = result.readings.contains { reading in
+            reading.cpuPercent >= Self.alertThreshold && !active.contains { $0.pid == reading.pid }
         }
+        switch RunawayVerdict.evaluate(
+            cpuPercents: active.map { ($0.cpuPercent, $0.isSustainedSpike) },
+            interval: result.interval,
+            systemPercent: ignoredIsBusy ? nil : result.systemPercent
+        ) {
+        case .checking:
+            showChecking()
+        case let .busyApp(index, sustained):
+            let hot = active[index]
+            let short = hot.name.count > 10 ? String(hot.name.prefix(9)) + "…" : hot.name
+            let color: NSColor? = sustained ? .systemOrange : nil
+            attributedTitle = powerWidgetAttributedTitle("\(short) \(Int(hot.cpuPercent))%", color: color ?? NotchPopoverStyle.primaryText)
+            image = powerWidgetSymbol(sustained ? "flame.fill" : "flame", description: "High processor use", size: 14, color: color)
+            backgroundColor = color?.withAlphaComponent(0.22)
+            view.toolTip = "\(hot.name) is using \(Int(hot.cpuPercent))% of a processor core"
+        case let .busySystem(percent):
+            attributedTitle = powerWidgetAttributedTitle("Busy \(percent)%", color: .systemOrange)
+            image = powerWidgetSymbol("flame", description: "High processor use", size: 14, color: .systemOrange)
+            backgroundColor = NSColor.systemOrange.withAlphaComponent(0.22)
+            view.toolTip = "The processor is \(percent)% busy, mostly with background work"
+        case .calm:
+            attributedTitle = powerWidgetAttributedTitle("Calm")
+            image = powerWidgetSymbol("checkmark.shield", description: "No app is working hard", size: 14, color: powerWidgetAccent)
+            backgroundColor = nil
+            view.toolTip = "No app is working hard"
+        }
+    }
+
+    private func showChecking() {
+        attributedTitle = powerWidgetAttributedTitle("Checking")
+        image = powerWidgetSymbol("flame", description: "Checking processor use", size: 14)
+        backgroundColor = nil
+        view.toolTip = "Checking processor use"
     }
 
     private func togglePopover() {
@@ -4862,7 +5088,7 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
             },
             onAllowlistChanged: { [weak self] in
                 guard let self else { return }
-                self.updateButtonSummary(self.latestReadings)
+                self.updateButtonSummary()
             }
         )
         let pop = NSPopover()
@@ -4898,7 +5124,7 @@ private final class RunawayAppsPopoverViewController: NSViewController {
     private static let popoverWidth: CGFloat = NotchPopoverStyle.listWidth
     private static let maxListHeight: CGFloat = min(NotchPopoverStyle.maxScrollableListHeight, 268)
     private static let rowSpacing: CGFloat = 5
-    private static let healthRowHeight: CGFloat = 22
+    private static let healthRowHeight: CGFloat = 24
     private static let emptyStateHeight: CGFloat = 96
 
     weak var hostPopover: NSPopover?
@@ -5056,7 +5282,7 @@ private final class RunawayAppsPopoverViewController: NSViewController {
 
         let header = NotchPopoverStyle.makeHeader(
             title: "CPU Guard",
-            subtitle: "≥12s alert",
+            subtitle: "Alerts after 12 seconds",
             showsDivider: true
         )
         root.addSubview(header)
@@ -5067,7 +5293,7 @@ private final class RunawayAppsPopoverViewController: NSViewController {
         healthRow.alignment = .centerY
         healthRow.spacing = 6
         healthRow.translatesAutoresizingMaskIntoConstraints = false
-        healthRow.addArrangedSubview(makeStatusPill(prefix: "Thermal", value: health.thermalLabel, dotColor: health.thermalColor))
+        healthRow.addArrangedSubview(makeStatusPill(prefix: "Temperature", value: health.thermalLabel, dotColor: health.thermalColor))
         healthRow.addArrangedSubview(makeStatusPill(prefix: "Memory", value: health.memoryLabel, dotColor: health.memoryColor))
         let hSpacer = NSView()
         hSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -5094,14 +5320,14 @@ private final class RunawayAppsPopoverViewController: NSViewController {
 
         allowlistButton.target = self
         allowlistButton.action = #selector(showAllowlistMenu(_:))
-        allowlistButton.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        allowlistButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
         refreshAllowlistButton()
 
         var trailingFooterViews: [NSView] = []
         if let sampledAt, !readings.isEmpty {
             let fmt = DateFormatter()
-            fmt.dateFormat = "HH:mm:ss"
-            let sampledHint = NSTextField(labelWithString: "Sampled \(fmt.string(from: sampledAt))")
+            fmt.timeStyle = .medium
+            let sampledHint = NSTextField(labelWithString: "Updated \(fmt.string(from: sampledAt))")
             sampledHint.font = NotchPopoverStyle.secondaryFont
             sampledHint.textColor = NotchPopoverStyle.mutedHintText
             trailingFooterViews.append(sampledHint)
@@ -5209,8 +5435,8 @@ private final class RunawayAppsPopoverViewController: NSViewController {
         if visible.isEmpty {
             let empty = NotchPopoverStyle.makeEmptyState(
                 symbolName: "checkmark.shield",
-                title: "All apps calm",
-                subtitle: "Sustained CPU spikes (≥12s) appear here."
+                title: "Nothing to show",
+                subtitle: "Apps that keep the processor busy appear here."
             )
             let wrapper = NSView()
             wrapper.translatesAutoresizingMaskIntoConstraints = false
@@ -5287,7 +5513,7 @@ private final class RunawayAppsPopoverViewController: NSViewController {
             quitBtn.isEnabled = !isQuitting
             quitBtn.alphaValue = isQuitting ? 0.65 : 1.0
             quitBtn.horizontalPadding = 7
-            quitBtn.minimumHeight = 22
+            quitBtn.buttonHeight = NotchPopoverStyle.compactButtonHeight
             quitBtn.toolTip = isQuitting ? "Waiting for \(item.name) to quit" : "Ask \(item.name) to quit politely"
             quitBtn.setContentHuggingPriority(.required, for: .horizontal)
             quitBtn.setContentCompressionResistancePriority(.required, for: .horizontal)

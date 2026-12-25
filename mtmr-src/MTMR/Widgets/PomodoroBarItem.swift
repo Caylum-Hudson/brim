@@ -9,6 +9,23 @@
 import Cocoa
 
 class PomodoroBarItem: CustomButtonTouchBarItem, Widget, NSMenuDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        guard let state = Self.timerCoordinator.state(key: persistenceKey) else {
+            readout.kind = .gauge(value: "\(max(1, Int(workTime / 60)))m", progress: 0)
+            readout.detail = "Click to start"
+            return readout
+        }
+        let left = state.remainingSeconds(now: Date())
+        let total = state.duration ?? (state.phase == .work ? workTime : restTime)
+        readout.name = state.phase == .work ? "Focus" : "Break"
+        readout.tint = state.phase == .work ? .amber : .accent
+        readout.kind = .gauge(value: timeLeftString, progress: total > 0 ? Double(left) / total : 0)
+        readout.detail = state.phase == .work ? "Time to focus" : "Take a break"
+        readout.live = .timer
+        return readout
+    }
+
     static let identifier = "com.toxblh.mtmr.pomodoro."
     static let name = "pomodoro"
     static let decoder: ParametersDecoder = { decoder in
@@ -57,13 +74,7 @@ class PomodoroBarItem: CustomButtonTouchBarItem, Widget, NSMenuDelegate {
     }
 
     static let menuBarStatusDidChangeNotification = Notification.Name("BrimPomodoroMenuBarStatusDidChange")
-    static let syncDNDDefaultsKey = "brim.pomodoro.syncDND"
     static let menuBarCountdownDefaultsKey = "brim.pomodoro.menuBarCountdown"
-
-    static var syncDNDEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: syncDNDDefaultsKey) }
-        set { UserDefaults.standard.set(newValue, forKey: syncDNDDefaultsKey) }
-    }
 
     static var menuBarCountdownEnabled: Bool {
         get {
@@ -84,7 +95,7 @@ class PomodoroBarItem: CustomButtonTouchBarItem, Widget, NSMenuDelegate {
         self.persistenceKey = persistenceKey ?? identifier.rawValue
         super.init(identifier: identifier, title: defaultTitle)
         image = StudioControlStyle.image("pomodoro")
-        view.toolTip = "Click to start/stop Focus · Long-press for Rest · Right-click for DND & menu bar options"
+        view.toolTip = "Click to start/stop Focus · Long-press for Rest · Right-click for options"
         subscriptionID = Self.timerCoordinator.attach(self, key: self.persistenceKey)
         actions.append(contentsOf: [
             ItemAction(trigger: .singleTap) { [weak self] in self?.startStopWork() },
@@ -93,27 +104,20 @@ class PomodoroBarItem: CustomButtonTouchBarItem, Widget, NSMenuDelegate {
         installContextMenu()
     }
 
-    private var dndMenuItem: NSMenuItem?
     private var menuBarCountdownMenuItem: NSMenuItem?
 
     private func installContextMenu() {
-        let menu = NSMenu(title: "Pomodoro")
+        let menu = NSMenu(title: "Focus Timer")
         menu.delegate = self
         let workItem = NSMenuItem(title: "Start / Stop Focus", action: #selector(startStopWork), keyEquivalent: "")
         workItem.target = self
         menu.addItem(workItem)
 
-        let restItem = NSMenuItem(title: "Start / Stop Rest", action: #selector(startStopRest), keyEquivalent: "")
+        let restItem = NSMenuItem(title: "Start / Stop Break", action: #selector(startStopRest), keyEquivalent: "")
         restItem.target = self
         menu.addItem(restItem)
 
         menu.addItem(.separator())
-
-        let dndItem = NSMenuItem(title: "Sync Do Not Disturb During Focus", action: #selector(toggleSyncDND(_:)), keyEquivalent: "")
-        dndItem.target = self
-        dndItem.state = Self.syncDNDEnabled ? .on : .off
-        dndMenuItem = dndItem
-        menu.addItem(dndItem)
 
         let menuBarItem = NSMenuItem(title: "Show Menu Bar Countdown When Collapsed", action: #selector(toggleMenuBarCountdown(_:)), keyEquivalent: "")
         menuBarItem.target = self
@@ -125,15 +129,7 @@ class PomodoroBarItem: CustomButtonTouchBarItem, Widget, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        dndMenuItem?.state = Self.syncDNDEnabled ? .on : .off
         menuBarCountdownMenuItem?.state = Self.menuBarCountdownEnabled ? .on : .off
-    }
-
-    @objc private func toggleSyncDND(_ sender: NSMenuItem) {
-        let next = !Self.syncDNDEnabled
-        Self.syncDNDEnabled = next
-        sender.state = next ? .on : .off
-        Self.timerCoordinator.syncDNDIfNeeded()
     }
 
     @objc private func toggleMenuBarCountdown(_ sender: NSMenuItem) {
@@ -201,6 +197,8 @@ final class PomodoroTimerCoordinator {
         enum Phase: String, Codable { case work, rest }
         var phase: Phase
         var deadline: Date
+        /// How long it was set for. Missing from timers saved by older versions.
+        var duration: TimeInterval?
         func remainingSeconds(now: Date) -> Int { max(0, Int(ceil(deadline.timeIntervalSince(now)))) }
         func hasFinished(now: Date) -> Bool { deadline <= now }
     }
@@ -215,7 +213,6 @@ final class PomodoroTimerCoordinator {
     private struct WeakItem { weak var value: PomodoroBarItem? }
     private var observers: [String: [UUID: WeakItem]] = [:]
     private var timer: DispatchSourceTimer?
-    private var enabledDNDForWork = false
     private var lastPostedMenuBarText: String?
     private var notchObservers: [NSObjectProtocol] = []
 
@@ -225,7 +222,7 @@ final class PomodoroTimerCoordinator {
         self.drivesRunLoop = drivesRunLoop
         self.deliver = deliver ?? { phase in
             let notification = NSUserNotification()
-            notification.title = "Pomodoro"
+            notification.title = "Focus Timer"
             notification.informativeText = phase == .work ? "it's time to rest your mind!" : "It's time to work!"
             notification.soundName = "Submarine"
             NSUserNotificationCenter.default.deliver(notification)
@@ -263,13 +260,13 @@ final class PomodoroTimerCoordinator {
     }
     func detach(key: String, subscriptionID: UUID) { observers[key]?.removeValue(forKey: subscriptionID) }
     func stateIsActive(key: String) -> Bool { states[key] != nil }
+    func state(key: String) -> State? { states[key] }
 
     func start(key: String, phase: State.Phase, duration: TimeInterval) {
-        let state = State(phase: phase, deadline: clock().addingTimeInterval(duration))
+        let state = State(phase: phase, deadline: clock().addingTimeInterval(duration), duration: duration)
         states[key] = state
         persist(state, key: key)
         notifyViews(key: key, state: state)
-        syncDNDIfNeeded()
         refreshMenuBarStatus()
         ensureTimer()
     }
@@ -278,7 +275,6 @@ final class PomodoroTimerCoordinator {
         states.removeValue(forKey: key)
         defaults.removeObject(forKey: Self.prefix + key)
         notifyIdle(key: key)
-        syncDNDIfNeeded()
         refreshMenuBarStatus()
         stopTimerIfIdle()
     }
@@ -286,40 +282,19 @@ final class PomodoroTimerCoordinator {
     /// Deterministic transition entry point used by StudioControlChecks.
     func processDeadlines() {
         let now = clock()
-        var anyChanged = false
         for (key, state) in Array(states) {
             if state.hasFinished(now: now) {
                 states.removeValue(forKey: key)
                 defaults.removeObject(forKey: Self.prefix + key)
                 notifyIdle(key: key)
                 deliver(state.phase)
-                anyChanged = true
             } else {
                 notifyViews(key: key, state: state)
             }
         }
         observers = observers.mapValues { $0.filter { $0.value.value != nil } }.filter { !$0.value.isEmpty }
-        if anyChanged {
-            syncDNDIfNeeded()
-        }
         refreshMenuBarStatus()
         stopTimerIfIdle()
-    }
-
-    func syncDNDIfNeeded() {
-        guard drivesRunLoop else { return }
-        let hasActiveWork = states.values.contains { $0.phase == .work }
-        if hasActiveWork && PomodoroBarItem.syncDNDEnabled {
-            if !DoNotDisturb.isEnabled {
-                DoNotDisturb.isEnabled = true
-                enabledDNDForWork = true
-            }
-        } else if enabledDNDForWork {
-            if DoNotDisturb.isEnabled {
-                DoNotDisturb.isEnabled = false
-            }
-            enabledDNDForWork = false
-        }
     }
 
     func refreshMenuBarStatus() {

@@ -1,5 +1,5 @@
 import {normalizeSessionItems, sessionError} from './launchSession.js';
-import {BAR_WIDTH, contentFitWidth, isPrecise, layoutFrames, normalizeAlignment, spacingGap} from './positionLayout.js';
+import {BAR_WIDTH, contentFitWidth, distributeItemsEvenly, isPrecise, layoutFrames, normalizeAlignment, spacingGap} from './positionLayout.js';
 
 // Share the exact usable intervals with AppKit. In automatic mode the
 // highlight identifies an alignment lane. Precise mode highlights free space.
@@ -22,12 +22,117 @@ export function notchBarGuide(bar, item, options) {
   return {lanes,width};
 }
 
+/** Main-bar widgets in the order they appear, left to right. */
+export function barOrder(bar, options) {
+  const frames = layoutFrames(bar, options);
+  const middle = entry => frames.get(entry.id).x + (isPrecise(bar) ? 0 : frames.get(entry.id).width / 2);
+  const lane = entry => isPrecise(bar) ? 0 : ['left','center','right'].indexOf(normalizeAlignment(entry.align));
+  return bar.map((entry, index) => ({entry, index}))
+    .sort((a, b) => lane(a.entry) - lane(b.entry) || middle(a.entry) - middle(b.entry) || a.index - b.index)
+    .map(({entry}) => entry);
+}
+
+/**
+ * Put a widget just before another one in a row, or at the end when `before` is missing.
+ * The notch only cares about order, so this always succeeds: a row placed by hand keeps
+ * its positions when the widget fits, and is spread out again when it does not.
+ */
+export function placeInRow(row, source, before, options) {
+  const item = {...source};
+  delete item.notchZone;
+  const others = barOrder(row, options).filter(entry => entry.id !== item.id);
+  const slot = before ? others.findIndex(entry => entry.id === before.id) : others.length;
+  const at = slot < 0 ? others.length : slot;
+  const previous = others[at - 1];
+  const next = others[at];
+  const rest = row.filter(entry => entry.id !== item.id);
+  if (!isPrecise(row)) {
+    const own = normalizeAlignment(item.align);
+    const fits = [previous, next].some(entry => entry && normalizeAlignment(entry.align) === own);
+    if (!fits && (previous || next)) item.align = normalizeAlignment((previous || next).align);
+    const followsNext = next && normalizeAlignment(next.align) === normalizeAlignment(item.align);
+    rest.splice(followsNext ? rest.indexOf(next) : previous ? rest.indexOf(previous) + 1 : 0, 0, item);
+    return rest;
+  }
+  const gap = spacingGap(row);
+  const frames = layoutFrames(rest, options);
+  const width = contentFitWidth(item);
+  const start = previous ? frames.get(previous.id).x + frames.get(previous.id).width + (gap ?? 4) : 0;
+  const end = next ? frames.get(next.id).x - (gap ?? 4) : BAR_WIDTH;
+  if (end - start >= width) {
+    item.studioPosition = Math.round(start);
+    if (gap !== null) item.studioGap = gap;
+    return [...rest, item];
+  }
+  const ordered = [...others.slice(0, at), item, ...others.slice(at)];
+  const numbered = ordered.map((entry, index) => ({...entry, studioPosition: index}));
+  let spread;
+  try { spread = distributeItemsEvenly(numbered, options); }
+  catch {
+    // More than the row can hold. The notch scrolls, so only the order has to survive.
+    spread = numbered.map((entry, index) => ({...entry, studioPosition: Math.round(index * (BAR_WIDTH - 24) / Math.max(1, ordered.length - 1))}));
+  }
+  const positions = new Map(spread.map(entry => [entry.id, entry.studioPosition]));
+  return [...rest, item].map(entry => {
+    const placed = {...entry, studioPosition: positions.get(entry.id)};
+    delete placed.studioGap;
+    return placed;
+  });
+}
+
+/**
+ * The widgets of each piece in the order they appear. The first setup name on the
+ * left and the first clock on the right sit beside the camera instead of in a piece.
+ */
+export function notchZones(root, options) {
+  const wing = zone => root.filter(entry => entry.notchZone === zone);
+  const left = wing('leftWing');
+  const right = wing('rightWing');
+  const profile = left.find(entry => entry.type === 'notchProfile') || null;
+  const time = right.find(entry => entry.type === 'timeButton') || null;
+  return {
+    beside: {left: profile, right: time},
+    leftWing: left.filter(entry => entry !== profile),
+    bar: barOrder(root.filter(entry => !entry.notchZone), options),
+    rightWing: right.filter(entry => entry !== time),
+  };
+}
+
+/** Which group is open, each by its order among the groups beside it, counted the way the Mac does. */
+export function groupPlace(root, path) {
+  let level = root;
+  return path.map(id => {
+    const groups = [undefined, 'leftWing', 'rightWing'].flatMap(zone => level.filter(entry => entry.type === 'group' && (entry.notchZone || undefined) === zone));
+    const index = groups.findIndex(entry => entry.id === id);
+    level = groups[index]?.items || [];
+    return Math.max(0, index);
+  });
+}
+
+const STAYS_PUT = new Set(['timeButton', 'battery', 'group']);
+/** Tuck the last widgets of a crowded row into one new group, where they were. */
+export function groupLastWidgets(row, count, makeGroup, options) {
+  const ordered = barOrder(row, options);
+  const moved = ordered.filter(entry => !STAYS_PUT.has(entry.type)).slice(-count);
+  if (moved.length < 2) return null;
+  const inside = moved.map(entry => {
+    const child = {...entry};
+    delete child.studioPosition;
+    delete child.studioGap;
+    return child;
+  });
+  const group = makeGroup(inside);
+  const after = ordered.slice(ordered.indexOf(moved.at(-1)) + 1)[0];
+  return {group, row: placeInRow(row.filter(entry => !moved.includes(entry)), group, after, options)};
+}
+
 // Native coordinates describe the visible layout. Studio may already contain
-// unsaved changes, so fall back to relative placement when wing counts differ.
+// unsaved changes, so fall back to relative placement when the counts differ.
 export function placeNotchDrop(root, source, target, options) {
   const item = {...source};
   const rest = root.filter(entry => entry.id !== item.id);
-  const fraction = Math.max(0, Math.min(1, target.fraction));
+  const byNeighbor = target.beforeId !== undefined;
+  const fraction = byNeighbor ? 1 : Math.max(0, Math.min(1, target.fraction));
   if (!Number.isFinite(fraction)) return null;
   if (target.zone === 'leftWing' || target.zone === 'rightWing') {
     item.notchZone = target.zone;
@@ -35,15 +140,29 @@ export function placeNotchDrop(root, source, target, options) {
     delete item.studioPosition;
     delete item.studioGap;
     const wing = root.filter(entry => entry.notchZone === target.zone);
-    const slot = target.count === wing.length && Number.isInteger(target.index)
-      ? target.index : Math.round(fraction * wing.length);
-    const before = wing.slice(slot).find(entry => entry.id !== item.id);
+    if (byNeighbor) {
+      const neighbor = rest.findIndex(entry => entry.id === target.beforeId);
+      rest.splice(neighbor < 0 ? rest.length : neighbor, 0, item);
+      return rest;
+    }
+    // The Mac counts only the widgets in the piece, not the one beside the camera.
+    const inPiece = notchZones(root, options)[target.zone];
+    const seen = target.count === inPiece.length ? inPiece : wing;
+    const slot = target.count === seen.length && Number.isInteger(target.index)
+      ? target.index : Math.round(fraction * seen.length);
+    const before = seen.slice(slot).find(entry => entry.id !== item.id);
     rest.splice(before ? rest.indexOf(before) : rest.length, 0, item);
     return rest;
   }
   if (target.zone !== 'bar') return null;
   delete item.notchZone;
   const bar = root.filter(entry => !entry.notchZone);
+  const known = target.count === bar.length && Number.isInteger(target.index);
+  if (byNeighbor || known) {
+    const before = byNeighbor ? bar.find(entry => entry.id === target.beforeId)
+      : barOrder(bar, options).slice(target.index).find(entry => entry.id !== item.id);
+    return [...placeInRow(bar, item, before, options), ...rest.filter(entry => entry.notchZone)];
+  }
   const frames = layoutFrames(bar, options);
   const x = fraction * BAR_WIDTH;
   const others = bar.filter(entry => entry.id !== item.id);
@@ -79,10 +198,6 @@ export function notchPreviewItems(items) {
     }
     return item;
   });
-}
-
-export function wingSignature(items) {
-  return JSON.stringify(items.filter(item => item.notchZone));
 }
 
 export function wingOverflowMessage(sides) {

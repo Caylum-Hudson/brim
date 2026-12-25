@@ -3,6 +3,15 @@ import CoreAudio
 import IOKit
 
 final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.image = image
+        readout.name = "Sound Out"
+        readout.kind = title.isEmpty ? .action : .value(title)
+        readout.detail = view.toolTip
+        return readout
+    }
+
     struct OutputDevice {
         let id: AudioDeviceID
         let name: String
@@ -182,7 +191,7 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                     self.image = Self.symbolImage(named: "speaker.slash.fill", description: "No audio output")
                     self.title = "No Audio"
                     self.backgroundColor = nil
-                    self.view.setAccessibilityLabel("Audio Output: Unavailable")
+                    self.view.setAccessibilityLabel("Sound Output: Unavailable")
                     self.view.toolTip = "No audio output device found"
                     return
                 }
@@ -200,19 +209,19 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                         ]
                     )
                     self.backgroundColor = alertColor.withAlphaComponent(0.20)
-                    self.view.toolTip = "Low battery: \(device.name) (\(pct)%) — click to choose device"
-                    self.view.setAccessibilityLabel("Audio Output: \(device.name), low battery \(pct) percent")
+                    self.view.toolTip = "Low battery: \(device.name) (\(pct)%). Click to switch."
+                    self.view.setAccessibilityLabel("Sound Output: \(device.name), low battery \(pct) percent")
                 } else {
                     self.image = Self.symbolImage(named: symbolName, description: device.name)
                     self.backgroundColor = nil
                     if let battery = device.batterySummary {
                         self.title = "\(shortName) \(battery)"
-                        self.view.toolTip = "Output: \(device.name) (\(battery)) — click to choose device"
+                        self.view.toolTip = "Output: \(device.name) (\(battery)). Click to switch."
                     } else {
                         self.title = shortName
-                        self.view.toolTip = "Output: \(device.name) — click to choose device"
+                        self.view.toolTip = "Output: \(device.name). Click to switch."
                     }
-                    self.view.setAccessibilityLabel("Audio Output: \(device.name)")
+                    self.view.setAccessibilityLabel("Sound Output: \(device.name)")
                 }
             }
         }

@@ -4,6 +4,7 @@ import { createElement } from '../data/elementDefinitions.js';
 import { spacingGap, nextSpacedPosition, itemWidth, combineLegacySystemMetrics, splitSystemMonitorMetrics } from '../utils/positionLayout.js';
 import { ActionTypes as BaseActionTypes, appReducer, initialState, findItem, commitProfileItems, validGroupPath } from './appReducer.js';
 import { everydayProfiles } from '../utils/everydayWorkspace.js';
+import { needsSetup } from '../utils/widgetSetup.js';
 
 const ActionTypes = {
   ...BaseActionTypes,
@@ -48,7 +49,8 @@ export function AppProvider({ children }) {
     catch { console.warn('Local preview storage is unavailable. Export a backup to keep edits.'); }
   }, [profiles]);
   // Actions
-  const addItem = useCallback((type, overrides = {}, targetParent = parentId) => {
+  // Selecting an item opens its settings, so only do that when it needs setting up.
+  const addItem = useCallback((type, overrides = {}, targetParent = parentId, {select} = {}) => {
     const item = createElement(type, overrides);
     if (item) {
       const isWingItem = overrides?.notchZone === 'leftWing' || overrides?.notchZone === 'rightWing';
@@ -70,7 +72,7 @@ export function AppProvider({ children }) {
           }
         }
       }
-      dispatch({ type: ActionTypes.ADD_ITEM, payload: {item, parentId:resolvedParent} });
+      dispatch({ type: ActionTypes.ADD_ITEM, payload: {item, parentId:resolvedParent, select:select ?? needsSetup(item)} });
     }
     return item;
   }, [parentId, currentItems, state.items]);
@@ -165,6 +167,15 @@ export function AppProvider({ children }) {
   }), [currentItems, state, profiles, restoreWorkspace, groupPath, deselectItem, canUndo, canRedo,
     addItem, removeItem, updateItem, combineSystemMonitor, splitSystemMonitor, reorderItems, reorderRootItems, clearNotchWings, selectItem, undo, redo, getSelectedItem]);
 
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+const nothing = () => {};
+/** Shows a layout without letting anything inside change it. */
+export function TrialProvider({items, children}) {
+  const app = useApp();
+  const value = {...app, items, rootItems: items, groupPath: [], groupNames: [], selectedItemId: null,
+    addItem: nothing, removeItem: nothing, updateItem: nothing, moveItem: nothing, reorderItems: nothing, reorderRootItems: nothing, clearNotchWings: nothing, selectItem: nothing};
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 

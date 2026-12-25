@@ -11,6 +11,17 @@ import IOKit
 import Darwin
 
 class CPUBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let usage = SystemMetrics.snapshot().cpuUtilization
+        readout.symbol = "cpu.fill"
+        let label = Self.bareNumber(title)
+        readout.kind = .gauge(value: usage == nil || label == "CPU" ? "—" : label, progress: (usage ?? 0) / 100)
+        if (usage ?? 0) > 70 { readout.tint = .coral }
+        readout.detail = usage == nil ? nil : title
+        return readout
+    }
+
     private let refreshInterval: TimeInterval
     private var actionQueue: DispatchQueue? = DispatchQueue(label: "mtmr.cpu")
     private var observer: NSObjectProtocol?
@@ -257,7 +268,8 @@ enum SystemMetrics {
         return SystemMetricsSnapshot(cpuUtilization: includeCPU ? readCPUUtilization() : nil, ramUsedBytes: used, ramTotalBytes: total, gpuUtilization: includeGPU ? readGPUUtilization() : nil, cpuTemperatureCelsius: includeCPUTemperature ? cpuTemperatureReader?.hottestReadingCelsius() : nil)
     }
 
-    private static func readCPUUtilization() -> Double? {
+    /// Cumulative user, system, idle and nice ticks across all cores.
+    static func readCPUTicks() -> [UInt32]? {
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size)
         let result = withUnsafeMutablePointer(to: &info) { pointer in
@@ -265,8 +277,12 @@ enum SystemMetrics {
                 host_statistics(hostPort, HOST_CPU_LOAD_INFO, $0, &count)
             }
         }
-        guard result == KERN_SUCCESS else { previousCPUTicks = nil; return nil }
-        let ticks: [UInt32] = [info.cpu_ticks.0, info.cpu_ticks.1, info.cpu_ticks.2, info.cpu_ticks.3]
+        guard result == KERN_SUCCESS else { return nil }
+        return [info.cpu_ticks.0, info.cpu_ticks.1, info.cpu_ticks.2, info.cpu_ticks.3]
+    }
+
+    private static func readCPUUtilization() -> Double? {
+        guard let ticks = readCPUTicks() else { previousCPUTicks = nil; return nil }
         defer { previousCPUTicks = ticks }
         guard let previousCPUTicks,
               let value = cpuPercent(previous: previousCPUTicks, current: ticks) else { return nil }
@@ -475,6 +491,14 @@ class SystemMetricBarItem: CustomButtonTouchBarItem {
 }
 
 final class RAMUsageBarItem: SystemMetricBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let value = Self.bareNumber(title)
+        readout.kind = .gauge(value: value, progress: (Double(value) ?? 0) / 100)
+        readout.detail = view.toolTip?.replacingOccurrences(of: "RAM usage: ", with: "")
+        return readout
+    }
+
     init(identifier: NSTouchBarItem.Identifier) { super.init(identifier: identifier, title: "—", symbol: "ramUsage", monitor: .ram, accessibilityLabel: "RAM usage") }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func refresh() {
@@ -485,6 +509,14 @@ final class RAMUsageBarItem: SystemMetricBarItem {
 }
 
 final class GPUUsageBarItem: SystemMetricBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let value = Self.bareNumber(title)
+        readout.kind = .gauge(value: value, progress: (Double(value) ?? 0) / 100)
+        readout.detail = title
+        return readout
+    }
+
     init(identifier: NSTouchBarItem.Identifier) { super.init(identifier: identifier, title: "—", symbol: "gpuUsage", monitor: .gpu, accessibilityLabel: "GPU usage") }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func refresh() {
@@ -494,6 +526,15 @@ final class GPUUsageBarItem: SystemMetricBarItem {
 }
 
 final class CPUTemperatureBarItem: SystemMetricBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let celsius = SystemMetrics.snapshot().cpuTemperatureCelsius
+        readout.kind = .gauge(value: Self.bareNumber(title), progress: ((celsius ?? 30) - 30) / 70)
+        readout.tint = (celsius ?? 0) > 88 ? .red : (celsius ?? 0) > 70 ? .coral : .amber
+        readout.detail = celsius == nil ? "Not available on this Mac" : title
+        return readout
+    }
+
     init(identifier: NSTouchBarItem.Identifier) { super.init(identifier: identifier, title: "—", symbol: "cpuTemperature", monitor: .cpuTemperature, accessibilityLabel: "CPU temperature") }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func refresh() {
@@ -503,6 +544,29 @@ final class CPUTemperatureBarItem: SystemMetricBarItem {
 }
 
 final class SystemMonitorBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let sample = SystemMetrics.snapshot()
+        let gauges = metrics.map { metric -> NotchReadout.Gauge in
+            switch metric {
+            case "gpu":
+                let value = SystemMetrics.gpuPercent(sample.gpuUtilization)
+                return .init(symbol: "display", name: "GPU", value: value.map(String.init) ?? "—", progress: Double(value ?? 0) / 100)
+            case "memory":
+                let value = SystemMetrics.ramPercent(used: sample.ramUsedBytes, total: sample.ramTotalBytes)
+                return .init(symbol: "memorychip.fill", name: "Memory", value: value.map { "\($0)" } ?? "—", progress: Double(value ?? 0) / 100)
+            case "temperature":
+                let value = sample.cpuTemperatureCelsius
+                return .init(symbol: "thermometer.medium", name: "Temperature", value: value.map { "\(Int($0.rounded()))°" } ?? "—", progress: ((value ?? 30) - 30) / 70)
+            default:
+                return .init(symbol: "cpu.fill", name: "CPU", value: Self.bareNumber(SystemMetrics.cpuUsageLabel(sample.cpuUtilization)), progress: (sample.cpuUtilization ?? 0) / 100)
+            }
+        }
+        if !gauges.isEmpty { readout.kind = .gauges(gauges) }
+        readout.detail = gauges.map { "\($0.name) \($0.value)" }.joined(separator: " · ")
+        return readout
+    }
+
     private let metrics: [String]
     private let monitors: [SystemMetrics.Monitor]
     private var observer: NSObjectProtocol?
@@ -570,6 +634,13 @@ final class SystemMonitorBarItem: CustomButtonTouchBarItem {
 }
 
 final class BoardTemperatureBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.kind = .value("—")
+        readout.detail = "Not available on this Mac"
+        return readout
+    }
+
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: SystemMetrics.unsupportedBoardLabel)
         image = StudioControlStyle.image("boardTemperature")

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   getControlStatus,
   getPermissionLabel,
-  resolveEffectiveNotchSelection,
   isPhysicalTouchBarVisibleItem,
   mergePhysicalTouchBarItems,
   freezePreciseMainRow,
@@ -135,32 +134,6 @@ test('getControlStatus reports live Accessibility status for window and system a
   }
 });
 
-test('resolveEffectiveNotchSelection clears hidden notch selection when liveNotch is false', () => {
-  const items = [
-    { id: 'w1', type: 'notchFileShelf', notchZone: 'leftWing' },
-    { id: 'm1', type: 'music' },
-  ];
-  assert.equal(
-    resolveEffectiveNotchSelection({ liveNotch: true, notchSelectedId: 'w1', selectedItemId: null, items }),
-    'w1',
-  );
-
-  // Turning Brim off hides .notch-selection-bar; effective selection must become null so Delete/Backspace cannot target w1.
-  const afterBrimOff = resolveEffectiveNotchSelection({ liveNotch: false, notchSelectedId: 'w1', selectedItemId: null, items });
-  assert.equal(afterBrimOff, null);
-  const workspaceAfterKey = afterBrimOff ? items.filter(item => item.id !== afterBrimOff) : items;
-  assert.deepEqual(workspaceAfterKey, items);
-
-  assert.equal(
-    resolveEffectiveNotchSelection({ liveNotch: true, notchSelectedId: 'w1', selectedItemId: 'm1', items }),
-    null,
-  );
-  assert.equal(
-    resolveEffectiveNotchSelection({ liveNotch: true, notchSelectedId: 'missing', selectedItemId: null, items }),
-    null,
-  );
-});
-
 test('physical Touch Bar filtering matches Swift exclusions and preserves hidden notch-only items on reorder', () => {
   const mixed = [
     { id: 'shelf', type: 'notchFileShelf', notchZone: 'leftWing' },
@@ -223,26 +196,37 @@ test('hasHiddenMainRowItems detects only hidden main-row widgets and ignores win
   ]), true);
 });
 
-test('physical Precise freeze round-trips all 4 starter presets back to Notch with zero overlap', () => {
-  const presetIds = STARTER_PRESETS.map(preset => preset.id);
-  assert.deepEqual(presetIds, ['minimalist', 'student', 'calls', 'creator']);
+// A notch layout with widgets a Touch Bar can show on both sides of one it cannot.
+const mixedLayout = () => [
+  createElement('notchFileShelf', { notchZone: 'rightWing' }),
+  createElement('music', { align: 'left', width: 152 }),
+  createElement('audioOutput', { align: 'center', width: 112 }),
+  createElement('notchKeepAwake', { align: 'center', width: 86 }),
+  createElement('battery', { align: 'right' }),
+  createElement('timeButton', { align: 'right', formatTemplate: 'HH:mm' }),
+];
 
-  for (const presetId of presetIds) {
-    const notchItems = buildStarterPresetItems(presetId, { deviceMode: 'notch', showNotchFeatures: true });
+test('physical Precise freeze round-trips notch layouts back to Notch with zero overlap', () => {
+  const layouts = [['mixed', mixedLayout()], ...STARTER_PRESETS.map(({ id }) =>
+    [id, buildStarterPresetItems(id, { deviceMode: 'notch', showNotchFeatures: true })])];
+
+  for (const [presetId, notchItems] of layouts) {
     const hiddenBefore = notchItems.filter(item => !isPhysicalTouchBarVisibleItem(item));
     const visibleBefore = notchItems.filter(isPhysicalTouchBarVisibleItem);
 
     // Guard check: naive visible-only Precise freeze would corrupt the restored Notch main row.
-    const visFrames = layoutFrames(visibleBefore);
-    const naiveMerged = mergePhysicalTouchBarItems(
-      notchItems,
-      visibleBefore.map(item => ({ ...item, studioPosition: visFrames.get(item.id).x })),
-    );
-    assert.equal(
-      validateRestoredMainRow(naiveMerged).valid,
-      false,
-      `Expected naive visible-only Precise freeze on "${presetId}" to collide with hidden Notch widgets`,
-    );
+    if (presetId === 'mixed') {
+      const visFrames = layoutFrames(visibleBefore);
+      const naiveMerged = mergePhysicalTouchBarItems(
+        notchItems,
+        visibleBefore.map(item => ({ ...item, studioPosition: visFrames.get(item.id).x })),
+      );
+      assert.equal(
+        validateRestoredMainRow(naiveMerged).valid,
+        false,
+        `Expected naive visible-only Precise freeze on "${presetId}" to collide with hidden Notch widgets`,
+      );
+    }
 
     // Production fix: freezePreciseMainRow computes positions on the complete main row.
     const frozenAll = freezePreciseMainRow(notchItems);
@@ -270,10 +254,10 @@ test('physical Precise freeze round-trips all 4 starter presets back to Notch wi
 });
 
 test('validateRestoredMainRow rejects a physical coordinate edit overlapping a hidden Notch widget', () => {
-  const notchItems = buildStarterPresetItems('minimalist', { deviceMode: 'notch', showNotchFeatures: true });
+  const notchItems = mixedLayout();
   const frozenAll = freezePreciseMainRow(notchItems);
   const hiddenWidget = frozenAll.find(item => !item.notchZone && !isPhysicalTouchBarVisibleItem(item));
-  assert.ok(hiddenWidget, 'minimalist Notch preset should include a hidden main-row widget');
+  assert.ok(hiddenWidget, 'the layout should include a hidden main-row widget');
 
   // Deliberately move a visible physical item directly on top of the hidden Notch widget.
   const conflicting = frozenAll.map(item => (
@@ -294,25 +278,25 @@ test('validateRestoredMainRow rejects a physical coordinate edit overlapping a h
   assert.ok(boundsCheck.outOfBounds.length > 0);
 });
 
+import {createElement} from './elementDefinitions.js';
 import {appReducer, initialState} from '../context/appReducer.js';
 import {previewSurface} from '../utils/deviceMode.js';
 
 test('Properties cannot move or widen a precise control into a hidden widget', () => {
-  for (const {id} of STARTER_PRESETS) {
-    const items = freezePreciseMainRow(buildStarterPresetItems(id, {deviceMode:'notch', showNotchFeatures:true}));
-    const hidden = items.find(it => !it.notchZone && !isPhysicalTouchBarVisibleItem(it));
-    const visible = items.find(it => isPhysicalTouchBarVisibleItem(it) && it.studioPosition < hidden.studioPosition);
-    const state = {...initialState, items};
-    const edit = updates => appReducer(state, {type:'UPDATE_ITEM', payload:{id:visible.id, updates}});
-    assert.equal(edit({studioPosition:hidden.studioPosition}), state, id);
-    assert.equal(edit({width:hidden.studioPosition - visible.studioPosition + 5}), state, id);
-    assert.notEqual(edit({title:'New title'}), state);
-  }
+  const items = freezePreciseMainRow(mixedLayout());
+  const hidden = items.find(it => !it.notchZone && !isPhysicalTouchBarVisibleItem(it));
+  const visible = items.find(it => isPhysicalTouchBarVisibleItem(it) && it.studioPosition < hidden.studioPosition);
+  const state = {...initialState, items};
+  const edit = updates => appReducer(state, {type:'UPDATE_ITEM', payload:{id:visible.id, updates}});
+  assert.equal(edit({studioPosition:hidden.studioPosition}), state);
+  assert.equal(edit({width:hidden.studioPosition - visible.studioPosition + 5}), state);
+  assert.notEqual(edit({title:'New title'}), state);
 });
 
 test('preview follows active output even when preferred editor mode differs', () => {
   const prefs = {native:true, deviceMode:'notch', simulator:false, mode:'notch'};
-  assert.equal(previewSurface(prefs), 'touchbar');
+  assert.equal(previewSurface({...prefs, deviceMode:'touchbar'}), 'touchbar');
+  assert.equal(previewSurface(prefs), 'notch');
   assert.equal(previewSurface({...prefs, simulator:true, mode:'bottom'}), 'floating');
   assert.equal(previewSurface({...prefs, simulator:true}), 'notch');
   assert.equal(previewSurface({...prefs, native:false}), 'notch');

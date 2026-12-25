@@ -5,7 +5,7 @@
 //  Feature #4: Meeting & Screen-Share Mode (0% Idle CPU, Zero Account Linking)
 //  - Next Meeting + 1-Click Join from local macOS EventKit (no OAuth, no polling)
 //  - Auto Call Detection via event-driven CoreAudio mic & CoreMediaIO camera listeners
-//  - 1-Click Screen-Share Safe Mode (hide Desktop icons + enable Do Not Disturb, auto-restores)
+//  - 1-Click Screen-Share Safe Mode (hide Desktop icons, auto-restores)
 //
 
 import Carbon
@@ -718,7 +718,6 @@ final class ScreenShareSafeModeController {
 
     static let safeModeActiveKey = "brim.meetingMode.safeModeActive"
     static let savedCreateDesktopKey = "brim.meetingMode.savedCreateDesktop"
-    static let savedDNDActiveKey = "brim.meetingMode.savedDNDActive"
 
     private static let workQueue = DispatchQueue(label: "nz.caylum.brim.safeMode", qos: .userInitiated)
 
@@ -750,21 +749,18 @@ final class ScreenShareSafeModeController {
         return transitionGeneration
     }
 
-    /// Call from `AppDelegate.applicationDidFinishLaunching` to restore Desktop icons & DND
+    /// Call from `AppDelegate.applicationDidFinishLaunching` to restore Desktop icons
     /// if Brim crashed or was force-quit while Screen-Share Safe Mode was active.
     static func restoreCrashedSafeModeIfNeeded() {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: safeModeActiveKey) else { return }
 
         _ = shared.nextGeneration()
-        let savedDND = defaults.bool(forKey: savedDNDActiveKey)
         let hasSavedDesktop = defaults.object(forKey: savedCreateDesktopKey) != nil
         let savedCreateDesktop = hasSavedDesktop ? defaults.bool(forKey: savedCreateDesktopKey) : true
 
-        DoNotDisturb.isEnabled = savedDND
         defaults.set(false, forKey: safeModeActiveKey)
         defaults.removeObject(forKey: savedCreateDesktopKey)
-        defaults.removeObject(forKey: savedDNDActiveKey)
 
         shared.isActive = false
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
@@ -788,9 +784,6 @@ final class ScreenShareSafeModeController {
         guard !isActive else { completion?(true); return }
         let generation = nextGeneration()
         let defaults = UserDefaults.standard
-        let priorDnd = DoNotDisturb.isEnabled
-        defaults.set(priorDnd, forKey: Self.savedDNDActiveKey)
-        DoNotDisturb.isEnabled = true
 
         isActive = true
         defaults.set(true, forKey: Self.safeModeActiveKey)
@@ -830,15 +823,12 @@ final class ScreenShareSafeModeController {
         guard isActive else { completion?(false); return }
         _ = nextGeneration()
         let defaults = UserDefaults.standard
-        let priorDnd = defaults.bool(forKey: Self.savedDNDActiveKey)
         let hasSavedDesktop = defaults.object(forKey: Self.savedCreateDesktopKey) != nil
         let savedCreateDesktop = hasSavedDesktop ? defaults.bool(forKey: Self.savedCreateDesktopKey) : false
 
-        DoNotDisturb.isEnabled = priorDnd
         isActive = false
         defaults.set(false, forKey: Self.safeModeActiveKey)
         defaults.removeObject(forKey: Self.savedCreateDesktopKey)
-        defaults.removeObject(forKey: Self.savedDNDActiveKey)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
         MeetingMediaPauser.shared.resumePausedMediaIfNeeded()
 
@@ -856,15 +846,12 @@ final class ScreenShareSafeModeController {
         guard isActive else { return }
         _ = nextGeneration()
         let defaults = UserDefaults.standard
-        let priorDnd = defaults.bool(forKey: Self.savedDNDActiveKey)
         let hasSavedDesktop = defaults.object(forKey: Self.savedCreateDesktopKey) != nil
         let savedCreateDesktop = hasSavedDesktop ? defaults.bool(forKey: Self.savedCreateDesktopKey) : false
 
-        DoNotDisturb.isEnabled = priorDnd
         isActive = false
         defaults.set(false, forKey: Self.safeModeActiveKey)
         defaults.removeObject(forKey: Self.savedCreateDesktopKey)
-        defaults.removeObject(forKey: Self.savedDNDActiveKey)
         if savedCreateDesktop {
             Self.setFinderCreateDesktop(true)
         }
@@ -921,6 +908,29 @@ struct UpcomingMeeting {
 // MARK: - NotchMeetingModeBarItem
 
 final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        readout.detail = view.toolTip
+        if ScreenShareSafeModeController.shared.isActive {
+            readout.symbol = "shield.lefthalf.filled"
+            readout.name = "Safe Mode"
+            readout.kind = .toggle(isOn: true)
+        } else if hardwareState.isOnCall {
+            readout.symbol = hardwareState.isMicMuted ? "mic.slash.fill" : "mic.fill"
+            readout.name = "On a call"
+            readout.tint = hardwareState.isMicMuted ? .red : .accent
+            readout.kind = .value(hardwareState.isMicMuted ? "Muted" : "Mic on")
+            readout.live = .meeting
+        } else if let next = upcomingMeetings.first {
+            readout.symbol = "calendar"
+            readout.name = next.title
+            readout.kind = .value(text)
+            if next.isImminent { readout.live = .meeting }
+        }
+        return readout
+    }
+
     /// Lazy-allocated EventKit store — only instantiated once authorized or requested by the user.
     private var _eventStore: EKEventStore?
     private let calendarQueue = DispatchQueue(label: "nz.caylum.brim.meetingCalendar", qos: .utility)
@@ -937,7 +947,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
     private var hardwareState = CallHardwareState(isMicRunning: false, isMicMuted: false, isCameraRunning: false)
     private var upcomingMeetings: [UpcomingMeeting] = []
 
-    /// Restores Desktop icons & DND if Brim previously crashed or was force-quit in Safe Mode.
+    /// Restores Desktop icons if Brim previously crashed or was force-quit in Safe Mode.
     static func restoreCrashedSafeModeIfNeeded() {
         ScreenShareSafeModeController.restoreCrashedSafeModeIfNeeded()
     }
@@ -946,7 +956,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         super.init(identifier: identifier, title: "")
         attributedTitle = meetingAttributedTitle("Meet")
         image = meetingSymbol("video.fill", description: "Meeting & Screen-Share Mode", size: 14)
-        view.setAccessibilityLabel("Meeting and Screen-Share Mode")
+        view.setAccessibilityLabel("Meeting Mode")
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.handleTap()
@@ -1168,7 +1178,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             attributedTitle = meetingAttributedTitle("Safe", color: meetingAccent)
             image = meetingSymbol("shield.lefthalf.filled", description: "Screen-Share Safe Mode Active", size: 14, color: meetingAccent)
             backgroundColor = meetingAccent.withAlphaComponent(0.22)
-            view.toolTip = "Screen-Share Safe Mode ON (Desktop hidden, DND active) — click to manage"
+            view.toolTip = "Safe Mode is on. Your Desktop is hidden."
             return
         }
 
@@ -1177,12 +1187,12 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
                 attributedTitle = meetingAttributedTitle("Muted", color: NSColor.systemRed)
                 image = meetingSymbol("mic.slash.fill", description: "Call Muted", size: 14, color: NSColor.systemRed)
                 backgroundColor = NSColor.systemRed.withAlphaComponent(0.22)
-                view.toolTip = "On call — microphone muted. Click for call controls & Screen-Share Safe Mode."
+                view.toolTip = "On a call with your microphone muted. Click for call controls."
             } else {
                 attributedTitle = meetingAttributedTitle("On Call", color: NSColor.systemGreen)
                 image = meetingSymbol("mic.fill", description: "On Call", size: 14, color: NSColor.systemGreen)
                 backgroundColor = NSColor.systemGreen.withAlphaComponent(0.18)
-                view.toolTip = "Active call detected — click to mute mic or enable Screen-Share Safe Mode."
+                view.toolTip = "On a call. Click to mute your microphone or hide your Desktop."
             }
             return
         }
@@ -1197,7 +1207,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             attributedTitle = meetingAttributedTitle(label, color: meetingAccent)
             image = meetingSymbol("video.fill", description: "Upcoming Meeting", size: 14, color: meetingAccent)
             backgroundColor = meetingAccent.withAlphaComponent(0.18)
-            view.toolTip = "\(next.title) — click to open Meeting panel (Option-click to join directly)"
+            view.toolTip = "\(next.title). Click for details, or Option-click to join."
             return
         }
 
@@ -1212,9 +1222,9 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         }
 
         attributedTitle = meetingAttributedTitle("Meet")
-        image = meetingSymbol("video", description: "Meeting and Screen-Share Mode", size: 14)
+        image = meetingSymbol("video", description: "Meeting Mode", size: 14)
         backgroundColor = nil
-        view.toolTip = "Meeting & Screen-Share Mode — upcoming calls, live mic controls & Safe Mode"
+        view.toolTip = "Meeting Mode. Your next call, microphone and Safe Mode."
     }
 
     private func handleTap() {
@@ -1319,7 +1329,7 @@ private final class MeetingModePopoverViewController: NSViewController {
     private let joinBannerCard = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.containerRadius)
     private let joinBannerTitle = NSTextField(labelWithString: "")
     private let joinBannerSubtitle = NSTextField(labelWithString: "")
-    private let joinBannerButton = NotchPopoverStyle.makeActionButton(title: "Join", style: .compact)
+    private let joinBannerButton = NotchPopoverStyle.makeActionButton(title: "Join", style: .primary)
     private var joinBannerURL: URL?
     private var callCardTopToHeaderConstraint: NSLayoutConstraint!
     private var callCardTopToBannerConstraint: NSLayoutConstraint!
@@ -1428,7 +1438,7 @@ private final class MeetingModePopoverViewController: NSViewController {
             joinBannerButton.trailingAnchor.constraint(equalTo: joinBannerCard.trailingAnchor, constant: -8),
             joinBannerButton.centerYAnchor.constraint(equalTo: joinBannerCard.centerYAnchor),
             joinBannerButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 60),
-            joinBannerButton.heightAnchor.constraint(equalToConstant: 28),
+            joinBannerButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight),
         ])
 
         // 1. Live Call Hardware Card (12pt groupRadius)
@@ -1458,7 +1468,7 @@ private final class MeetingModePopoverViewController: NSViewController {
             micMuteButton.trailingAnchor.constraint(equalTo: callCard.trailingAnchor, constant: -8),
             micMuteButton.centerYAnchor.constraint(equalTo: callCard.centerYAnchor),
             micMuteButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 58),
-            micMuteButton.heightAnchor.constraint(equalToConstant: 24),
+            micMuteButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight),
         ])
 
         // 2. Screen-Share Safe Mode Card (12pt groupRadius)
@@ -1487,7 +1497,7 @@ private final class MeetingModePopoverViewController: NSViewController {
             safeModeButton.trailingAnchor.constraint(equalTo: safeCard.trailingAnchor, constant: -8),
             safeModeButton.centerYAnchor.constraint(equalTo: safeCard.centerYAnchor),
             safeModeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 58),
-            safeModeButton.heightAnchor.constraint(equalToConstant: 24),
+            safeModeButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight),
         ])
 
         // 2b. Compact Options Card
@@ -1642,7 +1652,7 @@ private final class MeetingModePopoverViewController: NSViewController {
     }
 
     func showCalendarDeniedHint() {
-        calendarHintLabel.stringValue = "Calendar access denied — enable in System Settings → Privacy → Calendars."
+        calendarHintLabel.stringValue = "Calendar access is off. Turn it on in System Settings → Privacy & Security → Calendars."
         calendarHintLabel.isHidden = false
         calendarHintHeightConstraint.isActive = false
         calendarHintTopConstraint.constant = 6
@@ -1694,12 +1704,12 @@ private final class MeetingModePopoverViewController: NSViewController {
 
         // Safe Mode state
         if safeMode {
-            safeModeDetailLabel.stringValue = "Desktop hidden · DND on"
+            safeModeDetailLabel.stringValue = "Desktop hidden"
             safeModeDetailLabel.textColor = meetingAccent
             safeModeButton.title = "Turn Off"
             NotchPopoverStyle.styleActionButton(safeModeButton, style: .compact, active: true)
         } else {
-            safeModeDetailLabel.stringValue = "Hide Desktop · Enable DND"
+            safeModeDetailLabel.stringValue = "Hides Desktop icons"
             safeModeDetailLabel.textColor = NotchPopoverStyle.secondaryText
             safeModeButton.title = "Turn On"
             NotchPopoverStyle.styleActionButton(safeModeButton, style: .compact, active: false)
@@ -1743,7 +1753,7 @@ private final class MeetingModePopoverViewController: NSViewController {
                 note.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 connectBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
                 connectBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                connectBtn.heightAnchor.constraint(equalToConstant: 24),
+                connectBtn.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight),
             ])
             meetingsStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: meetingsStack.widthAnchor).isActive = true
@@ -1812,7 +1822,7 @@ private final class MeetingModePopoverViewController: NSViewController {
                 NSLayoutConstraint.activate([
                     joinBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
                     joinBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                    joinBtn.heightAnchor.constraint(equalToConstant: 24),
+                    joinBtn.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight),
                 ])
                 trailingAnchor = joinBtn.leadingAnchor
                 trailingConst = -8

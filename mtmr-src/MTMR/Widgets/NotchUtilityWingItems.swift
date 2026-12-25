@@ -44,6 +44,12 @@ private func notchWingSymbol(_ name: String, description: String, size: CGFloat 
 // MARK: - 1. Camera Mirror (Zero Idle CPU/GPU)
 
 final class NotchMirrorBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.symbol = "web.camera.fill"
+        return readout
+    }
+
     private var popover: NSPopover?
     private weak var mirrorVC: NotchMirrorPopoverViewController?
     private var captureSession: AVCaptureSession?
@@ -341,6 +347,14 @@ private final class AllyGreeting: NSAnimation {
 }
 
 final class NotchProfileBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.image = BrimIcon.template(size: 21)
+        readout.name = title == "Default bar" ? "Default" : title
+        readout.detail = "Open Brim"
+        return readout
+    }
+
     private let greeting = AllyGreeting(duration: 0.65, animationCurve: .linear)
     var greetingAngle: CGFloat { greeting.angle }
 
@@ -359,7 +373,7 @@ final class NotchProfileBarItem: CustomButtonTouchBarItem {
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "Default bar")
         image = BrimIcon.template(size: 19)
-        view.setAccessibilityLabel("Active Brim profile")
+        view.setAccessibilityLabel("Profile")
         actions.append(ItemAction(trigger: .singleTap) {
             if let delegate = NSApp.delegate as? AppDelegate {
                 delegate.openDesigner(nil)
@@ -420,13 +434,22 @@ final class NotchProfileBarItem: CustomButtonTouchBarItem {
 // MARK: - 3. Pin Open Toggle
 
 final class NotchPinBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.symbol = isPinned ? "pin.fill" : "pin"
+        readout.name = isPinned ? "Pinned" : "Pin"
+        readout.kind = .toggle(isOn: isPinned)
+        readout.detail = isPinned ? "Click to let the notch close" : "Keep the notch open"
+        return readout
+    }
+
     private var isPinned = false
     private var pinObserver: NSObjectProtocol?
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
         setWidth(value: 32)
-        view.setAccessibilityLabel("Pin notch open")
+        view.setAccessibilityLabel("Pin Notch")
 
         actions.append(ItemAction(trigger: .singleTap) {
             NotificationCenter.default.post(name: Notification.Name("StudioSimulatorTogglePin"), object: nil)
@@ -466,7 +489,7 @@ final class NotchPinBarItem: CustomButtonTouchBarItem {
         } else {
             image = notchWingSymbol("pin", description: "Pin open", size: 14)
             backgroundColor = nil
-            view.toolTip = "Pin notch open"
+            view.toolTip = "Pin Notch"
         }
     }
 }
@@ -474,6 +497,16 @@ final class NotchPinBarItem: CustomButtonTouchBarItem {
 // MARK: - 4. Quick Scratchpad (Multi-Pad, Checklist Preview, Configurable .md Export, Zero Timers)
 
 final class NotchScratchpadBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let index = UserDefaults.standard.integer(forKey: Self.activePadDefaultsKey)
+        let pad = UserDefaults.standard.string(forKey: Self.padDefaultsKey(for: index)) ?? ""
+        let line = pad.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+        if let line { readout.kind = .value(String(line.prefix(40))) }
+        readout.detail = line == nil ? "Write a note" : "Open your note"
+        return readout
+    }
+
     static let defaultsKey = "nz.caylum.touchbarstudio.scratchpad"
     static let padCount = 3
     static let activePadDefaultsKey = "brim.scratchpad.activePadIndex"
@@ -491,8 +524,8 @@ final class NotchScratchpadBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
         super.init(identifier: identifier, title: "")
         attributedTitle = notchWingAttributedTitle("Note")
         image = notchWingSymbol("note.text", description: "Quick Note", size: 14)
-        view.toolTip = "Quick Scratchpad (3 auto-saved pads, checklist preview, .md append)"
-        view.setAccessibilityLabel("Quick Scratchpad")
+        view.toolTip = "Scratchpad"
+        view.setAccessibilityLabel("Scratchpad")
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.togglePopover()
         })
@@ -580,7 +613,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         style: .ghost
     )
     private let shareExportButton = NotchPopoverStyle.makeActionButton(
-        title: "Share / Export",
+        title: "Send To",
         symbolName: "square.and.arrow.up",
         style: .compact
     )
@@ -588,6 +621,9 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
     private var statusResetWorkItem: DispatchWorkItem?
     private var keyMonitor: Any?
     private var checklistLineMapping: [Int] = []
+    private let padUndoManagers = (0..<NotchScratchpadBarItem.padCount).map { _ in UndoManager() }
+    /// Text removed by Clear, kept in memory until Brim quits.
+    private static var clearedText: [Int: String] = [:]
     private static let exportQueue = DispatchQueue(label: "nz.caylum.brim.scratchpadExport", qos: .userInitiated)
 
     init(defaultsKey: String) {
@@ -680,21 +716,21 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         modeToggleButton.target = self
         modeToggleButton.action = #selector(toggleMode)
         modeToggleButton.toolTip = "Toggle between Edit and clickable Checklist"
-        modeToggleButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        modeToggleButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         copyButton.target = self
         copyButton.action = #selector(copyNote)
         copyButton.toolTip = "Copy current pad"
         copyButton.horizontalPadding = 0
         copyButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        copyButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        copyButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         clearButton.target = self
         clearButton.action = #selector(clearNote)
         clearButton.toolTip = "Clear current pad"
         clearButton.horizontalPadding = 0
         clearButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        clearButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        clearButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         let header = NotchPopoverStyle.makeHeader(
             title: "Scratchpad",
@@ -724,6 +760,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
         textView.string = loadPadText(at: activePadIndex)
+        updateClearButton()
         editorScrollView.documentView = textView
 
         // Checklist container (inline + Add item input + scrollable items)
@@ -746,7 +783,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             target: self,
             action: #selector(handleAddChecklistItem)
         )
-        addItemButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        addItemButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         let addRow = NSStackView(views: [addItemField, addItemButton])
         addRow.orientation = .horizontal
@@ -780,8 +817,8 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         // Footer with single consolidated "Share / Export" menu button
         shareExportButton.target = self
         shareExportButton.action = #selector(showShareExportMenu(_:))
-        shareExportButton.toolTip = "Export to Notes, Reminders, or Markdown (.md)"
-        shareExportButton.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        shareExportButton.toolTip = "Send to Notes, Reminders or a text file"
+        shareExportButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         statusLabel.font = NotchPopoverStyle.secondaryFont
         statusLabel.textColor = NotchPopoverStyle.accent
@@ -885,11 +922,11 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         let line = "- [ ] \(raw)"
         let existing = textView.string
         if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            textView.string = line
+            replaceText(with: line)
         } else if existing.hasSuffix("\n") {
-            textView.string = existing + line
+            replaceText(with: existing + line)
         } else {
-            textView.string = existing + "\n" + line
+            replaceText(with: existing + "\n" + line)
         }
         addItemField.stringValue = ""
         persistNow()
@@ -936,6 +973,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         UserDefaults.standard.set(activePadIndex, forKey: NotchScratchpadBarItem.activePadDefaultsKey)
         textView.string = loadPadText(at: activePadIndex)
         updateTabSelectionUI()
+        updateClearButton()
         if mode == .checklist {
             rebuildChecklistView()
         } else {
@@ -952,7 +990,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             checklistContainer.isHidden = false
             modeToggleButton.title = "Edit"
             modeToggleButton.image = notchWingSymbol("pencil", description: "Edit", size: 11)
-            NotchPopoverStyle.styleActionButton(modeToggleButton, style: .compact, active: true)
+            NotchPopoverStyle.styleActionButton(modeToggleButton, style: .compact, active: false)
             rebuildChecklistView()
             if textView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 NSApp.activate(ignoringOtherApps: true)
@@ -1069,7 +1107,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         guard lineIndex < lines.count, let parsed = parseChecklistLine(lines[lineIndex]) else { return }
         let newState = (sender.state == .on)
         lines[lineIndex] = "\(parsed.leading)\(parsed.marker)[\(newState ? "x" : " ")] \(parsed.title)"
-        textView.string = lines.joined(separator: "\n")
+        replaceText(with: lines.joined(separator: "\n"))
         persistNow()
         rebuildChecklistView()
     }
@@ -1087,6 +1125,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         if activePadIndex == 0 {
             UserDefaults.standard.set(textView.string, forKey: legacyDefaultsKey)
         }
+        updateClearButton()
     }
 
     private func flashStatus(_ message: String) {
@@ -1107,13 +1146,43 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         flashStatus("Copied ✓")
     }
 
+    /// Clears the pad, or puts the text back if it was only just cleared.
     @objc private func clearNote() {
-        textView.string = ""
-        persistNow()
+        if let cleared = Self.clearedText[activePadIndex], textView.string.isEmpty {
+            Self.clearedText[activePadIndex] = nil
+            replaceText(with: cleared)
+            flashStatus("Restored")
+        } else {
+            guard !textView.string.isEmpty else { return }
+            Self.clearedText[activePadIndex] = textView.string
+            replaceText(with: "")
+            flashStatus("Cleared")
+        }
         if mode == .checklist {
             rebuildChecklistView()
         }
-        flashStatus("Cleared")
+    }
+
+    private func updateClearButton() {
+        let canRestore = textView.string.isEmpty && Self.clearedText[activePadIndex] != nil
+        let label = canRestore ? "Undo Clear" : "Clear Pad"
+        clearButton.image = notchWingSymbol(canRestore ? "arrow.uturn.backward" : "trash", description: label, size: 12)
+        clearButton.toolTip = label
+        clearButton.setAccessibilityLabel(label)
+        clearButton.isEnabled = canRestore || !textView.string.isEmpty
+    }
+
+    /// Edits through the text view so ⌘Z covers changes made by buttons too.
+    private func replaceText(with text: String) {
+        let whole = NSRange(location: 0, length: (textView.string as NSString).length)
+        guard textView.shouldChangeText(in: whole, replacementString: text) else { return }
+        textView.textStorage?.replaceCharacters(in: whole, with: text)
+        textView.didChangeText()
+    }
+
+    /// One undo history per pad, so ⌘Z never brings one pad's text into another.
+    func undoManager(for _: NSTextView) -> UndoManager? {
+        padUndoManagers[activePadIndex]
     }
 
     // MARK: - Export & Configurable Markdown Append
@@ -1124,7 +1193,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         NotchApprovalHold.protectPopover(pop, during: true)
 
         let panel = NSSavePanel()
-        panel.title = "Choose Markdown File for Scratchpad Append"
+        panel.title = "Choose a Text File for Your Notes"
         panel.prompt = "Select"
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = "Brim Scratchpad.md"
@@ -1150,7 +1219,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
 
     private func runExportScript(
         _ script: String,
-        env: [String: String],
+        inputs: [String],
         successMessage: String,
         failureMessage: String,
         isRetry: Bool = false
@@ -1160,7 +1229,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         NotchApprovalHold.protectPopover(pop, during: true)
         Self.exportQueue.async { [weak self, weak pop] in
             let started = CFAbsoluteTimeGetCurrent()
-            let ok = Self.runOsascript(script, env: env)
+            let ok = Self.runOsascript(script, inputs: inputs)
             let elapsed = CFAbsoluteTimeGetCurrent() - started
             DispatchQueue.main.async {
                 if !ok, !isRetry, elapsed > 0.35, let self {
@@ -1172,7 +1241,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
                         }
                         self.runExportScript(
                             script,
-                            env: env,
+                            inputs: inputs,
                             successMessage: successMessage,
                             failureMessage: failureMessage,
                             isRetry: true
@@ -1193,10 +1262,10 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         guard !body.isEmpty else { NSSound.beep(); return }
         flashStatus("Sending…")
         runExportScript(
-            "set noteBody to system attribute \"BRIM_NOTE_BODY\"\ntell application \"Notes\"\nmake new note at folder \"Notes\" with properties {body:noteBody}\nend tell",
-            env: ["BRIM_NOTE_BODY": body],
+            "tell application \"Notes\" to make new note with properties {body:item 1 of inputs}",
+            inputs: [Self.notesHTML(from: body)],
             successMessage: "In Notes ✓",
-            failureMessage: "Notes failed"
+            failureMessage: "Couldn’t save to Notes"
         )
     }
 
@@ -1208,10 +1277,10 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         let notes = lines.dropFirst().joined(separator: "\n")
         flashStatus("Saving…")
         runExportScript(
-            "set rTitle to system attribute \"BRIM_REM_TITLE\"\nset rBody to system attribute \"BRIM_REM_BODY\"\ntell application \"Reminders\"\nmake new reminder with properties {name:rTitle, body:rBody}\nend tell",
-            env: ["BRIM_REM_TITLE": title, "BRIM_REM_BODY": notes],
-            successMessage: "Reminder ✓",
-            failureMessage: "Denied"
+            "tell application \"Reminders\" to make new reminder with properties {name:item 1 of inputs, body:item 2 of inputs}",
+            inputs: [title, notes],
+            successMessage: "In Reminders ✓",
+            failureMessage: "Couldn’t save to Reminders"
         )
     }
 
@@ -1235,16 +1304,16 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             let stampFmt = DateFormatter()
             stampFmt.dateFormat = "yyyy-MM-dd HH:mm"
             let entry = "\n## \(stampFmt.string(from: date))\n\n\(text)\n"
-            if fm.fileExists(atPath: fileURL.path),
-               let handle = try? FileHandle(forWritingTo: fileURL) {
+            if fm.fileExists(atPath: fileURL.path) {
+                // Never fall back to writing a new file here: that would replace
+                // the user's notes if the existing one can't be opened.
+                let handle = try FileHandle(forWritingTo: fileURL)
                 defer { try? handle.close() }
-                handle.seekToEndOfFile()
-                if let data = entry.data(using: .utf8) {
-                    handle.write(data)
-                }
+                try handle.seekToEnd()
+                try handle.write(contentsOf: Data(entry.utf8))
             } else {
                 let header = entry.trimmingCharacters(in: CharacterSet.newlines) + "\n"
-                try header.write(to: fileURL, atomically: true, encoding: .utf8)
+                try Data(header.utf8).write(to: fileURL, options: .withoutOverwriting)
             }
             return true
         } catch {
@@ -1261,14 +1330,51 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         return appendTimestampedMarkdown(text, to: fileURL)
     }
 
-    private static func runOsascript(_ script: String, env: [String: String]) -> Bool {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        proc.arguments = ["-e", script]
-        var mergedEnv = ProcessInfo.processInfo.environment
-        for (k, v) in env { mergedEnv[k] = v }
-        proc.environment = mergedEnv
+    /// Notes stores HTML, so plain text needs escaping and explicit lines.
+    static func notesHTML(from text: String) -> String {
+        text.components(separatedBy: .newlines).map { line in
+            let escaped = line
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+            return "<div>\(escaped.isEmpty ? "<br>" : escaped)</div>"
+        }.joined()
+    }
+
+    /// Runs `script` with the texts available as `inputs`. They travel through
+    /// private UTF-8 files: environment variables garble accents, and command
+    /// line arguments are visible to other users of the Mac.
+    static func runOsascript(_ script: String, inputs: [String]) -> Bool {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("brim-export-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: folder) }
+        let source = """
+        on run paths
+        set inputs to {}
+        repeat with p in paths
+        set f to POSIX file (contents of p)
+        if (get eof f) is 0 then
+        set end of inputs to ""
+        else
+        set end of inputs to (read f as «class utf8»)
+        end if
+        end repeat
+        \(script)
+        end run
+        """
         do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var paths: [String] = []
+            for (index, input) in inputs.enumerated() {
+                let file = folder.appendingPathComponent("\(index).txt")
+                try Data(input.utf8).write(to: file)
+                paths.append(file.path)
+            }
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            proc.arguments = ["-e", source] + paths
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
             try proc.run()
             proc.waitUntilExit()
             return proc.terminationStatus == 0
@@ -1436,8 +1542,13 @@ struct NotchClipEntry {
     }
 }
 
-final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
-    static let maxClips = 20
+/// The clipboard history. It outlives the widget, which is rebuilt whenever a
+/// layout is applied or the front app changes.
+final class NotchClipboardHistory {
+    static let shared = NotchClipboardHistory()
+    static let didChangeNotification = Notification.Name("BrimClipboardHistoryDidChange")
+
+    static let maxClips = 100
     static let maxFullResImages = 4
     private static let compactImageMaxDimension: CGFloat = 320
     private static let maxImageBytes = 6 * 1024 * 1024
@@ -1468,8 +1579,10 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
 
     private(set) var entries: [NotchClipEntry] = []
     private var compactingIDs = Set<UUID>()
-    /// Backward-compatible plain string view of captured text/link/color clips.
-    var clips: [String] { entries.compactMap { $0.kind.plainTextValue } }
+    private var lastChangeCount: Int = -1
+    private var watchTimer: Timer?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var lastFrontmostApp: String?
 
     var pasteAsPlainText: Bool {
         get { UserDefaults.standard.bool(forKey: Self.plainTextDefaultsKey) }
@@ -1498,73 +1611,23 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         set { UserDefaults.standard.set(Array(Set(newValue)).sorted(), forKey: Self.ignoredBundleIDsDefaultsKey) }
     }
 
-    private var lastChangeCount: Int = -1
-    private var openObserver: NSObjectProtocol?
-    private var sleepObserver: NSObjectProtocol?
-    private var terminateObserver: NSObjectProtocol?
-    private var popover: NSPopover?
-
-    init(identifier: NSTouchBarItem.Identifier) {
-        super.init(identifier: identifier, title: "")
-        attributedTitle = notchWingAttributedTitle("Clips")
-        image = notchWingSymbol("clipboard", description: "Recent Clips", size: 14)
-        view.toolTip = "Rich Clipboard (smart actions, keyboard nav, ephemeral by default)"
-        view.setAccessibilityLabel("Recent Clipboard Strip")
-
+    init() {
         if persistPinnedAcrossSleepAndQuit {
             loadPinnedSnippets()
         }
-
-        actions.append(ItemAction(trigger: .singleTap) { [weak self] in
-            self?.togglePopover()
-        })
-
-        openObserver = NotificationCenter.default.addObserver(
-            forName: Notification.Name("StudioSimulatorDidOpen"),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.captureCurrentClipboard()
-        }
-
-        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             self?.applyEphemeralPrivacyPolicy()
         }
-
-        terminateObserver = NotificationCenter.default.addObserver(
+        NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             self?.applyEphemeralPrivacyPolicy()
-        }
-    }
-
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    deinit {
-        if let pop = popover {
-            NotchPopoverRegistry.shared.unregister(pop)
-            pop.delegate = nil
-            pop.close()
-        }
-        if let openObserver {
-            NotificationCenter.default.removeObserver(openObserver)
-            self.openObserver = nil
-        }
-        if let sleepObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
-            self.sleepObserver = nil
-        }
-        if let terminateObserver {
-            NotificationCenter.default.removeObserver(terminateObserver)
-            self.terminateObserver = nil
         }
     }
 
@@ -1595,7 +1658,7 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             entries.removeAll()
             UserDefaults.standard.removeObject(forKey: Self.pinnedDefaultsKey)
         }
-        refreshPopoverIfOpen()
+        notifyChange()
     }
 
     func isBundleIDIgnored(_ bundleID: String) -> Bool {
@@ -1638,13 +1701,100 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         return (r, g, b)
     }
 
-    func captureCurrentClipboard() {
-        guard !isCapturePaused else { return }
-        if let frontID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-           isBundleIDIgnored(frontID) {
+    /// Records the clipboard if it changed. `apps` are the apps that could have
+    /// made the copy; if any of them is ignored, the clip is skipped for good.
+    func captureCurrentClipboard(
+        copiedFrom apps: [String?] = [NSWorkspace.shared.frontmostApplication?.bundleIdentifier],
+        userInitiated: Bool = false
+    ) {
+        let pb = NSPasteboard.general
+        guard pb.changeCount != lastChangeCount else { return }
+        if isCapturePaused || apps.contains(where: { $0.map(isBundleIDIgnored) ?? false }) {
+            // Skipped, not postponed: otherwise the clip would be picked up as
+            // soon as another app comes forward or recording resumes.
+            lastChangeCount = pb.changeCount
             return
         }
-        captureClipboard(from: .general)
+        guard userInitiated || !needsPastePermission else { return }
+        captureClipboard(from: pb)
+    }
+
+    /// macOS can ask before every read. In that case Brim only reads when the
+    /// user opens the history, so copying never triggers a prompt.
+    var needsPastePermission: Bool {
+        guard #available(macOS 15.4, *) else { return false }
+        let behavior = NSPasteboard.general.accessBehavior
+        return behavior == .ask || behavior == .alwaysDeny
+    }
+
+    /// Marks Brim's own write so it is not recorded as a new copy.
+    func ignoreOwnWrite(to pb: NSPasteboard) {
+        lastChangeCount = pb.changeCount
+    }
+
+    func clearUnpinned() {
+        entries.removeAll { !$0.isPinned }
+        notifyChange()
+    }
+
+    func clearAll() {
+        entries.removeAll()
+        UserDefaults.standard.removeObject(forKey: Self.pinnedDefaultsKey)
+        notifyChange()
+    }
+
+    // MARK: - Watching
+
+    /// macOS has no "clipboard changed" event, so Brim compares a counter.
+    /// Reading the counter does not read the clipboard's contents.
+    func startWatching() {
+        guard workspaceObservers.isEmpty else { return }
+        captureCurrentClipboard()
+        lastFrontmostApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers = [
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                // Catch a copy made just before switching, while we still
+                // know which app it came from.
+                self?.checkForNewCopy()
+            },
+            center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.watchTimer?.invalidate()
+                self?.watchTimer = nil
+            },
+            center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.scheduleWatchTimer()
+            },
+        ]
+        scheduleWatchTimer()
+    }
+
+    /// Stops recording. Pass `forgetting` once no layout uses the widget, so
+    /// clips don't stay in memory with no way to see or clear them.
+    func stopWatching(forgetting: Bool) {
+        watchTimer?.invalidate()
+        watchTimer = nil
+        workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        workspaceObservers = []
+        if forgetting, !entries.isEmpty { applyEphemeralPrivacyPolicy() }
+    }
+
+    private func scheduleWatchTimer() {
+        guard watchTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in self?.checkForNewCopy() }
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        watchTimer = timer
+    }
+
+    private func checkForNewCopy() {
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        captureCurrentClipboard(copiedFrom: [front, lastFrontmostApp])
+        lastFrontmostApp = front
+    }
+
+    private func notifyChange() {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
     func captureClipboard(from pb: NSPasteboard) {
@@ -1683,6 +1833,7 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         entries.insert(entry, at: existingPin ? 0 : insertIndex)
         trimOverflow()
         compactOldImages()
+        notifyChange()
     }
 
     func togglePin(id: UUID) {
@@ -1756,7 +1907,7 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                     }
                 }
                 if changed {
-                    self.refreshPopoverIfOpen()
+                    self.notifyChange()
                 }
             }
         }
@@ -1816,6 +1967,77 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         guard let candidate = best, candidate.count < data.count else { return nil }
         return (candidate, cgImage.width, cgImage.height)
     }
+}
+
+final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        let count = history.entries.count
+        if history.isCapturePaused {
+            readout.name = "Clips Paused"
+        } else if count > 0 {
+            readout.kind = .value("\(count)")
+        }
+        readout.detail = count == 0 ? "Nothing copied yet" : "\(count) copied item\(count == 1 ? "" : "s")"
+        return readout
+    }
+
+    let history: NotchClipboardHistory
+    var entries: [NotchClipEntry] { history.entries }
+    /// Backward-compatible plain string view of captured text/link/color clips.
+    var clips: [String] { entries.compactMap { $0.kind.plainTextValue } }
+
+    private var openObserver: NSObjectProtocol?
+    private var historyObserver: NSObjectProtocol?
+    private var popover: NSPopover?
+
+    init(identifier: NSTouchBarItem.Identifier, history: NotchClipboardHistory = .shared) {
+        self.history = history
+        super.init(identifier: identifier, title: "")
+        attributedTitle = notchWingAttributedTitle("Clips")
+        image = notchWingSymbol("clipboard", description: "Clipboard history", size: 14)
+        view.toolTip = "Clipboard"
+        view.setAccessibilityLabel("Clipboard")
+
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in
+            self?.togglePopover()
+        })
+
+        openObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("StudioSimulatorDidOpen"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.history.captureCurrentClipboard()
+        }
+
+        historyObserver = NotificationCenter.default.addObserver(
+            forName: NotchClipboardHistory.didChangeNotification,
+            object: history,
+            queue: nil
+        ) { [weak self] _ in
+            self?.refreshPopoverIfOpen()
+            self?.noteReadoutChanged()
+        }
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        if let pop = popover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+        }
+        if let openObserver { NotificationCenter.default.removeObserver(openObserver) }
+        if let historyObserver { NotificationCenter.default.removeObserver(historyObserver) }
+    }
+
+    func captureClipboard(from pb: NSPasteboard) {
+        history.captureClipboard(from: pb)
+    }
 
     // MARK: - Popover & Copy
 
@@ -1824,15 +2046,15 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             popover.performClose(nil)
             return
         }
-        captureCurrentClipboard()
+        history.captureCurrentClipboard(userInitiated: true)
         guard view.window != nil else { return }
 
         let vc = NotchClipboardPopoverViewController(
             entries: entries,
-            plainTextMode: pasteAsPlainText,
-            isPaused: isCapturePaused,
-            persistPinned: persistPinnedAcrossSleepAndQuit,
-            ignoredBundleIDsProvider: { [weak self] in self?.ignoredBundleIDs ?? [] },
+            plainTextMode: history.pasteAsPlainText,
+            isPaused: history.isCapturePaused,
+            persistPinned: history.persistPinnedAcrossSleepAndQuit,
+            ignoredBundleIDsProvider: { [weak self] in self?.history.ignoredBundleIDs ?? [] },
             onSelect: { [weak self] entry, forcePlain in
                 self?.copyAndClose(entry, forcePlainText: forcePlain)
             },
@@ -1840,30 +2062,26 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 self?.copyPlainString(string)
             },
             onTogglePin: { [weak self] id in
-                guard let self else { return }
-                self.togglePin(id: id)
-                self.refreshPopoverIfOpen()
+                self?.history.togglePin(id: id)
+                self?.refreshPopoverIfOpen()
             },
             onTogglePlainText: { [weak self] enabled in
-                self?.pasteAsPlainText = enabled
+                self?.history.pasteAsPlainText = enabled
             },
             onTogglePause: { [weak self] paused in
-                self?.isCapturePaused = paused
+                self?.history.isCapturePaused = paused
             },
             onTogglePersistPinned: { [weak self] persist in
-                self?.persistPinnedAcrossSleepAndQuit = persist
+                self?.history.persistPinnedAcrossSleepAndQuit = persist
             },
             onToggleIgnoredBundleID: { [weak self] bundleID in
-                self?.toggleIgnoredBundleID(bundleID)
+                self?.history.toggleIgnoredBundleID(bundleID)
             },
             onClearUnpinned: { [weak self] in
-                self?.entries.removeAll { !$0.isPinned }
-                self?.refreshPopoverIfOpen()
+                self?.history.clearUnpinned()
             },
             onClearAll: { [weak self] in
-                self?.entries.removeAll()
-                UserDefaults.standard.removeObject(forKey: Self.pinnedDefaultsKey)
-                self?.refreshPopoverIfOpen()
+                self?.history.clearAll()
             },
             onRequestClose: { [weak self] in
                 self?.popover?.performClose(nil)
@@ -1886,8 +2104,8 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         guard let vc = popover?.contentViewController as? NotchClipboardPopoverViewController else { return }
         vc.updateState(
             entries: entries,
-            isPaused: isCapturePaused,
-            persistPinned: persistPinnedAcrossSleepAndQuit
+            isPaused: history.isCapturePaused,
+            persistPinned: history.persistPinnedAcrossSleepAndQuit
         )
     }
 
@@ -1895,11 +2113,11 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
-        lastChangeCount = pb.changeCount
+        history.ignoreOwnWrite(to: pb)
     }
 
     private func copyAndClose(_ entry: NotchClipEntry, forcePlainText: Bool = false) {
-        let plain = forcePlainText || pasteAsPlainText
+        let plain = forcePlainText || history.pasteAsPlainText
         let pb = NSPasteboard.general
         pb.clearContents()
         switch entry.kind {
@@ -1935,7 +2153,7 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 pb.setData(imageData, forType: .png)
             }
         }
-        lastChangeCount = pb.changeCount
+        history.ignoreOwnWrite(to: pb)
         popover?.performClose(nil)
     }
 
@@ -2151,7 +2369,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
             showsDivider: true
         )
 
-        searchField.placeholderString = "Filter clips…"
+        searchField.placeholderString = "Search"
         searchField.font = NotchPopoverStyle.bodyFont
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
@@ -2178,11 +2396,8 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
         feedbackLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let hintStack = NSStackView(views: [
-            NotchPopoverStyle.makeKeyHint("↑↓"),
-            NotchPopoverStyle.makeKeyHint("↵"),
-            NotchPopoverStyle.makeKeyHint("⇧↵"),
-            NotchPopoverStyle.makeKeyHint("⌘1-9"),
-            NotchPopoverStyle.makeKeyHint("ESC"),
+            NotchPopoverStyle.makeKeyHint("↩ Copy"),
+            NotchPopoverStyle.makeKeyHint("⌘1–9 Quick copy"),
         ])
         hintStack.orientation = .horizontal
         hintStack.alignment = .centerY
@@ -2387,12 +2602,16 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
             statusBadge.stringValue = "Paused"
             statusBadge.textColor = NSColor.systemOrange
             NotchPopoverStyle.styleActionButton(settingsButton, style: .ghost, active: true)
+        } else if NotchClipboardHistory.shared.needsPastePermission {
+            statusBadge.stringValue = "Needs permission"
+            statusBadge.textColor = NSColor.systemOrange
+            NotchPopoverStyle.styleActionButton(settingsButton, style: .ghost, active: true)
         } else if persistPinned {
-            statusBadge.stringValue = "Pinned saved"
+            statusBadge.stringValue = "Keeps pinned"
             statusBadge.textColor = NotchPopoverStyle.accent
             NotchPopoverStyle.styleActionButton(settingsButton, style: .ghost, active: false)
         } else {
-            statusBadge.stringValue = "Session only"
+            statusBadge.stringValue = "Clears at sleep"
             statusBadge.textColor = NotchPopoverStyle.secondaryText
             NotchPopoverStyle.styleActionButton(settingsButton, style: .ghost, active: false)
         }
@@ -2429,11 +2648,11 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
             let empty = NotchPopoverStyle.makeEmptyState(
                 symbolName: isPaused ? "pause.circle" : "doc.on.clipboard",
                 title: entries.isEmpty
-                    ? (isPaused ? "Capture is paused" : "Clipboard history is empty")
-                    : "No matching clips",
+                    ? (isPaused ? "Recording is paused" : "Nothing copied yet")
+                    : "No clips match “\(searchField.stringValue)”",
                 subtitle: entries.isEmpty
-                    ? "Copy text, links, colors, JSON, or images."
-                    : "Try a different search filter."
+                    ? (isPaused ? "Resume recording from the ⋯ menu." : "Anything you copy appears here.")
+                    : "Try a different word."
             )
             listStack.addArrangedSubview(empty)
             empty.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
@@ -2549,8 +2768,8 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
                 pinBtn.heightAnchor.constraint(equalToConstant: 22),
             ])
 
-            let chips = makeSmartActionChips(for: entry)
-            if isSelected && !chips.isEmpty {
+            let chips = isSelected ? makeSmartActionChips(for: entry) : []
+            if !chips.isEmpty {
                 let chipRow = NSStackView(views: chips)
                 chipRow.orientation = .horizontal
                 chipRow.alignment = .centerY
@@ -2586,9 +2805,9 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
         var chips: [NSView] = []
         switch entry.kind {
         case .link(let raw):
-            chips.append(makeChipButton(title: "Open URL", symbol: "safari", entryID: entry.id, action: #selector(handleOpenURL(_:))))
+            chips.append(makeChipButton(title: "Open", symbol: "safari", entryID: entry.id, action: #selector(handleOpenURL(_:))))
             if NotchClipSmartActions.strippingTrackingParams(from: raw) != nil {
-                chips.append(makeChipButton(title: "Strip UTM", symbol: "wand.and.stars", entryID: entry.id, action: #selector(handleStripTracking(_:))))
+                chips.append(makeChipButton(title: "Remove tracking", symbol: "wand.and.stars", entryID: entry.id, action: #selector(handleStripTracking(_:))))
             }
         case .color:
             chips.append(makeChipButton(title: "HEX", entryID: entry.id, action: #selector(handleCopyHEX(_:))))
@@ -2596,10 +2815,10 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
             chips.append(makeChipButton(title: "HSL", entryID: entry.id, action: #selector(handleCopyHSL(_:))))
         case .text(let raw):
             if NotchClipSmartActions.validWebURL(from: raw) != nil {
-                chips.append(makeChipButton(title: "Open URL", symbol: "safari", entryID: entry.id, action: #selector(handleOpenURL(_:))))
+                chips.append(makeChipButton(title: "Open", symbol: "safari", entryID: entry.id, action: #selector(handleOpenURL(_:))))
             }
             if NotchClipSmartActions.strippingTrackingParams(from: raw) != nil {
-                chips.append(makeChipButton(title: "Strip UTM", symbol: "wand.and.stars", entryID: entry.id, action: #selector(handleStripTracking(_:))))
+                chips.append(makeChipButton(title: "Remove tracking", symbol: "wand.and.stars", entryID: entry.id, action: #selector(handleStripTracking(_:))))
             }
             if NotchClipSmartActions.prettyPrintedJSON(from: raw) != nil {
                 chips.append(makeChipButton(title: "Format JSON", symbol: "curlybraces", entryID: entry.id, action: #selector(handleFormatJSON(_:))))
@@ -2620,7 +2839,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
         )
         btn.identifier = NSUserInterfaceItemIdentifier(entryID.uuidString)
         btn.horizontalPadding = 6
-        btn.minimumHeight = 19
+        btn.buttonHeight = 19
         btn.heightAnchor.constraint(equalToConstant: 19).isActive = true
         return btn
     }
@@ -2628,7 +2847,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
     private func makeContextMenu(for entry: NotchClipEntry) -> NSMenu {
         let menu = NSMenu()
 
-        let pasteItem = NSMenuItem(title: "Copy / Paste", action: #selector(handleContextCopy(_:)), keyEquivalent: "")
+        let pasteItem = NSMenuItem(title: "Copy", action: #selector(handleContextCopy(_:)), keyEquivalent: "")
         pasteItem.target = self
         pasteItem.representedObject = entry.id
         menu.addItem(pasteItem)
@@ -2642,13 +2861,13 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
 
         switch entry.kind {
         case .link(let raw):
-            let openItem = NSMenuItem(title: "Open URL in Browser", action: #selector(handleOpenURL(_:)), keyEquivalent: "")
+            let openItem = NSMenuItem(title: "Open Link", action: #selector(handleOpenURL(_:)), keyEquivalent: "")
             openItem.target = self
             openItem.identifier = NSUserInterfaceItemIdentifier(entry.id.uuidString)
             menu.addItem(openItem)
 
             if NotchClipSmartActions.strippingTrackingParams(from: raw) != nil {
-                let stripItem = NSMenuItem(title: "Strip Tracking Params (utm_*)", action: #selector(handleStripTracking(_:)), keyEquivalent: "")
+                let stripItem = NSMenuItem(title: "Remove Link Tracking", action: #selector(handleStripTracking(_:)), keyEquivalent: "")
                 stripItem.target = self
                 stripItem.identifier = NSUserInterfaceItemIdentifier(entry.id.uuidString)
                 menu.addItem(stripItem)
@@ -2670,13 +2889,13 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
             menu.addItem(hslItem)
         case .text(let raw):
             if NotchClipSmartActions.validWebURL(from: raw) != nil {
-                let openItem = NSMenuItem(title: "Open URL in Browser", action: #selector(handleOpenURL(_:)), keyEquivalent: "")
+                let openItem = NSMenuItem(title: "Open Link", action: #selector(handleOpenURL(_:)), keyEquivalent: "")
                 openItem.target = self
                 openItem.identifier = NSUserInterfaceItemIdentifier(entry.id.uuidString)
                 menu.addItem(openItem)
             }
             if NotchClipSmartActions.strippingTrackingParams(from: raw) != nil {
-                let stripItem = NSMenuItem(title: "Strip Tracking Params (utm_*)", action: #selector(handleStripTracking(_:)), keyEquivalent: "")
+                let stripItem = NSMenuItem(title: "Remove Link Tracking", action: #selector(handleStripTracking(_:)), keyEquivalent: "")
                 stripItem.target = self
                 stripItem.identifier = NSUserInterfaceItemIdentifier(entry.id.uuidString)
                 menu.addItem(stripItem)
@@ -2714,7 +2933,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
               let text = entry.kind.plainTextValue,
               let url = NotchClipSmartActions.validWebURL(from: text) else { return }
         NSWorkspace.shared.open(url)
-        flashFeedback("Opened URL")
+        flashFeedback("Opened")
     }
 
     @objc private func handleStripTracking(_ sender: Any?) {
@@ -2722,7 +2941,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
               let text = entry.kind.plainTextValue,
               let cleaned = NotchClipSmartActions.strippingTrackingParams(from: text) else { return }
         onCopyString(cleaned)
-        flashFeedback("Cleaned URL ✓")
+        flashFeedback("Copied clean link ✓")
     }
 
     @objc private func handleCopyHEX(_ sender: Any?) {
@@ -2759,17 +2978,24 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
     private func buildOptionsMenu() -> NSMenu {
         let menu = NSMenu()
 
-        let pauseItem = NSMenuItem(title: "Pause Capture", action: #selector(handleTogglePause), keyEquivalent: "")
+        if NotchClipboardHistory.shared.needsPastePermission {
+            let allow = NSMenuItem(title: "Allow Recording Every Copy…", action: #selector(openPasteSettings), keyEquivalent: "")
+            allow.target = self
+            menu.addItem(allow)
+            menu.addItem(.separator())
+        }
+
+        let pauseItem = NSMenuItem(title: "Pause Recording", action: #selector(handleTogglePause), keyEquivalent: "")
         pauseItem.target = self
         pauseItem.state = isPaused ? .on : .off
         menu.addItem(pauseItem)
 
-        let plainItem = NSMenuItem(title: "Paste as Plain Text", action: #selector(handleTogglePlainText), keyEquivalent: "")
+        let plainItem = NSMenuItem(title: "Always Copy as Plain Text", action: #selector(handleTogglePlainText), keyEquivalent: "")
         plainItem.target = self
         plainItem.state = plainTextMode ? .on : .off
         menu.addItem(plainItem)
 
-        let persistItem = NSMenuItem(title: "Keep Pinned Across Sleep/Quit", action: #selector(handleTogglePersistPinned), keyEquivalent: "")
+        let persistItem = NSMenuItem(title: "Keep Pinned Clips After Sleep or Quit", action: #selector(handleTogglePersistPinned), keyEquivalent: "")
         persistItem.target = self
         persistItem.state = persistPinned ? .on : .off
         menu.addItem(persistItem)
@@ -2781,16 +3007,16 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
            let frontID = frontApp.bundleIdentifier,
            frontID != Bundle.main.bundleIdentifier {
             let name = frontApp.localizedName ?? frontID
-            let isIgnored = customIgnored.contains(frontID) || NotchClipboardBarItem.defaultIgnoredBundleIDs.contains(frontID)
+            let isIgnored = customIgnored.contains(frontID) || NotchClipboardHistory.defaultIgnoredBundleIDs.contains(frontID)
             let ignoreFront = NSMenuItem(
-                title: "Ignore Frontmost App (\(name))",
+                title: "Ignore \(name)",
                 action: #selector(handleToggleIgnoredApp(_:)),
                 keyEquivalent: ""
             )
             ignoreFront.target = self
             ignoreFront.representedObject = frontID
             ignoreFront.state = isIgnored ? .on : .off
-            ignoreFront.isEnabled = !NotchClipboardBarItem.defaultIgnoredBundleIDs.contains(frontID)
+            ignoreFront.isEnabled = !NotchClipboardHistory.defaultIgnoredBundleIDs.contains(frontID)
             menu.addItem(ignoreFront)
         }
 
@@ -2802,14 +3028,14 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
                 let appName = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName
                     ?? bundleID.split(separator: ".").last.map(String.init)
                     ?? bundleID
-                let item = NSMenuItem(title: "\(appName) (\(bundleID))", action: #selector(handleToggleIgnoredApp(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: appName, action: #selector(handleToggleIgnoredApp(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = bundleID
                 item.state = .on
                 menu.addItem(item)
             }
         } else {
-            let note = NSMenuItem(title: "Password managers skipped automatically", action: nil, keyEquivalent: "")
+            let note = NSMenuItem(title: "Password managers are always ignored", action: nil, keyEquivalent: "")
             note.isEnabled = false
             menu.addItem(note)
         }
@@ -2827,11 +3053,16 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
         return menu
     }
 
+    @objc private func openPasteSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     @objc private func handleTogglePause() {
         isPaused.toggle()
         onTogglePause(isPaused)
         updateStatusBadge()
-        flashFeedback(isPaused ? "Capture paused" : "Capture resumed")
+        flashFeedback(isPaused ? "Recording paused" : "Recording resumed")
     }
 
     @objc private func handleTogglePlainText() {
@@ -2844,13 +3075,13 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
         persistPinned.toggle()
         onTogglePersistPinned(persistPinned)
         updateStatusBadge()
-        flashFeedback(persistPinned ? "Pinned saved" : "Session only")
+        flashFeedback(persistPinned ? "Pinned clips are kept" : "Clears at sleep")
     }
 
     @objc private func handleToggleIgnoredApp(_ sender: NSMenuItem) {
         guard let bundleID = sender.representedObject as? String else { return }
         onToggleIgnoredBundleID(bundleID)
-        flashFeedback("Updated ignore list")
+        flashFeedback("Ignored apps updated")
     }
 
     // MARK: - Selection & Pin Handlers
@@ -2898,6 +3129,24 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
 }
 
 // MARK: - 6. Rich Now Playing Popover (Shared by MusicBarItem & NotchMiniMediaBarItem)
+
+/// What is playing, for the music tile and the resting notch.
+struct NotchTrack: Equatable {
+    let title: String
+    let artist: String
+    let isPlaying: Bool
+    let duration: TimeInterval
+    let position: TimeInterval
+    let fetchedAt: Date
+    let player: String
+    let artworkURL: String
+
+    var key: String { "\(player)|\(artist)|\(title)" }
+    var progress: Double? {
+        guard duration > 0 else { return nil }
+        return min(1, max(0, (position + (isPlaying ? Date().timeIntervalSince(fetchedAt) : 0)) / duration))
+    }
+}
 
 final class NotchNowPlayingPopoverViewController: NSViewController {
     weak var hostPopover: NSPopover?
@@ -3605,6 +3854,32 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         return trimmed
     }
 
+    /// The song as the notch shows it. Call off the main thread: it talks to the player.
+    static func currentTrack(in bundleIdentifier: String) -> NotchTrack? {
+        guard let player = ActivePlayer(rawValue: bundleIdentifier),
+              let snapshot = player == .spotify ? querySpotify() : queryMusic() else { return nil }
+        return NotchTrack(title: snapshot.title, artist: snapshot.artist, isPlaying: snapshot.isPlaying,
+                          duration: snapshot.duration, position: snapshot.position, fetchedAt: snapshot.fetchedAt,
+                          player: bundleIdentifier, artworkURL: snapshot.artworkURL)
+    }
+
+    /// Fetches the cover for a song. `completion` runs on the main thread.
+    static func loadArtwork(for track: NotchTrack, completion: @escaping (NSImage?) -> Void) {
+        if track.player == ActivePlayer.music.rawValue {
+            queryQueue.async {
+                let image = fetchAppleMusicArtwork()
+                DispatchQueue.main.async { completion(image) }
+            }
+            return
+        }
+        guard let url = URL(string: track.artworkURL), url.scheme?.lowercased() == "https" else { return completion(nil) }
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 5)) { data, response, _ in
+            let isOK = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+            let image = isOK ? data.flatMap { $0.count <= 5 * 1024 * 1024 ? NSImage(data: $0) : nil } : nil
+            DispatchQueue.main.async { completion(image) }
+        }.resume()
+    }
+
     private static func querySpotify() -> NowPlayingSnapshot? {
         guard !NSRunningApplication.runningApplications(withBundleIdentifier: ActivePlayer.spotify.rawValue).isEmpty,
               let app = SBApplication(bundleIdentifier: ActivePlayer.spotify.rawValue),
@@ -3714,6 +3989,7 @@ final class NotchMiniMediaBarItem: NSCustomTouchBarItem, NSPopoverDelegate {
         infoItem.view.toolTip = "Now Playing (Artwork, Scrub & Controls)"
         infoItem.view.setAccessibilityLabel("Now Playing")
         infoItem.setWidth(value: NotchPopoverStyle.minIconControlWidth)
+        infoItem.notchIdentity = NotchIdentity("", "music.note", .pink)
         infoItem.actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.toggleNowPlayingPopover()
         })
@@ -3733,6 +4009,7 @@ final class NotchMiniMediaBarItem: NSCustomTouchBarItem, NSPopoverDelegate {
             item.view.toolTip = spec.label
             item.view.setAccessibilityLabel(spec.label)
             item.setWidth(value: NotchPopoverStyle.minIconControlWidth)
+            item.notchIdentity = NotchIdentity("", spec.symbol, .pink)
             item.actions.append(ItemAction(trigger: .singleTap) {
                 HIDPostAuxKey(spec.key)
             })

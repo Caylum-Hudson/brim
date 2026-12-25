@@ -183,6 +183,14 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 parsedStyle = s
             }
+            var parsedLook: NotchLook?
+            if let raw = json["notchLook"] {
+                guard let name = raw as? String, let look = NotchLook(rawValue: name) else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected notchLook to be dials, blocks, or classic."], statusCode: 400)
+                    return
+                }
+                parsedLook = look
+            }
             var parsedTrigger: String?
             if let raw = json["trigger"] {
                 guard let t = raw as? String, ["hover", "click", "hotkey"].contains(t) else {
@@ -216,7 +224,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 parsedHideInFullScreen = b
             }
 
-            let configChanged = parsedMode != nil || parsedStyle != nil || parsedTrigger != nil || parsedHotkey != nil || parsedHideAfterTap != nil || parsedHideInFullScreen != nil
+            let configChanged = parsedMode != nil || parsedStyle != nil || parsedLook != nil || parsedTrigger != nil || parsedHotkey != nil || parsedHideAfterTap != nil || parsedHideInFullScreen != nil
             guard parsedEnabled != nil || configChanged else {
                 respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected an enabled boolean or simulator setting."],statusCode:400)
                 return
@@ -225,6 +233,8 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             let modeChangedToNotch = (parsedMode == "notch" && AppSettings.simulatorMode != "notch")
             if let parsedMode { AppSettings.simulatorMode = parsedMode }
             if let parsedStyle { AppSettings.simulatorNotchStyle = parsedStyle }
+            let lookChanged = parsedLook != nil && parsedLook != NotchLook.current
+            if let parsedLook { AppSettings.notchLook = parsedLook.rawValue }
             if let parsedTrigger { AppSettings.simulatorTrigger = parsedTrigger }
             if let parsedHotkey { AppSettings.simulatorHotkey = parsedHotkey }
             if let parsedHideAfterTap { AppSettings.simulatorHideAfterTap = parsedHideAfterTap }
@@ -237,12 +247,14 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             }
             if configChanged && AppSettings.simulatorEnabled && (parsedEnabled == nil || wasEnabled == parsedEnabled) {
                 controller.applySimulatorPreferences(animateReveal: modeChangedToNotch)
+                if lookChanged { controller.showLook() }
             }
             respondJSON(urlSchemeTask, dict: [
                 "success": true,
                 "simulator": AppSettings.simulatorEnabled,
                 "simulatorMode": AppSettings.simulatorMode,
                 "simulatorNotchStyle": AppSettings.simulatorNotchStyle,
+                "notchLook": NotchLook.current.rawValue,
                 "simulatorTrigger": AppSettings.simulatorTrigger,
                 "simulatorHotkey": AppSettings.simulatorHotkey,
                 "simulatorHideAfterTap": AppSettings.simulatorHideAfterTap,
@@ -351,6 +363,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 response["simulator"] = AppSettings.simulatorEnabled
                 response["simulatorMode"] = AppSettings.simulatorMode
                 response["simulatorNotchStyle"] = AppSettings.simulatorNotchStyle
+                response["notchLook"] = NotchLook.current.rawValue
                 response["simulatorTrigger"] = AppSettings.simulatorTrigger
                 response["simulatorHotkey"] = AppSettings.simulatorHotkey
                 response["simulatorHideAfterTap"] = AppSettings.simulatorHideAfterTap

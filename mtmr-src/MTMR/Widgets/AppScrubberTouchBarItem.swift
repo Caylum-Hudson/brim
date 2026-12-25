@@ -360,6 +360,8 @@ final class DockPreviewSnapshotCache {
 }
 
 class DockBarItem: CustomButtonTouchBarItem {
+    override var drawsAsTile: Bool { false }
+
     let dotView = NSView(frame: .zero)
     private let badgeView = DockBadgeView()
     private var badgeObserver: NSObjectProtocol?
@@ -465,6 +467,14 @@ class DockBarItem: CustomButtonTouchBarItem {
 }
 
 final class AppLauncherTouchBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.image = image
+        readout.name = title
+        readout.detail = appDisplayName
+        return readout
+    }
+
     private static let maxVisibleLabelCharacters = 16
     private let bundleIdentifier: String
     private let appDisplayName: String

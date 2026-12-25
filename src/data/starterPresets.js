@@ -1,13 +1,14 @@
 import { createElement } from './elementDefinitions.js';
 import { getControlInfo } from './controlCatalog.js';
 import { sessionButton } from '../utils/launchSession.js';
+import { sortByType } from '../utils/notchSnap.js';
 
 export const STARTER_PRESETS = [
   {
     id: 'minimalist',
     name: 'Minimalist',
-    tagline: 'Files, media, audio, and clock — clean everyday essentials.',
-    touchBarTagline: 'Media, audio output, battery, and clock — clean everyday essentials.',
+    tagline: 'Files, music, sound and clock. The everyday essentials.',
+    touchBarTagline: 'Music, sound output, battery and clock. The everyday essentials.',
     badge: 'Zero permissions',
     icons: ['notchFileShelf', 'music', 'audioOutput', 'timeButton'],
     touchBarIcons: ['music', 'audioOutput', 'battery', 'timeButton'],
@@ -15,8 +16,8 @@ export const STARTER_PRESETS = [
   {
     id: 'student',
     name: 'Study',
-    tagline: 'Study opens Notes, plus a focus timer, scratchpad, and quick conversion.',
-    touchBarTagline: 'Study opens Notes, plus a focus timer, media, and Do Not Disturb.',
+    tagline: 'Study opens Notes, with a focus timer, scratchpad and converter.',
+    touchBarTagline: 'Study opens Notes, with a focus timer, music and Focus settings.',
     badge: 'Focus & notes',
     icons: ['study', 'pomodoro', 'notchScratchpad', 'notchConvert'],
     touchBarIcons: ['study', 'pomodoro', 'music', 'dnd'],
@@ -24,8 +25,8 @@ export const STARTER_PRESETS = [
   {
     id: 'calls',
     name: 'Calls & Remote Work',
-    tagline: 'Work opens Calendar, plus meeting mode, mic mute and app mixer.',
-    touchBarTagline: 'Mic mute, volume slider, audio output, and upcoming events.',
+    tagline: 'Work opens Calendar, with Meeting Mode, Mic Mute and App Mixer.',
+    touchBarTagline: 'Mic Mute, a volume slider, sound output and upcoming events.',
     badge: 'Meetings & audio',
     icons: ['notchMeetingMode', 'micMute', 'notchAppVolume', 'audioOutput'],
     touchBarIcons: ['micMute', 'volume', 'audioOutput', 'upnext'],
@@ -33,8 +34,8 @@ export const STARTER_PRESETS = [
   {
     id: 'creator',
     name: 'Creator',
-    tagline: 'Window snapping, color picker, system monitor, and CPU guard.',
-    touchBarTagline: 'Window snapping, color picker, sliders, and system monitor.',
+    tagline: 'Window snapping, Color Picker, System Monitor and CPU Guard.',
+    touchBarTagline: 'Window snapping, Color Picker, sliders and System Monitor.',
     badge: 'Pro controls',
     icons: ['windowSnap', 'notchColorPicker', 'systemMonitor', 'notchRunawayAlert'],
     touchBarIcons: ['windowSnap', 'notchColorPicker', 'volume', 'systemMonitor'],
@@ -97,7 +98,6 @@ const BUILDERS = {
     if (includeNotch) {
       return [
         createElement('notchProfile', { notchZone: 'leftWing', width: 106 }),
-        createElement('notchPin', { notchZone: 'leftWing', width: 36 }),
         createElement('notchFileShelf', { notchZone: 'leftWing', width: 168 }),
         createElement('notchAirDrop', { notchZone: 'rightWing', width: 84 }),
         createElement('notchMeetingMode', { notchZone: 'rightWing', width: 96 }),
@@ -156,7 +156,9 @@ export function buildStarterPresetItems(
 ) {
   const includeNotch = deviceMode === 'notch' && showNotchFeatures;
   const builder = BUILDERS[presetId] || BUILDERS.minimalist;
-  return builder(includeNotch);
+  const items = builder(includeNotch);
+  // The same sections a widget snaps into when it is dragged to the notch.
+  return includeNotch ? sortByType(items) : items;
 }
 
 function previewEntryForItem(item) {

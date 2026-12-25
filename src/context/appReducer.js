@@ -108,14 +108,17 @@ function appReducer(state, action) {
     if (action.type === 'COMBINE_SYSTEM_MONITOR') items = p.parentId
       ? mapTree(items, i => i.id === p.parentId ? {...i, items:p.items} : i)
       : p.items;
-    return {...state, items, isDirty:true, selectedItemId:action.type === 'REMOVE_ITEM' ? (state.selectedItemId === p ? null : state.selectedItemId) : action.type === 'ADD_ITEM' ? p.item.id : action.type === 'COMBINE_SYSTEM_MONITOR' ? p.selectedId : state.selectedItemId, history:{past:pushHistory(state),future:[]}};
+    return {...state, items, isDirty:true, selectedItemId:action.type === 'REMOVE_ITEM' ? (state.selectedItemId === p ? null : state.selectedItemId) : action.type === 'ADD_ITEM' ? (p.select === false ? null : p.item.id) : action.type === 'COMBINE_SYSTEM_MONITOR' ? p.selectedId : state.selectedItemId, history:{past:pushHistory(state),future:[]}};
   }
   if (action.type === 'MOVE_ITEM') {
     const item = findItem(state.items, action.payload.id);
     if (action.payload.target && findItem(state.items, action.payload.target)?.type !== "group") return state;
     if (!item || item.id === action.payload.target || findItem(item.items || [], action.payload.target)) return state;
     let items = mapTree(state.items, i => i.id === item.id ? null : i);
-    items = action.payload.target ? mapTree(items, i => i.id === action.payload.target ? {...i,items:[...(i.items || []),item]} : i) : [...items,item];
+    // A side or a position only means something at the top level.
+    const child = {...item};
+    if (action.payload.target) for (const key of ['notchZone', 'position', 'studioPosition', 'studioGap']) delete child[key];
+    items = action.payload.target ? mapTree(items, i => i.id === action.payload.target ? {...i,items:[...(i.items || []),child]} : i) : [...items,child];
     return {...state,items,isDirty:true,history:{past:pushHistory(state),future:[]}};
   }
   switch (action.type) {

@@ -20,14 +20,6 @@ const CATALOG_PLATFORM_BY_KEY = new Map(
   controlCatalog.flatMap(group => group.controls.map(control => [control.key, control.platform])),
 );
 
-/** Resolve the active native-notch selection; returns null when notch UI is inactive or stale. */
-export function resolveEffectiveNotchSelection({ liveNotch, notchSelectedId, selectedItemId, items } = {}) {
-  if (!liveNotch || Boolean(selectedItemId) || !notchSelectedId) return null;
-  return Array.isArray(items) && items.some(item => item.id === notchSelectedId)
-    ? notchSelectedId
-    : null;
-}
-
 /** Return true only for items shown on the physical Touch Bar (matching Swift isolation). */
 export function isPhysicalTouchBarVisibleItem(item) {
   if (!item || Boolean(item.notchZone)) return false;

@@ -207,7 +207,7 @@ export const elementTypes = {
   ramUsage: {
     type: 'ramUsage',
     category: 'plugins',
-    label: 'RAM Usage',
+    label: 'Memory',
     icon: 'memorychip',
     defaultTitle: 'RAM —',
     defaultProps: {},
@@ -297,7 +297,7 @@ export const elementTypes = {
   music: {
     type: 'music',
     category: 'plugins',
-    label: 'Music',
+    label: 'Now Playing',
     icon: '🎵',
     defaultTitle: '',
     defaultProps: {
@@ -335,7 +335,7 @@ export const elementTypes = {
   appBlock: {
     type: 'appBlock',
     category: 'plugins',
-    label: 'App block',
+    label: 'App Block',
     icon: 'rectangle.grid.2x2',
     defaultTitle: '',
     defaultProps: {
@@ -347,7 +347,7 @@ export const elementTypes = {
   windowSnap: {
     type: 'windowSnap',
     category: 'plugins',
-    label: 'Window snap',
+    label: 'Window Snap',
     icon: 'rectangle.split.2x1',
     defaultTitle: '',
     defaultProps: {
@@ -359,7 +359,7 @@ export const elementTypes = {
   micMute: {
     type: 'micMute',
     category: 'plugins',
-    label: 'Mic mute',
+    label: 'Mic Mute',
     icon: 'mic.fill',
     defaultTitle: '',
     defaultProps: {
@@ -369,7 +369,7 @@ export const elementTypes = {
   audioOutput: {
     type: 'audioOutput',
     category: 'plugins',
-    label: 'Audio output',
+    label: 'Sound Output',
     icon: 'airpodspro',
     defaultTitle: '',
     defaultProps: {
@@ -391,7 +391,7 @@ export const elementTypes = {
   notchProfile: {
     type: 'notchProfile',
     category: 'plugins',
-    label: 'Profile pill',
+    label: 'Profile',
     icon: 'person.crop.circle',
     defaultTitle: '',
     defaultProps: {
@@ -401,7 +401,7 @@ export const elementTypes = {
   notchPin: {
     type: 'notchPin',
     category: 'plugins',
-    label: 'Pin notch',
+    label: 'Pin Notch',
     icon: 'pin.fill',
     defaultTitle: '',
     defaultProps: {
@@ -411,7 +411,7 @@ export const elementTypes = {
   notchFileShelf: {
     type: 'notchFileShelf',
     category: 'plugins',
-    label: 'File shelf',
+    label: 'File Shelf',
     icon: 'tray.and.arrow.down.fill',
     defaultTitle: '',
     defaultProps: {
@@ -441,7 +441,7 @@ export const elementTypes = {
   notchMirror: {
     type: 'notchMirror',
     category: 'plugins',
-    label: 'Camera mirror',
+    label: 'Camera Mirror',
     icon: 'web.camera.fill',
     defaultTitle: '',
     defaultProps: {
@@ -461,7 +461,7 @@ export const elementTypes = {
   notchMiniMedia: {
     type: 'notchMiniMedia',
     category: 'plugins',
-    label: 'Mini media',
+    label: 'Mini Media',
     icon: 'playpause.fill',
     defaultTitle: '',
     defaultProps: {
@@ -471,7 +471,7 @@ export const elementTypes = {
   notchRecentTray: {
     type: 'notchRecentTray',
     category: 'plugins',
-    label: 'Recent tray',
+    label: 'Recent Files',
     icon: 'photo.stack',
     defaultTitle: '',
     defaultProps: {
@@ -481,7 +481,7 @@ export const elementTypes = {
   notchAppVolume: {
     type: 'notchAppVolume',
     category: 'plugins',
-    label: 'App mixer',
+    label: 'App Mixer',
     icon: 'slider.horizontal.3',
     defaultTitle: '',
     defaultProps: {
@@ -491,7 +491,7 @@ export const elementTypes = {
   notchKeepAwake: {
     type: 'notchKeepAwake',
     category: 'plugins',
-    label: 'Keep awake',
+    label: 'Keep Awake',
     icon: 'cup.and.saucer.fill',
     defaultTitle: '',
     defaultProps: {
@@ -501,7 +501,7 @@ export const elementTypes = {
   notchRunawayAlert: {
     type: 'notchRunawayAlert',
     category: 'plugins',
-    label: 'CPU guard',
+    label: 'CPU Guard',
     icon: 'flame.fill',
     defaultTitle: '',
     defaultProps: {
@@ -511,7 +511,7 @@ export const elementTypes = {
   notchMeetingMode: {
     type: 'notchMeetingMode',
     category: 'plugins',
-    label: 'Meeting mode',
+    label: 'Meeting Mode',
     icon: 'video.fill',
     defaultTitle: '',
     defaultProps: {
@@ -521,7 +521,7 @@ export const elementTypes = {
   notchColorPicker: {
     type: 'notchColorPicker',
     category: 'plugins',
-    label: 'Color picker',
+    label: 'Color Picker',
     icon: 'eyedropper',
     defaultTitle: '',
     defaultProps: {
@@ -532,7 +532,7 @@ export const elementTypes = {
   notchConvert: {
     type: 'notchConvert',
     category: 'plugins',
-    label: 'Quick convert',
+    label: 'Quick Convert',
     icon: 'arrow.left.arrow.right',
     defaultTitle: '',
     defaultProps: {
@@ -573,7 +573,7 @@ export const elementTypes = {
   pomodoro: {
     type: 'pomodoro',
     category: 'plugins',
-    label: 'Pomodoro',
+    label: 'Focus Timer',
     icon: '🍅',
     defaultTitle: '',
     defaultProps: {
@@ -585,7 +585,7 @@ export const elementTypes = {
   network: {
     type: 'network',
     category: 'plugins',
-    label: 'Network',
+    label: 'Network Speed',
     icon: '📶',
     defaultTitle: '',
     defaultProps: {
@@ -597,7 +597,7 @@ export const elementTypes = {
   upnext: {
     type: 'upnext',
     category: 'plugins',
-    label: 'Up Next (Calendar)',
+    label: 'Up Next',
     icon: '📅',
     defaultTitle: '',
     defaultProps: {

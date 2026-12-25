@@ -105,6 +105,33 @@ final class StudioPositionedView: NSView {
         fixedContentMinimumWidths[index] = max(24,width)
         needsLayout = true
     }
+    /// Set by the notch in pieces: one frame per subview, in the same order.
+    /// `nil` goes back to the saved positions.
+    var tileFrames: [NSRect]? { didSet { if tileFrames != oldValue { needsLayout = true } } }
+
+    /// The order the user sees, left to right.
+    /// Without positions set by hand, the saved order is the order: a crowded row's
+    /// left, center and right groups can overlap, so their x alone would mix them up.
+    var isPlacedByHand = true
+    var visualOrder: [Int] {
+        guard isPlacedByHand else { return Array(subviews.indices) }
+        return subviews.indices.sorted { a, b in
+            let x = controlFrames.indices.contains(a) ? controlFrames[a].minX : 0
+            let y = controlFrames.indices.contains(b) ? controlFrames[b].minX : 0
+            return x == y ? a < b : x < y
+        }
+    }
+
+    /// Where each control sits in the saved 1085-unit layout.
+    func savedFrame(at index: Int) -> CGRect? { controlFrames.indices.contains(index) ? controlFrames[index] : nil }
+
+    /// The width a Dock, slider or dial wants in the notch.
+    func naturalWidth(at index: Int) -> CGFloat? {
+        if let dock = autoResizingDocks[index] { return dock.naturalContentWidth }
+        guard controlFrames.indices.contains(index) else { return nil }
+        return max(controlFrames[index].width, fixedContentMinimumWidths[index] ?? 0)
+    }
+
     struct MinimumWidthEntry {
         let frame: NSRect
         let minimumWidth: CGFloat
@@ -310,6 +337,14 @@ final class StudioPositionedView: NSView {
 
     override func layout() {
         super.layout()
+        if let tileFrames, tileFrames.count == subviews.count {
+            for (index, (view, frame)) in zip(subviews, tileFrames).enumerated() {
+                view.translatesAutoresizingMaskIntoConstraints = true
+                view.frame = frame
+                autoResizingDocks[index]?.fitContent(to: frame.width)
+            }
+            return
+        }
         let scale = max(0.01, bounds.width/StudioLayout.width)
         var preferredWidths = contentWidthItems.mapValues { $0.studioNaturalContentWidth / scale }
         for (index, dock) in autoResizingDocks {

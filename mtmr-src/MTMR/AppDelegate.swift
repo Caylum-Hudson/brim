@@ -21,7 +21,7 @@ enum BrimIcon {
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var isBlockedApp: Bool = false
     private var mainTouchBarToggle: NSMenuItem?
@@ -29,6 +29,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
 
     func applicationDidFinishLaunching(_: Notification) {
+        // The launch event is only available here.
+        let launchEvent = NSAppleEventManager.shared().currentAppleEvent
+        let openedAtLogin = launchEvent?.eventID == kAEOpenApplication
+            && launchEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         NSLog("MTMR 2026: App Starting Up...")
         _ = BrimActivityGate.shared
         if CommandLine.arguments.contains("--show-simulator") {
@@ -69,31 +73,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         PomodoroTimerCoordinator.shared.refreshMenuBarStatus()
-        let mainMenu = NSMenu()
-        let appMenu = NSMenu(title:"Brim")
-        appMenu.addItem(withTitle:"Open Studio",action:#selector(openDesigner(_:)),keyEquivalent:"0").target = self
-        let touchBarToggle = NSMenuItem(title:"",action:#selector(toggleCustomTouchBar(_:)),keyEquivalent:"")
-        touchBarToggle.target = self
-        appMenu.addItem(touchBarToggle)
-        mainTouchBarToggle = touchBarToggle
-        let services = NSMenuItem(title:"Services",action:nil,keyEquivalent:"")
-        services.submenu = NSMenu(title:"Services")
-        appMenu.addItem(withTitle:"Keyboard Control Permission…",action:#selector(openKeyboardPermissionSettings(_:)),keyEquivalent:"").target = self
-        appMenu.addItem(services)
-        NSApp.servicesMenu = services.submenu
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle:"Quit Brim",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
-        let appEntry = NSMenuItem(title:"Brim",action:nil,keyEquivalent:"")
-        appEntry.submenu = appMenu
-        mainMenu.addItem(appEntry)
-        let editMenu = NSMenu(title:"Edit")
-        for (title, selector, key) in [("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
-            editMenu.addItem(withTitle:title,action:Selector(selector),keyEquivalent:key)
-        }
-        let editEntry = NSMenuItem(title:"Edit",action:nil,keyEquivalent:"")
-        editEntry.submenu = editMenu
-        mainMenu.addItem(editEntry)
-        NSApp.mainMenu = mainMenu
+        installMainMenu()
         createMenu()
         NSLog("MTMR 2026: Menu Created.")
 
@@ -114,13 +94,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIsBlockedApp), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIsBlockedApp), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIsBlockedApp), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        // 6. Auto-open the Designer window on launch
-        DispatchQueue.main.async {
-            NSLog("MTMR 2026: Opening Designer window...")
-            DesignerWindowController.shared.showWindow()
+        TouchBarController.runsLiveWidgets = true
+
+        // 6. Open Studio when the user opens Brim, but stay out of the way at login.
+        if !openedAtLogin {
+            DispatchQueue.main.async {
+                DesignerWindowController.shared.showWindow()
+            }
         }
 
         NSLog("MTMR 2026: Startup complete.")
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let studio = DesignerWindowController.shared
+        guard studio.hasUnsavedChanges else { return .terminateNow }
+        studio.showWindow()
+        studio.confirmDiscardingChanges { sender.reply(toApplicationShouldTerminate: $0) }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_: Notification) {
@@ -144,6 +135,100 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openDesigner(_: Any?) {
         DesignerWindowController.shared.showWindow()
+    }
+
+    @objc func openSettings(_: Any?) { DesignerWindowController.shared.showWindow(tab: "Settings") }
+    @objc func openHelp(_: Any?) { DesignerWindowController.shared.showWindow(tab: "Tips") }
+    @objc func openGitHub(_: Any?) { NSWorkspace.shared.open(URL(string: "https://github.com/Caylum-Hudson/brim")!) }
+    @objc func applyChanges(_: Any?) { DesignerWindowController.shared.save() }
+    @objc func undoChange(_: Any?) { undoOrRedo("undo:") }
+    @objc func redoChange(_: Any?) { undoOrRedo("redo:") }
+
+    private func undoOrRedo(_ action: String) {
+        if DesignerWindowController.shared.isKeyWindow {
+            DesignerWindowController.shared.undo(redo: action == "redo:")
+        } else {
+            NSApp.sendAction(Selector(action), to: nil, from: nil)
+        }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(applyChanges(_:)):
+            return DesignerWindowController.shared.isKeyWindow && DesignerWindowController.shared.canSave
+        case #selector(undoChange(_:)):
+            return DesignerWindowController.shared.isKeyWindow || NSApp.target(forAction: Selector(("undo:"))) != nil
+        case #selector(redoChange(_:)):
+            return DesignerWindowController.shared.isKeyWindow || NSApp.target(forAction: Selector(("redo:"))) != nil
+        default:
+            return true
+        }
+    }
+
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+        func submenu(_ title: String) -> NSMenu {
+            let menu = NSMenu(title: title)
+            let entry = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            entry.submenu = menu
+            mainMenu.addItem(entry)
+            return menu
+        }
+        @discardableResult
+        func add(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil, to menu: NSMenu) -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = target
+            return item
+        }
+
+        let app = submenu("Brim")
+        add("About Brim", #selector(showAbout(_:)), target: self, to: app)
+        app.addItem(.separator())
+        add("Settings…", #selector(openSettings(_:)), ",", target: self, to: app)
+        app.addItem(.separator())
+        mainTouchBarToggle = add("", #selector(toggleCustomTouchBar(_:)), target: self, to: app)
+        add("Keyboard Control Permission…", #selector(openKeyboardPermissionSettings(_:)), target: self, to: app)
+        app.addItem(.separator())
+        let services = NSMenu(title: "Services")
+        app.addItem(withTitle: "Services", action: nil, keyEquivalent: "").submenu = services
+        NSApp.servicesMenu = services
+        app.addItem(.separator())
+        add("Hide Brim", #selector(NSApplication.hide(_:)), "h", to: app)
+        add("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], to: app)
+        add("Show All", #selector(NSApplication.unhideAllApplications(_:)), to: app)
+        app.addItem(.separator())
+        add("Quit Brim", #selector(NSApplication.terminate(_:)), "q", to: app)
+
+        let file = submenu("File")
+        add("Open Studio", #selector(openDesigner(_:)), "0", target: self, to: file)
+        file.addItem(.separator())
+        add("Close Window", #selector(NSWindow.performClose(_:)), "w", to: file)
+        add("Apply", #selector(applyChanges(_:)), "s", target: self, to: file)
+
+        let edit = submenu("Edit")
+        add("Undo", #selector(undoChange(_:)), "z", target: self, to: edit)
+        add("Redo", #selector(redoChange(_:)), "z", [.command, .shift], target: self, to: edit)
+        edit.addItem(.separator())
+        for (title, selector, key) in [("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            add(title, Selector(selector), key, to: edit)
+        }
+
+        let view = submenu("View")
+        add("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control], to: view)
+
+        let window = submenu("Window")
+        add("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", to: window)
+        add("Zoom", #selector(NSWindow.performZoom(_:)), to: window)
+        window.addItem(.separator())
+        add("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), to: window)
+        NSApp.windowsMenu = window
+
+        let help = submenu("Help")
+        add("Brim Tips", #selector(openHelp(_:)), "?", target: self, to: help)
+        add("Brim on GitHub", #selector(openGitHub(_:)), target: self, to: help)
+        NSApp.helpMenu = help
+        NSApp.mainMenu = mainMenu
     }
 
     @objc func showAbout(_: Any?) {
@@ -269,16 +354,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let touchBarToggle = NSMenuItem(title: toggleTitle, action: #selector(toggleCustomTouchBar(_:)), keyEquivalent: "")
         touchBarToggle.target = self
         menu.addItem(touchBarToggle)
-        menu.addItem(withTitle: "Open Studio", action: #selector(openDesigner(_:)), keyEquivalent: "D")
+        menu.addItem(withTitle: "Open Studio", action: #selector(openDesigner(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings(_:)), keyEquivalent: ",")
         menu.addItem(.separator())
 
-        let startAtLogin = NSMenuItem(title: "Start at login", action: #selector(toggleStartAtLogin(_:)), keyEquivalent: "L")
+        let startAtLogin = NSMenuItem(title: "Start at Login", action: #selector(toggleStartAtLogin(_:)), keyEquivalent: "")
         startAtLogin.state = SMAppService.mainApp.status == .enabled ? .on : .off
 
         if isOnScreenMode {
             menu.addItem(startAtLogin)
         } else {
-            let toggleBlackList = NSMenuItem(title: "Use native bar in current app", action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
+            let toggleBlackList = NSMenuItem(title: "Use Native Bar in Current App", action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
             toggleBlackList.state = isBlockedApp ? .on : .off
 
             let keepControlStrip = NSMenuItem(title: "Keep macOS Control Strip", action: #selector(toggleControlStrip(_:)), keyEquivalent: "T")
@@ -287,7 +373,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let hapticFeedback = NSMenuItem(title: "Haptic Feedback", action: #selector(toggleHapticFeedback(_:)), keyEquivalent: "H")
             hapticFeedback.state = AppSettings.hapticFeedbackState ? .on : .off
 
-            let multitouchGestures = NSMenuItem(title: "Volume/Brightness gestures", action: #selector(toggleMultitouch(_:)), keyEquivalent: "")
+            let multitouchGestures = NSMenuItem(title: "Volume and Brightness Gestures", action: #selector(toggleMultitouch(_:)), keyEquivalent: "")
             multitouchGestures.state = AppSettings.multitouchGestures ? .on : .off
 
             let settingSeparator = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")

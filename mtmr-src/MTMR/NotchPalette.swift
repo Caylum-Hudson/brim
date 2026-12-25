@@ -1,20 +1,23 @@
 import AppKit
 
 /// Only the names of bundled palettes cross the editor bridge. The physical
-/// Touch Bar keeps its own button colours, including user-defined overrides.
+/// Touch Bar keeps its own button colors, including user-defined overrides.
 struct NotchPalette: Decodable {
     let id: String
     let rim: NSColor
     let wing: NSColor
     let end: NSColor
+    let pieces: NotchPieceColors
 
-    private enum CodingKeys: CodingKey { case id, rim, wing, end, nativeWing, nativeWingEnd }
+    private enum CodingKeys: CodingKey {
+        case id, rim, wing, end, nativeWing, nativeWingEnd, pieceLeft, pieceMiddle, pieceRight, pieceRightRim
+    }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
         func color(_ key: CodingKeys) throws -> NSColor {
             guard let color = try values.decode(String.self, forKey: key).studioColor else {
-                throw DecodingError.dataCorruptedError(forKey: key, in: values, debugDescription: "Invalid palette colour")
+                throw DecodingError.dataCorruptedError(forKey: key, in: values, debugDescription: "Invalid palette color")
             }
             return color
         }
@@ -26,6 +29,18 @@ struct NotchPalette: Decodable {
         let decodedNativeWingEnd = try values.decodeIfPresent(String.self, forKey: .nativeWingEnd)?.studioColor
         wing = decodedNativeWing ?? refined.wing
         end = decodedNativeWingEnd ?? refined.end
+        func pair(_ key: CodingKeys, fallback: [NSColor]) throws -> [NSColor] {
+            let colors = try values.decodeIfPresent([String].self, forKey: key)?.compactMap(\.studioColor) ?? []
+            return colors.count == 2 ? colors : fallback
+        }
+        pieces = NotchPieceColors(
+            left: try pair(.pieceLeft, fallback: [wing, .black]),
+            middle: try pair(.pieceMiddle, fallback: [.black, .black]),
+            right: try pair(.pieceRight, fallback: [.black, end]),
+            leftRim: rim.withAlphaComponent(0.42),
+            middleRim: NSColor(white: 1, alpha: 0.26),
+            rightRim: (try values.decodeIfPresent(String.self, forKey: .pieceRightRim)?.studioColor ?? rim).withAlphaComponent(0.42)
+        )
     }
 
     private static func hexColor(_ hex: UInt32) -> NSColor {
@@ -57,6 +72,9 @@ struct NotchPalette: Decodable {
         let refined = Self.refinedWingColors(for: "tide", fallbackWing: .systemTeal, fallbackEnd: .systemIndigo)
         wing = refined.wing
         end = refined.end
+        pieces = NotchPieceColors(left: [wing, .black], middle: [.black, .black], right: [.black, end],
+                                  leftRim: rim.withAlphaComponent(0.42), middleRim: NSColor(white: 1, alpha: 0.26),
+                                  rightRim: rim.withAlphaComponent(0.42))
     }
 
     static let all: [NotchPalette] = {
@@ -68,7 +86,7 @@ struct NotchPalette: Decodable {
         return colors
     }()
 
-    // Older workspaces only store hex colours. Match the editor on startup,
+    // Older workspaces only store hex colors. Match the editor on startup,
     // including when Brim launches at login with no editor window.
     static func resolve(_ settings: [String:Any]?) -> NotchPalette {
         if let id = settings?["palette"] as? String, let choice = all.first(where: { $0.id == id }) { return choice }

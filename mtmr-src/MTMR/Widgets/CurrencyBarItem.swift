@@ -10,6 +10,12 @@ import Cocoa
 import CoreLocation
 
 class CurrencyBarItem: CustomButtonTouchBarItem {
+    override var notchReadout: NotchReadout {
+        var readout = baseReadout()
+        readout.kind = .value(title.trimmingCharacters(in: .whitespaces))
+        return readout
+    }
+
     private let activity: NSBackgroundActivityScheduler
     private var prefix: String
     private var postfix: String

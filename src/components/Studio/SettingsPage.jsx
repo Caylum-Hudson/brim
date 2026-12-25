@@ -1,0 +1,141 @@
+import {useRef, useState} from 'react';
+import {getPermissionLabel} from '../../data/controlAvailability';
+import {paletteTokens, palettes} from '../../utils/themeTokens.js';
+import DeveloperMode from '../DeveloperMode';
+import {KeyboardScene, NotchScene} from '../Notch/Scene';
+import StudioIcon from '../StudioIcon';
+
+const SECTIONS = ['Appearance', 'Notch', 'Touch Bar', 'Permissions', 'Backup'];
+const PICTURE = {left: ['notchPin', 'notchMirror'], main: ['music', 'pomodoro', 'notchKeepAwake', 'battery'], right: ['notchFileShelf', 'notchAirDrop']};
+const LOOKS = [['dials', 'Dials'], ['blocks', 'Color Blocks'], ['classic', 'Classic']];
+const SHAPES = [['auto', 'Automatic'], ['notch', 'Attached'], ['pill', 'Floating Pill']];
+const HOTKEYS = [['optionShiftT', '⌥⇧T'], ['optionSpace', '⌥Space'], ['controlSpace', '⌃Space'], ['commandShiftB', '⌘⇧B'], ['off', 'None']];
+
+function Row({label, note, children}) {
+  return <label className="setting"><span>{label}{note && <small>{note}</small>}</span>{children}</label>;
+}
+const Switch = props => <input type="checkbox" role="switch" {...props}/>;
+function Pictures({label, className = '', options, value, onChange, disabled, picture}) {
+  return <div className={'pictures ' + className} role="group" aria-label={label}>
+    {options.map(([id, name, note]) => <button type="button" key={id} aria-pressed={value === id} disabled={disabled} onClick={() => onChange(id)}>
+      {picture(id)}<span className="picture-name">{value === id && <StudioIcon name="check" size={15}/>}{name}</span>{note && <small>{note}</small>}
+    </button>)}
+  </div>;
+}
+
+export default function SettingsPage({
+  version, native, palette, savedPaletteId, onPalette, glass, onGlass, motion, onMotion,
+  notchOn, onNotch, busy, ready, prefs, onPrefs, deviceMode, onDevice, enabled, onEnabled, showNotchFeatures, onShowNotchFeatures,
+  keepControlStrip, controlStripBusy, onControlStrip, onControlStripSettings, nativeBarApps, onAddNativeApp, onRemoveNativeApp,
+  keyboardAccess, eventPostingAllowed, onReviewAccess, onRecheckAccess, onExport, onImport,
+}) {
+  const [current, setCurrent] = useState(SECTIONS[0]);
+  const pageRef = useRef(null);
+  const importRef = useRef(null);
+  const jumping = useRef(null);
+  const go = name => {
+    setCurrent(name);
+    // Scrolling there passes other sections, which must not light up on the way.
+    clearTimeout(jumping.current);
+    jumping.current = setTimeout(() => { jumping.current = null; }, 700);
+    pageRef.current.querySelector(`[data-section="${name}"]`)?.scrollIntoView({block: 'start', behavior: motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  };
+  const follow = event => {
+    if (jumping.current) return;
+    const page = event.currentTarget;
+    const top = page.getBoundingClientRect().top + 90;
+    const passed = [...page.querySelectorAll('[data-section]')].filter(node => node.getBoundingClientRect().top <= top);
+    const atEnd = page.scrollTop + page.clientHeight >= page.scrollHeight - 4 && page.scrollTop > 0;
+    setCurrent(atEnd ? SECTIONS.at(-1) : passed.at(-1)?.dataset.section || SECTIONS[0]);
+  };
+  const isNotch = prefs.mode === 'notch';
+  return <main className="settings-page">
+    <nav className="settings-nav" aria-label="Settings sections">
+      <h1>Settings</h1>
+      {SECTIONS.map(name => <button type="button" key={name} aria-current={current === name ? 'true' : undefined} onClick={() => go(name)}><StudioIcon name={name} size={19}/>{name}</button>)}
+      <small>Brim {version}</small>
+    </nav>
+    <div className="settings-scroll" ref={pageRef} onScroll={follow}>
+      <section className="glass" data-section="Appearance" aria-label="Appearance">
+        <div className="section-head"><h2>Appearance</h2>{palette.id !== savedPaletteId && <span className="note-pill" role="status">Previewing {palette.name}</span>}</div>
+        <div className="pictures theme-presets" role="group" aria-label="Colors">
+          {palettes.map(option => <button type="button" key={option.id} aria-pressed={palette.id === option.id} onClick={() => onPalette(option)}>
+            <span data-palette={option.id} style={paletteTokens(option)}><NotchScene {...PICTURE} look={prefs.notchLook}/></span>
+            <span className="picture-name">{palette.id === option.id && <StudioIcon name="check" size={15}/>}{option.name}</span>
+          </button>)}
+        </div>
+        <Row label="Liquid Glass" note="See the background through panels"><Switch checked={glass} onChange={event => onGlass(event.target.checked)}/></Row>
+        <Row label="Subtle animation"><Switch checked={motion !== 'off'} onChange={event => onMotion(event.target.checked ? 'subtle' : 'off')}/></Row>
+      </section>
+
+      <section className="glass" data-section="Notch" aria-label="Notch">
+        <div className="section-head"><h2>Notch</h2>{native && <Switch aria-label="Notch" checked={notchOn} disabled={busy || !ready} onChange={event => onNotch(event.target.checked)}/>}</div>
+        {!native ? <p className="setting-note">Open Brim on your Mac to change how the notch looks and opens.</p> : !notchOn
+          ? <p className="setting-note">The notch is off. Your layouts are saved for when you turn it on.</p> : <>
+          {isNotch && <>
+            <h3>Look</h3>
+            <Pictures label="Look" options={LOOKS} value={prefs.notchLook} disabled={busy} onChange={notchLook => onPrefs({notchLook})}
+              picture={look => <NotchScene {...PICTURE} look={look}/>}/>
+            <h3>Shape</h3>
+            <Pictures label="Shape" className="shapes" options={SHAPES} value={prefs.notchStyle} disabled={busy} onChange={notchStyle => onPrefs({notchStyle})}
+              picture={shape => <span className="shape-picture" data-shape={shape} aria-hidden="true"><i/>{shape === 'auto' && <i/>}</span>}/>
+            <p className="setting-note">Automatic attaches to your MacBook’s camera and floats on other screens.</p>
+          </>}
+          <Row label="Show widgets"><select value={prefs.mode} disabled={busy} onChange={event => onPrefs({mode: event.target.value})}>
+            <option value="notch">Beside the camera</option><option value="bottom">On a bar above the Dock</option>
+          </select></Row>
+          {isNotch && <>
+            <Row label="Opens when you"><select value={prefs.trigger} disabled={busy} onChange={event => onPrefs({trigger: event.target.value})}>
+              <option value="hover">Move up, click or use the shortcut</option><option value="click">Click or use the shortcut</option><option value="hotkey">Use the shortcut</option>
+            </select></Row>
+            <Row label="Shortcut"><select value={prefs.hotkey} disabled={busy} onChange={event => onPrefs({hotkey: event.target.value})}>
+              {HOTKEYS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select></Row>
+            <Row label="Close after a click"><Switch checked={prefs.hideAfterTap} disabled={busy} onChange={event => onPrefs({hideAfterTap: event.target.checked})}/></Row>
+            <Row label="Hide in full screen" note="Stays out of the way of games and videos"><Switch checked={prefs.hideInFullScreen} disabled={busy} onChange={event => onPrefs({hideInFullScreen: event.target.checked})}/></Row>
+          </>}
+        </>}
+      </section>
+
+      <section className="glass" data-section="Touch Bar" aria-label="Touch Bar">
+        <div className="section-head"><h2>Touch Bar</h2>{native && deviceMode === 'touchbar' && <Switch aria-label="Touch Bar" checked={enabled} disabled={busy || !ready} onChange={event => onEnabled(event.target.checked)}/>}</div>
+        <Pictures label="This Mac has" className="devices settings-device-grid" options={[['notch', 'Mac with a notch'], ['touchbar', 'Mac with a Touch Bar']]} value={deviceMode} onChange={onDevice}
+          picture={id => id === 'notch' ? <NotchScene {...PICTURE} look={prefs.notchLook}/> : <KeyboardScene main={['escape', 'music', 'pomodoro', 'battery', 'brightness', 'volume']}/>}/>
+        {deviceMode === 'touchbar' && <>
+          <Row label="Show notch widgets" note="Edit what sits beside the camera too"><Switch checked={showNotchFeatures} onChange={event => onShowNotchFeatures(event.target.checked)}/></Row>
+          <Row label="Keep Apple’s Control Strip" note="Brightness, volume and Siri stay at the right edge in every layout"><Switch checked={keepControlStrip} disabled={controlStripBusy} onChange={event => onControlStrip(event.target.checked)}/></Row>
+          {native && <div className="setting"><span>Control Strip buttons</span><button type="button" className="quiet" onClick={onControlStripSettings}>Open Keyboard Settings…</button></div>}
+          <h3>Apps that keep their own Touch Bar</h3>
+          {native ? <>
+            {nativeBarApps.map(entry => <div className="setting" key={entry.bundleId}><span>{entry.name}</span>
+              <button type="button" className="quiet" onClick={() => onRemoveNativeApp(entry.bundleId)}>Remove</button></div>)}
+            {!nativeBarApps.length && <p className="setting-note">None yet. Brim shows your layout in every app.</p>}
+            <button type="button" className="quiet" onClick={onAddNativeApp}>Choose App…</button>
+          </> : <p className="setting-note">Open Brim on your Mac to choose apps.</p>}
+        </>}
+      </section>
+
+      <section className="glass" data-section="Permissions" aria-label="Permissions">
+        <div className="section-head"><h2>Permissions</h2></div>
+        <div className="setting"><span>Accessibility<small>Lets buttons press keys, play media and move windows, and shows the notch where your menu bar icons are so it never covers them</small></span><strong data-granted={keyboardAccess === true || undefined}>{getPermissionLabel(keyboardAccess)}</strong></div>
+        <div className="setting"><span>Keyboard events</span><strong data-granted={eventPostingAllowed === true || undefined}>{getPermissionLabel(eventPostingAllowed)}</strong></div>
+        {native && <div className="setting-actions">
+          <button type="button" className="quiet" onClick={onReviewAccess}>Open Accessibility Settings…</button>
+          <button type="button" className="quiet" onClick={onRecheckAccess}>Check Again</button>
+        </div>}
+        <h3>Shortcut buttons</h3>
+        <DeveloperMode/>
+      </section>
+
+      <section className="glass" data-section="Backup" aria-label="Backup">
+        <div className="section-head"><h2>Backup</h2></div>
+        <p className="setting-note">Save your layouts and colors to a file, or bring them in from another Mac. Starred widgets and hidden packs stay on this Mac.</p>
+        <div className="setting-actions">
+          <button type="button" className="quiet" onClick={onExport}>Export…</button>
+          <button type="button" className="quiet" onClick={() => importRef.current.click()}>Import…</button>
+        </div>
+        <input ref={importRef} hidden type="file" accept=".json" aria-label="Backup file" onChange={onImport}/>
+      </section>
+    </div>
+  </main>;
+}
