@@ -2513,7 +2513,7 @@
         tbAwakeBtn?.addEventListener('click', () => {
           const on = tbAwakeBtn.classList.toggle('tb-awake-on');
           tbAwakeTxt.textContent = on ? '60m' : 'Awake';
-          tbStatus.textContent = on ? 'Keep Awake active (60m) via native IOPMAssertion' : 'Keep Awake off — normal Mac sleep restored';
+          tbStatus.textContent = on ? 'Keep Awake active (60m), even if Brim closes' : 'Keep Awake off — normal Mac sleep restored';
         });
         document.getElementById('tbStripBtn')?.addEventListener('click', () => {
           tbStatus.textContent = 'Apple macOS Control Strip stays expandable on the right edge';

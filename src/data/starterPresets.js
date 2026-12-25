@@ -9,7 +9,7 @@ export const STARTER_PRESETS = [
     name: 'Minimalist',
     tagline: 'Files, music, sound and clock. The everyday essentials.',
     touchBarTagline: 'Music, sound output, battery and clock. The everyday essentials.',
-    badge: 'Zero permissions',
+    badge: 'Everyday basics',
     icons: ['notchFileShelf', 'music', 'audioOutput', 'timeButton'],
     touchBarIcons: ['music', 'audioOutput', 'battery', 'timeButton'],
   },

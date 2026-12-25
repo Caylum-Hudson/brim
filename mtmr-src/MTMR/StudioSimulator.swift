@@ -1993,7 +1993,7 @@ final class StudioSimulator: NSPanel {
     /// is showing an edit, a press selects the widget there and never runs it.
     func selectsInsteadOfActing(_ view: NSView) -> Bool {
         guard isPreviewOnlyMode else { return false }
-        if heldOpenForStudio, let hit = TouchBarController.shared.studioIdentity(for: view) {
+        if heldOpenForStudio, !isLookOnly, let hit = TouchBarController.shared.studioIdentity(for: view) {
             highlightStudioSelection(hit.studioId)
             onStudioNotchEvent?(["type": "select", "studioId": hit.studioId])
         }

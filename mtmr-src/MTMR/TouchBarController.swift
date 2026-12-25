@@ -469,7 +469,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     /// Clipboard history and Keep Awake outlive layout changes. This stops them
     /// once neither the current layout nor any saved one includes their widget.
-    private func syncLiveWidgets() {
+    func syncLiveWidgets() {
         guard Self.runsLiveWidgets else { return }
         var showsClipboard = false
         var showsKeepAwake = false
@@ -483,7 +483,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         } else {
             NotchClipboardHistory.shared.stopWatching(forgetting: !usesClipboard)
         }
-        if !showsKeepAwake, !StudioStore.shared.savedLayoutsContain("notchKeepAwake") {
+        if showsKeepAwake {
+            if !isLoadingEditorPreview, !isPreviewingEditorLayout { KeepAwakeSession.shared.widgetDidAppear() }
+        } else if !StudioStore.shared.savedLayoutsContain("notchKeepAwake") {
             KeepAwakeSession.shared.widgetWasRemoved()
         }
     }

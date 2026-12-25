@@ -95,6 +95,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIsBlockedApp), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIsBlockedApp), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         TouchBarController.runsLiveWidgets = true
+        TouchBarController.shared.syncLiveWidgets()
 
         // 6. Open Studio when the user opens Brim, but stay out of the way at login.
         if !openedAtLogin {

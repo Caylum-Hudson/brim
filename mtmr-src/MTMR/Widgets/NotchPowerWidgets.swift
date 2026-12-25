@@ -5,7 +5,7 @@
 //  High-utility native macOS widgets for Brim:
 //  1. NotchRecentTrayBarItem  — Recent Screenshots & Downloads Tray (drag-out, Copy, OCR, AirDrop, Trash)
 //  2. NotchAppVolumeBarItem   — Per-App Volume Mixer (Master + Scriptable Apps + macOS 14.2+ CoreAudio Process Taps)
-//  3. NotchKeepAwakeBarItem   — Keep Mac Awake (native IOPMAssertion Caffeine with timer)
+//  3. NotchKeepAwakeBarItem   — Keep Mac Awake (timer, low-battery and app rules; the session itself is in KeepAwakeProcess)
 //  4. NotchRunawayAlertBarItem — Smart Runaway-App Monitor (native Darwin proc_pidinfo + Quit / Force Quit)
 //
 
@@ -15,7 +15,6 @@ import Cocoa
 import CoreAudio
 import Darwin
 import IOKit.ps
-import IOKit.pwr_mgt
 import Vision
 
 // MARK: - Shared Styling Helpers
@@ -3692,23 +3691,22 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
     }
 }
 
-// MARK: - 3. Keep Awake / Caffeine (Native IOPMAssertion, 0% Idle CPU)
+// MARK: - 3. Keep Awake / Caffeine
 
-/// Owns the sleep assertion so a session outlives the widget that started it.
-/// Widgets are rebuilt whenever a layout is applied or the front app changes.
+/// Starts, finds and stops the Keep Awake session, which runs in its own process
+/// so it outlives both the widget that started it and Brim itself.
 final class KeepAwakeSession {
     static let shared = KeepAwakeSession()
     static let didChangeNotification = Notification.Name("BrimKeepAwakeSessionDidChange")
     static let stopAtLowBatteryKey = "brim.keepAwake.stopAtLowBattery"
     static let watchAppBundleIDKey = "brim.keepAwake.watchAppBundleID"
-    private static let lowBatteryShutoffPercent = 20
 
-    private var assertionID: IOPMAssertionID = 0
-    private(set) var isAwakeActive = false
-    private(set) var activeDurationMinutes: Int?
-    private(set) var expiresAt: Date?
+    private var process: KeepAwakeProcess?
+    private var processExit: DispatchSourceProcess?
+    var isAwakeActive: Bool { process != nil }
+    var activeDurationMinutes: Int? { process?.rules.minutes }
+    var expiresAt: Date? { process?.rules.end }
     private(set) var lowBatteryStatusMessage: String?
-    private var activatedByWatchedApp = false
     private var isInUse = false
     private var countdownTimer: Timer?
     private var batteryRunLoopSource: CFRunLoopSource?
@@ -3723,6 +3721,7 @@ final class KeepAwakeSession {
             } else {
                 stopBatteryMonitoring()
             }
+            updateRules()
             notifyChange()
         }
     }
@@ -3737,18 +3736,13 @@ final class KeepAwakeSession {
             let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             UserDefaults.standard.set(trimmed.isEmpty ? nil : trimmed, forKey: Self.watchAppBundleIDKey)
             syncWatchedAppRule(previousBundleID: previous)
+            updateRules()
             notifyChange()
         }
     }
 
     private init() {
-        NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.deactivate()
-        }
+        reconnect()
 
         let wnc = NSWorkspace.shared.notificationCenter
         wnc.addObserver(
@@ -3783,7 +3777,8 @@ final class KeepAwakeSession {
         }
     }
 
-    /// Called when a Keep Awake widget appears in the layout.
+    /// Called when a layout in use has the widget. Never for one being edited, tried
+    /// or carried in Studio, which must not start anything.
     func widgetDidAppear() {
         // Only the first appearance applies the app rule, so a rebuild never
         // restarts a session the user has just turned off.
@@ -3795,7 +3790,7 @@ final class KeepAwakeSession {
     /// Called once no layout contains the widget, so the Mac is never kept
     /// awake without a visible way to stop it.
     func widgetWasRemoved() {
-        guard isInUse else { return }
+        guard isInUse || isAwakeActive else { return }
         isInUse = false
         deactivate()
     }
@@ -3809,9 +3804,62 @@ final class KeepAwakeSession {
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
+    /// Picks up a session an earlier Brim left running, or the reason it ended.
+    private func reconnect() {
+        let running = KeepAwakeProcess.running()
+        running.dropFirst().forEach { $0.stop() }
+        if let session = running.first {
+            follow(session)
+            updateRules()
+        } else {
+            readLowBatteryNote()
+        }
+    }
+
+    private func follow(_ session: KeepAwakeProcess) {
+        processExit?.cancel()
+        countdownTimer?.invalidate()
+        countdownTimer = nil
+        process = session
+        let exit = DispatchSource.makeProcessSource(identifier: session.pid, eventMask: .exit, queue: .main)
+        exit.setEventHandler { [weak self] in
+            session.stop()
+            guard let self, self.process == session else { return }
+            self.deactivate(notify: false)
+            self.readLowBatteryNote()
+            self.notifyChange()
+        }
+        exit.resume()
+        processExit = exit
+        if session.rules.end != nil {
+            let timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+                self?.checkCountdown()
+            }
+            timer.tolerance = 5
+            countdownTimer = timer
+        }
+        if stopAtLowBattery { startBatteryMonitoring() }
+    }
+
+    /// The session carries its own copy of the rules, so a changed rule needs a new process.
+    private func updateRules() {
+        guard let old = process else { return }
+        var rules = old.rules
+        rules.stopsAtLowBattery = stopAtLowBattery
+        rules.watchedApp = watchedAppBundleID
+        guard rules != old.rules, let new = KeepAwakeProcess.start(rules) else { return }
+        follow(new)
+        old.stop()
+    }
+
+    private func readLowBatteryNote() {
+        guard let percent = KeepAwakeProcess.takeLowBatteryNote() else { return }
+        lowBatteryStatusMessage = "Auto-stopped at \(percent)% battery"
+    }
+
     private func syncWatchedAppRule(previousBundleID: String? = nil) {
         let current = watchedAppBundleID
-        if previousBundleID != current, activatedByWatchedApp, isAwakeActive {
+        if previousBundleID != current, process?.rules.startedByWatchedApp == true {
             let newAppRunning = current.map { target in
                 NSWorkspace.shared.runningApplications.contains {
                     $0.bundleIdentifier == target && !$0.isTerminated
@@ -3859,7 +3907,7 @@ final class KeepAwakeSession {
         guard isAwakeActive, stopAtLowBattery else { return }
         guard let info = Self.currentBatteryState(),
               info.isOnBattery,
-              info.percent <= Self.lowBatteryShutoffPercent else { return }
+              info.percent <= KeepAwakeProcess.lowBatteryPercent else { return }
         lowBatteryStatusMessage = "Auto-stopped at \(info.percent)% battery"
         deactivate()
     }
@@ -3892,39 +3940,21 @@ final class KeepAwakeSession {
         if stopAtLowBattery,
            let info = Self.currentBatteryState(),
            info.isOnBattery,
-           info.percent <= Self.lowBatteryShutoffPercent {
+           info.percent <= KeepAwakeProcess.lowBatteryPercent {
             lowBatteryStatusMessage = "Auto-stopped at \(info.percent)% battery"
             notifyChange()
             return false
         }
-        let reason = "Brim Keep Awake active" as CFString
-        var newID: IOPMAssertionID = 0
-        let status = IOPMAssertionCreateWithName(
-            kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-            IOPMAssertionLevel(kIOPMAssertionLevelOn),
-            reason,
-            &newID
+        _ = KeepAwakeProcess.takeLowBatteryNote()
+        let minutes = max(0, durationMinutes ?? 0)
+        let rules = KeepAwakeProcess.Rules(
+            end: minutes > 0 ? Date().addingTimeInterval(TimeInterval(minutes * 60)) : nil,
+            minutes: minutes,
+            stopsAtLowBattery: stopAtLowBattery,
+            watchedApp: watchedAppBundleID,
+            startedByWatchedApp: fromWatchedApp
         )
-        guard status == kIOReturnSuccess else { return false }
-        assertionID = newID
-        isAwakeActive = true
-        activatedByWatchedApp = fromWatchedApp
-        if let mins = durationMinutes, mins > 0 {
-            activeDurationMinutes = mins
-            expiresAt = Date().addingTimeInterval(TimeInterval(mins * 60))
-            let t = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
-                self?.checkCountdown()
-            }
-            t.tolerance = 5.0
-            countdownTimer = t
-        } else {
-            activeDurationMinutes = 0
-            expiresAt = nil
-        }
-        if stopAtLowBattery {
-            startBatteryMonitoring()
-            checkBatteryForLowShutoff()
-        }
+        if let session = KeepAwakeProcess.start(rules) { follow(session) }
         notifyChange()
         return isAwakeActive
     }
@@ -3932,15 +3962,11 @@ final class KeepAwakeSession {
     func deactivate(notify: Bool = true) {
         countdownTimer?.invalidate()
         countdownTimer = nil
-        expiresAt = nil
-        activeDurationMinutes = nil
+        processExit?.cancel()
+        processExit = nil
         stopBatteryMonitoring()
-        if isAwakeActive && assertionID != 0 {
-            IOPMAssertionRelease(assertionID)
-        }
-        assertionID = 0
-        isAwakeActive = false
-        activatedByWatchedApp = false
+        process?.stop()
+        process = nil
         if notify {
             notifyChange()
         }
@@ -4003,7 +4029,6 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         ) { [weak self] _ in
             self?.updateAppearance()
         }
-        session.widgetDidAppear()
         updateAppearance()
     }
 
@@ -5750,6 +5775,11 @@ private final class RunawayAppsPopoverViewController: NSViewController {
 }
 
 #if STUDIO_SELF_TEST
+extension KeepAwakeSession {
+    /// What a newly opened Brim would find.
+    static func reopened() -> KeepAwakeSession { KeepAwakeSession() }
+}
+
 extension NotchKeepAwakeBarItem {
     static func auditPopover() -> NSViewController {
         KeepAwakePopoverViewController(isActive: false, activeDurationMinutes: nil, expiresAt: nil,

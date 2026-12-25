@@ -469,7 +469,19 @@ enum NotchPieceChecks {
         send(.leftMouseDragged, NSPoint(x: tried.x, y: tried.y - 300))
         send(.leftMouseUp, NSPoint(x: tried.x, y: tried.y - 300))
         precondition(events.isEmpty && pieces.liftedID == nil && isDrawn("dark"), "\(events)")
+        var menus = 0
+        let menuOpened = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            menus += 1
+            let menu = note.object as? NSMenu
+            RunLoop.main.perform(inModes: [.eventTracking, .default]) { menu?.cancelTracking() }
+        }
+        defer { NotificationCenter.default.removeObserver(menuOpened) }
+        send(.rightMouseDown, tried)
+        precondition(events.isEmpty && menus == 0, "A setup being tried has no edit menu")
+        precondition(panel.selectsInsteadOfActing(controller.itemView(forStudioId: "dark")!) && events.isEmpty, "Nor can VoiceOver pick or run anything in it")
         panel.isLookOnly = false
+        send(.rightMouseDown, tried)
+        precondition(events.compactMap { $0["type"] as? String } == ["pick"] && menus == 1, "Editing in Studio keeps its menu: \(events) \(menus)")
 
         // Saving, or another app coming forward, leaves the layout being edited on the notch.
         let shown = controller.jsonItems.count

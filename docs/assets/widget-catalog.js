@@ -427,13 +427,13 @@ window.BRIM_WIDGET_CATALOG = [
     mode: 'Touch Bar & Notch',
     status: 'Built in · IOKit',
     shortcut: '30m · 1h · 2h · ∞',
-    summary: 'Native IOPMAssertion prevents Mac sleep with 20% low-battery shutoff & while-app-open rule.',
-    howItWorks: 'Creates a native macOS IOKit power assertion (IOPMAssertionCreateWithName) so your Mac stays awake during builds, downloads, or presentations without installing a separate Caffeine app. Pick 30m, 1h, 2h, or Indefinite, optionally auto-stop if unplugged battery drops to 20% (event-driven IOPSNotification), or keep awake automatically while a chosen app is running.',
+    summary: 'Prevents Mac sleep, even after Brim closes, with 20% low-battery shutoff & while-app-open rule.',
+    howItWorks: 'Runs macOS’s own caffeinate tool in a small separate process, so your Mac stays awake during builds, downloads, or presentations without installing a separate Caffeine app. Pick 30m, 1h, 2h, or Indefinite, optionally auto-stop if unplugged battery drops to 20%, or keep awake automatically while a chosen app is running.',
     highlights: [
       'Timed presets (30m / 1h / 2h / ∞) with live remaining countdown',
-      'Event-driven "Stop when battery hits 20%" safety shutoff (0% polling)',
+      '"Stop when battery hits 20%" safety shutoff, always on while Brim is closed',
       'Event-driven "Keep Awake while app is open" rule via NSWorkspace',
-      'Releases assertion automatically on quit or timer end'
+      'Carries on after Brim quits or updates, and still ends on time'
     ],
     video: 'assets/demos/widgets/keep-awake.mp4',
     poster: 'assets/demos/widgets/keep-awake.jpg'

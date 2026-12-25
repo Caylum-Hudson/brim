@@ -30,6 +30,8 @@ describe('STARTER_PRESETS metadata', () => {
       assert.ok(preset.tagline.length > 0);
       assert.equal(typeof preset.badge, 'string');
       assert.ok(preset.badge.length > 0);
+      // Music alone makes macOS ask before Brim can control Spotify or Music.
+      assert.doesNotMatch(`${preset.badge} ${preset.tagline} ${preset.touchBarTagline}`, /permission/i);
       assert.equal(preset.icons.length, 4);
       assert.equal(preset.touchBarIcons.length, 4);
     }
