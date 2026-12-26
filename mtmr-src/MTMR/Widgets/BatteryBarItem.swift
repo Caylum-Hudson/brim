@@ -462,10 +462,10 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         row.addSubview(keyLabel)
         row.addSubview(valLabel)
         NSLayoutConstraint.activate([
-            keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: NotchGlass.isOn ? 0 : 8),
+            keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 8),
             keyLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             valLabel.leadingAnchor.constraint(greaterThanOrEqualTo: keyLabel.trailingAnchor, constant: 8),
-            valLabel.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: NotchGlass.isOn ? 0 : -8),
+            valLabel.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
             valLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
         ])
 

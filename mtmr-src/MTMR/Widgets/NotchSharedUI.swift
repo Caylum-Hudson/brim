@@ -320,9 +320,17 @@ enum NotchPopoverStyle {
     static var controlCornerRadius: CGFloat { controlRadius }
 
     // MARK: Standardized Metrics
-    static let contentInset: CGFloat = 12
-    static let padding: CGFloat = contentInset
-    static let headerHeight: CGFloat = 36
+    // In a glass pop-up, highlights and fields stand 8 from the edge, round with its corner, and
+    // every word, glyph and picture on one line 16 from it, the top one included.
+    static var contentInset: CGFloat { NotchGlass.isOn ? 8 : 12 }
+    static var padding: CGFloat { contentInset }
+    /// The left and right edge of words that no highlight pads.
+    static var textInset: CGFloat { NotchGlass.isOn ? 16 : 12 }
+    /// What a bare label inside a container at `contentInset` adds to reach that edge.
+    static var bareInset: CGFloat { textInset - contentInset }
+    /// How far in a row or card holds its words: `plain`, or in glass what reaches the one edge.
+    static func rowPad(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? bareInset : plain }
+    static var headerHeight: CGFloat { NotchGlass.isOn ? 42 : 36 }
     static let sectionSpacing: CGFloat = 8
     static let rowHeight: CGFloat = 34
     static let footerHeight: CGFloat = 36
@@ -396,7 +404,13 @@ enum NotchPopoverStyle {
         }
         var module = NotchGlassModule(.plain)
         module.radius = glassRadius
-        NotchGlass.show(module, in: root)
+        let glass = NotchGlass.show(module, in: root)
+        // Pinned, as a pop-up that sizes itself can leave a resizing mask behind.
+        glass.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            glass.leadingAnchor.constraint(equalTo: root.leadingAnchor), glass.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            glass.topAnchor.constraint(equalTo: root.topAnchor), glass.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
     }
     /// Rows sit directly on glass, with no card of their own.
     static var surfaceFill: NSColor { NotchGlass.isOn ? .clear : NSColor(white: 1.0, alpha: 0.06) }
@@ -426,7 +440,8 @@ enum NotchPopoverStyle {
     static var mainRowRestingFill: NSColor { NSColor(white: 1.0, alpha: 0.08) }
     static var hoverFill: NSColor { NSColor(white: 1.0, alpha: 0.13) }
     static var hairlineColor: NSColor { NSColor(white: 1.0, alpha: 0.09) }
-    static var dividerColor: NSColor { hairlineColor }
+    /// A glass pop-up parts its sections with space alone.
+    static var dividerColor: NSColor { NotchGlass.isOn ? .clear : hairlineColor }
     static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.85 : 0.94) }
     // Over a white page a glass pop-up is mid gray, where 0.62 would not read.
     static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.74 : 0.62) }
@@ -724,6 +739,16 @@ enum NotchPopoverStyle {
         }
     }
 
+    /// On glass a button as wide as its pop-up is white glass; the accent is for small ones.
+    /// Call again after restyling it.
+    static func widen(_ button: FirstMouseButton) {
+        guard NotchGlass.isOn else { return }
+        button.restingBackgroundColor = NSColor(white: 1, alpha: 0.2)
+        button.hoverBackgroundColor = NSColor(white: 1, alpha: 0.26)
+        button.pressedBackgroundColor = NSColor(white: 1, alpha: 0.32)
+        button.contentTintColor = primaryText
+    }
+
     /// Tiny muted keyboard shortcut hint pill (e.g. "↵", "⌘C", "ESC").
     static func makeKeyHint(_ keys: String) -> NSView {
         let container = NSView()
@@ -736,15 +761,15 @@ enum NotchPopoverStyle {
         container.translatesAutoresizingMaskIntoConstraints = false
 
         let label = NSTextField(labelWithString: keys)
-        label.font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
+        label.font = NotchGlass.isOn ? NSFont.systemFont(ofSize: 10.5, weight: .medium) : NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
         label.textColor = mutedHintText
         label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(label)
 
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
-            label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
+            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: NotchGlass.isOn ? 0 : 4),
+            label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: NotchGlass.isOn ? 0 : -4),
             label.topAnchor.constraint(equalTo: container.topAnchor, constant: 1.5),
             label.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -1.5),
         ])
@@ -752,6 +777,13 @@ enum NotchPopoverStyle {
     }
 
     // MARK: Header, Empty State & Footer
+
+    /// A button with no box on glass has its own margin, which the edge takes up, so that its
+    /// word or glyph stands on the line.
+    private static func headerTrailing(_ last: NSView?) -> CGFloat {
+        guard NotchGlass.isOn, let button = last as? FirstMouseButton, (button.restingBackgroundColor?.alphaComponent ?? 0) == 0 else { return -textInset }
+        return button.title.isEmpty ? -contentInset - 4 : -contentInset
+    }
 
     /// Crisp 36pt unified popover header with 13pt semibold title, optional subtle subtitle,
     /// trailing controls, and optional 0.5pt hairline bottom divider.
@@ -795,8 +827,8 @@ enum NotchPopoverStyle {
         }
 
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: contentInset),
-            row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -contentInset),
+            row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: textInset),
+            row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: headerTrailing(trailingViews.last)),
             row.centerYAnchor.constraint(equalTo: container.centerYAnchor),
         ])
 
@@ -865,8 +897,8 @@ enum NotchPopoverStyle {
         }
 
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: contentInset),
-            row.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -contentInset),
+            row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: textInset),
+            row.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -textInset),
             row.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
         ])
         return bar
@@ -962,8 +994,8 @@ enum NotchPopoverStyle {
         }
 
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: contentInset),
-            row.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -contentInset),
+            row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: textInset),
+            row.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -textInset),
             row.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
         ])
         return bar

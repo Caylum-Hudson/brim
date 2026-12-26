@@ -277,7 +277,7 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
 private class UpNextItem: CustomButtonTouchBarItem {
     static let df: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
+        formatter.timeStyle = .short
         return formatter
     }()
 

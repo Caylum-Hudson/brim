@@ -268,7 +268,7 @@ extension NotchPieceChecks {
                                                explicitApps: ["com.apple.finder", "com.apple.mail", "com.apple.Notes", "com.apple.iCal", "com.apple.Music", "com.apple.Photos", "com.apple.Maps"])
             return GlassScene(left: [group], middle: [slider(true, "\(name).volume", at: 62), slider(false, "\(name).brightness", at: 80), dock], right: [clock])
         default:
-            // No more than fits with every module at its first width, the sound output button included.
+            // No more than fits with every module at its first width.
             return GlassScene(left: [pin, mirror], middle: [music, focus, dark, slider(true, "\(name).volume", at: 55)], right: [shelf(), airDrop(), battery])
         }
     }
@@ -341,7 +341,7 @@ extension NotchPieceChecks {
             /// Only the part of the panel the notch is in, unless a taller part is asked for.
             func shot(_ name: String, height: CGFloat? = nil) {
                 let image = NotchGlassStage.capture(panel)
-                let tall = height ?? panel.pieces.metrics.menuHeight + NotchPieceLayout.height + 62
+                let tall = height ?? panel.pieces.metrics.menuHeight + NotchPieceLayout.height + 98
                 NotchGlassStage.save(image.cropping(to: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: min(CGFloat(image.height), tall * 2)))!, folder, name)
             }
             func parts(_ name: String) {
@@ -401,7 +401,7 @@ extension NotchPieceChecks {
                 NotchGlassStage.hide(ghost.window)
                 ghost.window.alphaValue = 1
                 let image = NotchGlassStage.capture(together: [ghost.window, panel])
-                let tall = panel.pieces.metrics.menuHeight + NotchPieceLayout.height + 62
+                let tall = panel.pieces.metrics.menuHeight + NotchPieceLayout.height + 98
                 NotchGlassStage.save(image.cropping(to: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: min(CGFloat(image.height), tall * 2)))!, folder, "carry")
                 ghost.window.orderOut(nil)
             }
@@ -467,7 +467,7 @@ extension NotchPieceChecks {
             NotchGlassStage.wait(0.8)
             settleGlass()
             behind(.color)
-            shot("tray", height: panel.pieces.metrics.menuHeight + NotchPieceLayout.trayHeight + 50)
+            shot("tray", height: panel.pieces.metrics.menuHeight + NotchPieceLayout.trayHeight + 86)
 
             panel.collapseNotch(animated: false)
             stand.removeFromSuperlayer()
@@ -494,7 +494,7 @@ extension NotchPieceChecks {
         AppSettings.notchLook = NotchLook.glass.rawValue
         NotchNowPlayingPopoverViewController.checksKeepOffline = true
         defer { AppSettings.notchLook = look }
-        let icons = [["/System/Applications/Music.app"], ["/Applications/Safari.app", "/System/Cryptexes/App/System/Applications/Safari.app"],
+        let icons = [["/System/Applications/Music.app"], ["/System/Cryptexes/App/System/Applications/Safari.app", "/Applications/Safari.app"],
                      ["/System/Applications/FaceTime.app"]].map(appIcon)
         let apps = ["Music", "Safari", "FaceTime"].enumerated().map { index, name in
             AudioAppEntry(pid: pid_t(100 + index), name: name, bundleID: "example.app\(index)", icon: icons[index],
@@ -547,12 +547,15 @@ extension NotchPieceChecks {
         defer { window.orderOut(nil) }
         guard screenIsLocked else {
             if #available(macOS 26.0, *) {
-                let glass = NSGlassEffectView(frame: NSRect(x: 40, y: 34, width: size.width, height: size.height))
-                glass.appearance = NSAppearance(named: .darkAqua)
-                glass.cornerRadius = 20
+                // The frame a pop-up is drawn in, by itself: the system's glass comes with it.
+                let frame = (NSClassFromString("NSPopoverFrame") as! NSView.Type).init(frame: NSRect(x: 40, y: 34, width: size.width, height: size.height))
+                frame.appearance = NSAppearance(named: .darkAqua)
                 controller.view.frame = NSRect(origin: .zero, size: size)
-                glass.contentView = controller.view
-                window.contentView?.addSubview(glass)
+                frame.addSubview(controller.view)
+                window.contentView?.addSubview(frame)
+                NotchGlassStage.wait(0.3)
+                precondition(frame.subviews.contains { $0 is NSGlassEffectView && $0.isHidden }, "The pop-up's own glass must give way")
+                precondition(controller.view.subviews.allSatisfy { !($0 is NotchGlassView) || $0.frame == controller.view.bounds }, "A pop-up's glass must cover all of it")
             }
             return NotchGlassStage.capture(window, after: 1)
         }
@@ -649,7 +652,7 @@ extension NotchPieceChecks {
         defer { window.orderOut(nil) }
         if let blur = NotchGlassBlur() {
             window.contentView?.addSubview(blur)
-            blur.cover(NSRect(origin: .zero, size: size), below: size.height + 40)
+            blur.cover(NSRect(origin: .zero, size: size).insetBy(dx: -40, dy: -40), below: size.height + 80)
         }
         for (index, cell) in cells.enumerated() {
             let x = 20 + CGFloat(index % columns) * column, top = size.height - 14 - CGFloat(index / columns) * row
@@ -710,7 +713,7 @@ extension NotchPieceChecks {
         defer { window.orderOut(nil) }
         if let blur = NotchGlassBlur() {
             window.contentView?.addSubview(blur)
-            blur.cover(NSRect(origin: .zero, size: size), below: size.height + 40)
+            blur.cover(NSRect(origin: .zero, size: size).insetBy(dx: -40, dy: -40), below: size.height + 80)
         }
         // Positions in points from the top left, as Control Center has them in the screenshot.
         func place(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x - 5, y: y + 2, width: width, height: height) }
@@ -724,7 +727,6 @@ extension NotchPieceChecks {
         let media = NotchGlass.module(for: readout(.music(interval: 5, disableMarquee: false),
                                                    .media(title: "Moon Man", artist: "Balu Brigada – I Should Have Known", artwork: artwork, progress: 0.2, isPlaying: false)))
         var sound = NotchGlassModule(.slider(title: "Sound", value: 0.5, low: "speaker.fill", high: "speaker.wave.3.fill"))
-        sound.output = true
         let modules: [(NotchGlassModule, CGRect)] = [(onWifi, place(0, 0, 140, 64)), (media, place(5, 304, 292, 64)), (circle, place(228, 152, 64, 64)),
                                                      (onCircle, place(0, 228, 64, 64)), (focus, place(152, 228, 140, 64)), (sound, place(0, 380, 292, 64))]
         // Control Center has no one-row song, so ours is shown beside its square one.

@@ -842,6 +842,7 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
             status.widthAnchor.constraint(equalTo: content.widthAnchor),
             locationButton.widthAnchor.constraint(equalTo: content.widthAnchor),
         ])
+        NotchPopoverStyle.widen(locationButton)
         if NotchGlass.isOn {
             NotchPopoverStyle.surface(root)
             // The same room under the last button as beside it.
@@ -875,6 +876,7 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
         let title = access == .off || access == .denied ? "Open Location Settings" : "Use My Location"
         locationButton.title = title
         NotchPopoverStyle.styleActionButton(locationButton, style: .secondary)
+        NotchPopoverStyle.widen(locationButton)
         locationButton.setAccessibilityLabel(title)
     }
 

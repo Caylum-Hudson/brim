@@ -962,17 +962,24 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     static func trayWidth(count: Int) -> CGFloat {
-        CGFloat(min(count, maxItems)) * (trayCell + 5) + trayDrop + 8 + trayButton + 12 + (NotchGlass.isOn ? 8 : 0)
+        let files = CGFloat(min(count, maxItems)) * (trayCell + 5)
+        guard NotchGlass.isOn else { return files + trayDrop + 8 + pinButtonSize + 12 }
+        // The files, the box to drop on and the buttons, with the same room at both ends.
+        let start = count > 0 ? trayLeading + files - 5 + trayBeforeDrop : trayInset
+        return start + trayDrop + trayBeforeButtons + trayButton + trayInset
     }
-    /// The glass tray keeps as much room on the left as beside its buttons.
-    private static var trayLeading: CGFloat { NotchGlass.isOn ? 6 : 2 }
+    /// The glass tray's rim is curved, so its buttons keep well inside it. A file is narrower
+    /// than its place, which is why its place starts nearer the edge and ends nearer the box.
+    private static let trayInset: CGFloat = 14, trayBeforeDrop: CGFloat = 14, trayBeforeButtons: CGFloat = 20
+    private static var trayLeading: CGFloat { NotchGlass.isOn ? 9 : 2 }
     /// The buttons at the end of the tray.
     private static var trayButton: CGFloat { NotchGlass.isOn ? 28 : pinButtonSize }
     private static let trayCell: CGFloat = 56
     private static let trayDrop: CGFloat = 86
 
     private var trayDropRect: NSRect {
-        NSRect(x: bounds.width - Self.trayButton - (NotchGlass.isOn ? 14 : 10) - Self.trayDrop, y: 6, width: Self.trayDrop, height: bounds.height - 12)
+        let after = NotchGlass.isOn ? Self.trayInset + Self.trayButton + Self.trayBeforeButtons : Self.trayButton + 10
+        return NSRect(x: bounds.width - after - Self.trayDrop, y: 6, width: Self.trayDrop, height: bounds.height - 12)
     }
 
     private func drawTile() {
@@ -1422,8 +1429,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             for button in [pinButton, recentButton, toolsButton] { button.isHidden = presentation == .tile }
             toolsButton.isHidden = presentation == .tile || items.isEmpty
             let side = presentation == .tray ? Self.trayButton : Self.pinButtonSize
-            let x = bounds.width - side - (NotchGlass.isOn ? 4 : 3)
-            let gap: CGFloat = NotchGlass.isOn ? 6 : 4
+            let x = bounds.width - side - (presentation == .tray && NotchGlass.isOn ? Self.trayInset : 3)
+            let gap: CGFloat = 4
             let count: CGFloat = items.isEmpty ? 2 : 3
             let top = (bounds.height + count * (side + gap) - gap) / 2 - side
             for (index, button) in [pinButton, recentButton, toolsButton].enumerated() {
@@ -3517,7 +3524,7 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
         previewTextView.drawsBackground = false
         previewTextView.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         previewTextView.textColor = NotchPopoverStyle.primaryText
-        previewTextView.textContainerInset = NSSize(width: 8, height: 8)
+        previewTextView.textContainerInset = NSSize(width: NotchGlass.isOn ? 3 : 8, height: 8)
         previewTextView.isVerticallyResizable = true
         previewTextView.isHorizontallyResizable = false
         previewTextView.autoresizingMask = [.width]
@@ -3585,6 +3592,12 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
             target: self,
             action: #selector(handleAirDrop)
         )
+        // AirDrop's own sign, as macOS draws it.
+        if NotchGlass.isOn, let own = NotchGlass.privateSymbols?.image(forResource: "airdrop") {
+            let sign = own.withSymbolConfiguration(.init(pointSize: 12, weight: .medium)) ?? own
+            sign.isTemplate = true
+            airDropButton.image = sign
+        }
 
         let buttonRow = NSStackView(views: [openButton, copyButton, airDropButton])
         buttonRow.orientation = .horizontal
@@ -3621,16 +3634,16 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
             emptyState.trailingAnchor.constraint(lessThanOrEqualTo: previewBox.trailingAnchor, constant: -inset),
 
             titleLabel.topAnchor.constraint(equalTo: previewBox.bottomAnchor, constant: 10),
-            titleLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            titleLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
             titleLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
             renameField.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            renameField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            renameField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
             renameField.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
             metaLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 3),
-            metaLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
-            metaLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            metaLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
+            metaLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset - NotchPopoverStyle.rowPad(0)),
 
             divider.topAnchor.constraint(equalTo: metaLabel.bottomAnchor, constant: 10),
             divider.leadingAnchor.constraint(equalTo: root.leadingAnchor),

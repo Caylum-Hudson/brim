@@ -528,6 +528,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         pickButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
         bodyStack.addArrangedSubview(pickButton)
         pickButton.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        NotchPopoverStyle.widen(pickButton)
 
         // Active selected color value + copy action
         currentSwatchView.translatesAutoresizingMaskIntoConstraints = false
@@ -544,14 +545,14 @@ final class ColorPickerPopoverViewController: NSViewController {
         currentValueCard.addSubview(currentCopyButton)
         NSLayoutConstraint.activate([
             currentValueCard.heightAnchor.constraint(equalToConstant: 36),
-            currentSwatchView.leadingAnchor.constraint(equalTo: currentValueCard.leadingAnchor, constant: 10),
+            currentSwatchView.leadingAnchor.constraint(equalTo: currentValueCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             currentSwatchView.centerYAnchor.constraint(equalTo: currentValueCard.centerYAnchor),
             currentSwatchView.widthAnchor.constraint(equalToConstant: 18),
             currentSwatchView.heightAnchor.constraint(equalToConstant: 18),
             currentValueLabel.leadingAnchor.constraint(equalTo: currentSwatchView.trailingAnchor, constant: 8),
             currentValueLabel.centerYAnchor.constraint(equalTo: currentValueCard.centerYAnchor),
             currentValueLabel.trailingAnchor.constraint(lessThanOrEqualTo: currentCopyButton.leadingAnchor, constant: -8),
-            currentCopyButton.trailingAnchor.constraint(equalTo: currentValueCard.trailingAnchor, constant: -6),
+            currentCopyButton.trailingAnchor.constraint(equalTo: currentValueCard.trailingAnchor, constant: -NotchPopoverStyle.rowPad(6)),
             currentCopyButton.centerYAnchor.constraint(equalTo: currentValueCard.centerYAnchor),
             currentCopyButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight),
         ])
@@ -632,7 +633,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         contrastCard.addSubview(contrastStack)
         NSLayoutConstraint.activate([
             contrastStack.topAnchor.constraint(equalTo: contrastCard.topAnchor, constant: 8),
-            contrastStack.leadingAnchor.constraint(equalTo: contrastCard.leadingAnchor, constant: 10),
+            contrastStack.leadingAnchor.constraint(equalTo: contrastCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             contrastStack.trailingAnchor.constraint(equalTo: contrastCard.trailingAnchor, constant: -10),
             contrastStack.bottomAnchor.constraint(equalTo: contrastCard.bottomAnchor, constant: -8),
         ])
@@ -1285,9 +1286,12 @@ enum BrimQuickConverter {
             df = existing
         } else {
             let created = DateFormatter()
-            created.locale = Locale(identifier: "en_US_POSIX")
             created.timeZone = timeZone
-            created.dateFormat = format
+            // No format: a clock time, written as the Mac writes it.
+            if format.isEmpty { created.timeStyle = .short } else {
+                created.locale = Locale(identifier: "en_US_POSIX")
+                created.dateFormat = format
+            }
             cachedDateFormatters[key] = created
             df = created
         }
@@ -1295,7 +1299,7 @@ enum BrimQuickConverter {
     }
 
     private static func formatClockTime(_ date: Date, in timeZone: TimeZone) -> String {
-        formatDate(date, in: timeZone, format: "h:mm a")
+        formatDate(date, in: timeZone, format: "")
     }
 
     private static func formatWeekdayAndDate(_ date: Date, in timeZone: TimeZone) -> String {
@@ -2189,10 +2193,10 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         NSLayoutConstraint.activate([
             resultCard.heightAnchor.constraint(equalToConstant: 60),
             resultValueLabel.topAnchor.constraint(equalTo: resultCard.topAnchor, constant: 10),
-            resultValueLabel.leadingAnchor.constraint(equalTo: resultCard.leadingAnchor, constant: 12),
+            resultValueLabel.leadingAnchor.constraint(equalTo: resultCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(12)),
             resultValueLabel.trailingAnchor.constraint(lessThanOrEqualTo: copyButton.leadingAnchor, constant: -8),
             resultDetailLabel.topAnchor.constraint(equalTo: resultValueLabel.bottomAnchor, constant: 2),
-            resultDetailLabel.leadingAnchor.constraint(equalTo: resultCard.leadingAnchor, constant: 12),
+            resultDetailLabel.leadingAnchor.constraint(equalTo: resultCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(12)),
             resultDetailLabel.trailingAnchor.constraint(lessThanOrEqualTo: copyButton.leadingAnchor, constant: -8),
             copyButton.centerYAnchor.constraint(equalTo: resultCard.centerYAnchor),
             copyButton.trailingAnchor.constraint(equalTo: resultCard.trailingAnchor, constant: -8),

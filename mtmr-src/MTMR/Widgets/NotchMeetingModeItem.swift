@@ -1274,7 +1274,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
 
         if let next = upcomingMeetings.first {
             let fmt = DateFormatter()
-            fmt.dateFormat = "HH:mm"
+            fmt.timeStyle = .short
             attributedTitle = meetingAttributedTitle(fmt.string(from: next.startDate))
             image = meetingSymbol("calendar.badge.clock", description: "Next Meeting", size: 14)
             backgroundColor = nil
@@ -1512,7 +1512,7 @@ final class MeetingModePopoverViewController: NSViewController {
         NSLayoutConstraint.activate([
             joinBannerCard.heightAnchor.constraint(equalToConstant: 46),
             joinBannerTitle.topAnchor.constraint(equalTo: joinBannerCard.topAnchor, constant: 8),
-            joinBannerTitle.leadingAnchor.constraint(equalTo: joinBannerCard.leadingAnchor, constant: 10),
+            joinBannerTitle.leadingAnchor.constraint(equalTo: joinBannerCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             joinBannerTitle.trailingAnchor.constraint(lessThanOrEqualTo: joinBannerButton.leadingAnchor, constant: -8),
             joinBannerSubtitle.topAnchor.constraint(equalTo: joinBannerTitle.bottomAnchor, constant: 1),
             joinBannerSubtitle.leadingAnchor.constraint(equalTo: joinBannerTitle.leadingAnchor),
@@ -1539,7 +1539,7 @@ final class MeetingModePopoverViewController: NSViewController {
         callCard.addSubview(micMuteButton)
         NSLayoutConstraint.activate([
             callCard.heightAnchor.constraint(equalToConstant: 40),
-            hardwareDot.leadingAnchor.constraint(equalTo: callCard.leadingAnchor, constant: 10),
+            hardwareDot.leadingAnchor.constraint(equalTo: callCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             hardwareDot.centerYAnchor.constraint(equalTo: callCard.centerYAnchor),
             hardwareDot.widthAnchor.constraint(equalToConstant: 6),
             hardwareDot.heightAnchor.constraint(equalToConstant: 6),
@@ -1574,7 +1574,7 @@ final class MeetingModePopoverViewController: NSViewController {
         NSLayoutConstraint.activate([
             safeCardHeightConstraint,
             safeTitle.topAnchor.constraint(equalTo: safeCard.topAnchor, constant: 8),
-            safeTitle.leadingAnchor.constraint(equalTo: safeCard.leadingAnchor, constant: 10),
+            safeTitle.leadingAnchor.constraint(equalTo: safeCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             safeModeDetailLabel.topAnchor.constraint(equalTo: safeTitle.bottomAnchor, constant: 2),
             safeModeDetailLabel.leadingAnchor.constraint(equalTo: safeTitle.leadingAnchor),
             safeModeDetailLabel.trailingAnchor.constraint(lessThanOrEqualTo: safeModeButton.leadingAnchor, constant: -8),
@@ -1600,7 +1600,7 @@ final class MeetingModePopoverViewController: NSViewController {
         optionsCard.addSubview(micHotkeyCheckbox)
         NSLayoutConstraint.activate([
             autoPauseCheckbox.topAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 8),
-            autoPauseCheckbox.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: 10),
+            autoPauseCheckbox.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             autoPauseCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
             micHotkeyCheckbox.topAnchor.constraint(equalTo: autoPauseCheckbox.bottomAnchor, constant: 5),
             micHotkeyCheckbox.leadingAnchor.constraint(equalTo: autoPauseCheckbox.leadingAnchor),
@@ -1693,7 +1693,7 @@ final class MeetingModePopoverViewController: NSViewController {
             sectionDivider.trailingAnchor.constraint(equalTo: root.trailingAnchor),
 
             upNextHeader.topAnchor.constraint(equalTo: sectionDivider.bottomAnchor, constant: 9),
-            upNextHeader.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            upNextHeader.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
 
             meetingsStack.topAnchor.constraint(equalTo: upNextHeader.bottomAnchor, constant: 6),
             meetingsStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
@@ -1701,7 +1701,7 @@ final class MeetingModePopoverViewController: NSViewController {
 
             calendarHintTopConstraint,
             calendarHintHeightConstraint,
-            calendarHintLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            calendarHintLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
             calendarHintLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
             calendarSettingsTopConstraint,
@@ -1926,7 +1926,7 @@ final class MeetingModePopoverViewController: NSViewController {
             row.addSubview(connectBtn)
             NSLayoutConstraint.activate([
                 row.heightAnchor.constraint(equalToConstant: 40),
-                note.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 10),
+                note.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
                 note.trailingAnchor.constraint(lessThanOrEqualTo: connectBtn.leadingAnchor, constant: -8),
                 note.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 connectBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
@@ -1952,7 +1952,7 @@ final class MeetingModePopoverViewController: NSViewController {
 
         let imminentID = meetings.first(where: { $0.isImminent && $0.link != nil })?.title
         let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
+        fmt.timeStyle = .short
         for (idx, meeting) in meetings.prefix(3).enumerated() {
             let row = makeCard()
             // The next meeting keeps one faint fill, unless the banner above already has it.
@@ -2010,7 +2010,7 @@ final class MeetingModePopoverViewController: NSViewController {
 
             NSLayoutConstraint.activate([
                 row.heightAnchor.constraint(equalToConstant: 44),
-                dot.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 10),
+                dot.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
                 dot.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 dot.widthAnchor.constraint(equalToConstant: 6),
                 dot.heightAnchor.constraint(equalToConstant: 6),

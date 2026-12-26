@@ -541,7 +541,7 @@ final class NotchPiecesView: NSView {
     static func size(of view: NSView, natural: CGFloat? = nil, look: NotchLook) -> NotchTile.Size {
         if look == .glass, let slider = view as? CustomSlider, let kind = slider.glassKind {
             var size = NotchTile.Size(ideal: NotchGlass.span(3), minimum: NotchGlass.span(3))
-            // Sound has room for the output button too, the first thing to give up when full.
+            // Sound is as wide as Control Center's, the first thing to give up when full.
             if kind.title == CustomSlider.GlassKind.volume.title {
                 size.ideal = NotchGlass.span(4)
                 size.steps = [.init(width: NotchGlass.span(3), rank: -1)]
@@ -1317,8 +1317,9 @@ final class NotchPiecesView: NSView {
 
     private func showLabelBlur() {
         guard NotchGlass.isOn else { return }
-        if labelBlur == nil, let made = NotchGlassBlur(reach: 8) {
-            addSubview(made, positioned: .below, relativeTo: label)
+        if labelBlur == nil, let made = NotchGlassBlur() {
+            // Under the modules, which it must not soften.
+            addSubview(made, positioned: blur == nil ? .below : .above, relativeTo: blur)
             made.appear()
             labelBlur = made
         }

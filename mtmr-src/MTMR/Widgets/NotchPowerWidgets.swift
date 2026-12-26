@@ -471,7 +471,7 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 48),
 
-            thumbView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            thumbView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: NotchPopoverStyle.rowPad(4)),
             thumbView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             thumbView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
             thumbView.widthAnchor.constraint(equalToConstant: 40),
@@ -484,7 +484,7 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
             metaLabel.trailingAnchor.constraint(lessThanOrEqualTo: actionsStack.leadingAnchor, constant: -8),
             metaLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
 
-            actionsStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            actionsStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: NotchGlass.isOn ? -4 : -6),
             actionsStack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
@@ -3261,7 +3261,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             masterCard.heightAnchor.constraint(equalToConstant: masterCardHeight),
 
             routeIcon.topAnchor.constraint(equalTo: masterCard.topAnchor, constant: 8),
-            routeIcon.leadingAnchor.constraint(equalTo: masterCard.leadingAnchor, constant: 10),
+            routeIcon.leadingAnchor.constraint(equalTo: masterCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             routeIcon.widthAnchor.constraint(equalToConstant: 12),
             routeIcon.heightAnchor.constraint(equalToConstant: 12),
 
@@ -3269,10 +3269,10 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             routeLabel.centerYAnchor.constraint(equalTo: routeIcon.centerYAnchor),
             routeLabel.trailingAnchor.constraint(lessThanOrEqualTo: masterPercentLabel.leadingAnchor, constant: -8),
 
-            masterPercentLabel.trailingAnchor.constraint(equalTo: masterCard.trailingAnchor, constant: -10),
+            masterPercentLabel.trailingAnchor.constraint(equalTo: masterCard.trailingAnchor, constant: -NotchPopoverStyle.rowPad(10)),
             masterPercentLabel.centerYAnchor.constraint(equalTo: routeIcon.centerYAnchor),
 
-            masterLabel.leadingAnchor.constraint(equalTo: masterCard.leadingAnchor, constant: 10),
+            masterLabel.leadingAnchor.constraint(equalTo: masterCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             masterLabel.bottomAnchor.constraint(equalTo: masterCard.bottomAnchor, constant: -9),
             masterLabel.widthAnchor.constraint(equalToConstant: 48),
 
@@ -3280,7 +3280,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             masterSlider.trailingAnchor.constraint(equalTo: masterMuteBtn.leadingAnchor, constant: -8),
             masterSlider.centerYAnchor.constraint(equalTo: masterLabel.centerYAnchor),
 
-            masterMuteBtn.trailingAnchor.constraint(equalTo: masterCard.trailingAnchor, constant: -8),
+            masterMuteBtn.trailingAnchor.constraint(equalTo: masterCard.trailingAnchor, constant: NotchGlass.isOn ? -4 : -8),
             masterMuteBtn.centerYAnchor.constraint(equalTo: masterLabel.centerYAnchor),
             masterMuteBtn.widthAnchor.constraint(equalToConstant: 24),
             masterMuteBtn.heightAnchor.constraint(equalToConstant: 24),
@@ -3522,7 +3522,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             label.widthAnchor.constraint(equalToConstant: 88),
 
-            muteBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -6),
+            muteBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -NotchPopoverStyle.rowPad(6)),
             muteBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             muteBtn.widthAnchor.constraint(equalToConstant: NotchGlass.isOn ? 28 : 50),
         ])
@@ -4310,6 +4310,7 @@ final class KeepAwakePopoverViewController: NSViewController {
             stopBtn.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
             stack.addArrangedSubview(stopBtn)
             stopBtn.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            NotchPopoverStyle.widen(stopBtn)
         }
 
         let divider = NotchPopoverStyle.makeDivider()
@@ -4369,14 +4370,14 @@ final class KeepAwakePopoverViewController: NSViewController {
         optionsCard.addSubview(appPopup)
         NSLayoutConstraint.activate([
             lowBatToggle.topAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 9),
-            lowBatToggle.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: 10),
+            lowBatToggle.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             lowBatToggle.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
 
             ruleLabel.topAnchor.constraint(equalTo: lowBatToggle.bottomAnchor, constant: 8),
-            ruleLabel.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: 10),
+            ruleLabel.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
 
             appPopup.topAnchor.constraint(equalTo: ruleLabel.bottomAnchor, constant: 4),
-            appPopup.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: 10),
+            appPopup.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             appPopup.trailingAnchor.constraint(equalTo: optionsCard.trailingAnchor, constant: -10),
         ])
 
@@ -5512,7 +5513,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
                     quitBtn.trailingAnchor.constraint(equalTo: overflowBtn.leadingAnchor, constant: -4),
                     quitBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
 
-                    overflowBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -6),
+                    overflowBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: NotchGlass.isOn ? -4 : -6),
                     overflowBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 ])
             } else {
@@ -5537,7 +5538,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
                     quitBtn.trailingAnchor.constraint(equalTo: overflowBtn.leadingAnchor, constant: -4),
                     quitBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
 
-                    overflowBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -6),
+                    overflowBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: NotchGlass.isOn ? -4 : -6),
                     overflowBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 ])
             }

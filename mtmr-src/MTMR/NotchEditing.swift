@@ -156,7 +156,7 @@ final class NotchGhost {
             shadow.zPosition = -1
             host.layer?.addSublayer(shadow)
             // As under the row, so that what it covers shows, blurred and bent, through its glass.
-            blur = NotchGlassBlur(reach: 1, radius: 1.5)
+            blur = NotchGlassBlur(reach: 0, radius: 1.5)
             if let blur { host.addSubview(blur) }
             host.addSubview(view)
             glass = view

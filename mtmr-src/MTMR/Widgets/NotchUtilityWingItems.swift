@@ -769,7 +769,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         textView.font = NSFont.systemFont(ofSize: 13, weight: .regular)
         textView.textColor = NotchPopoverStyle.primaryText
         textView.insertionPointColor = NotchPopoverStyle.accent
-        textView.textContainerInset = NSSize(width: inset, height: 10)
+        textView.textContainerInset = NSSize(width: NotchGlass.isOn ? 11 : inset, height: 10)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
@@ -825,7 +825,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         checklistStack.orientation = .vertical
         checklistStack.alignment = .leading
         checklistStack.spacing = 4
-        checklistStack.edgeInsets = NSEdgeInsets(top: 8, left: inset, bottom: 8, right: inset)
+        checklistStack.edgeInsets = NSEdgeInsets(top: 8, left: NotchPopoverStyle.textInset, bottom: 8, right: NotchPopoverStyle.textInset)
         checklistStack.translatesAutoresizingMaskIntoConstraints = false
 
         let checklistDoc = NotchFlippedView()
@@ -2786,7 +2786,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
 
             NSLayoutConstraint.activate([
                 topRow.topAnchor.constraint(equalTo: row.topAnchor, constant: 3),
-                topRow.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 6),
+                topRow.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: NotchPopoverStyle.rowPad(6)),
                 topRow.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -4),
                 topRow.heightAnchor.constraint(equalToConstant: 24),
 
@@ -2815,7 +2815,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
                 row.addSubview(chipRow)
                 NSLayoutConstraint.activate([
                     chipRow.topAnchor.constraint(equalTo: topRow.bottomAnchor, constant: 2),
-                    chipRow.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 22),
+                    chipRow.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: NotchPopoverStyle.rowPad(6) + 16),
                     chipRow.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor, constant: -6),
                     chipRow.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -5),
                 ])
@@ -3227,7 +3227,11 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
     private static let playerStatePlaying: OSType = 0x6b505350 // 'kPSP'
     private static let playerStatePaused: OSType = 0x6b505370  // 'kPSp'
 
-    private let artworkView = NSImageView()
+    /// Placed by its own edges: a symbol's margins would push the picture off the pop-up's lines.
+    private final class ArtworkView: NSImageView {
+        override var alignmentRectInsets: NSEdgeInsets { NotchGlass.isOn ? NSEdgeInsets() : super.alignmentRectInsets }
+    }
+    private let artworkView = ArtworkView()
     private let titleLabel = NSTextField(labelWithString: "Nothing Playing")
     private let artistLabel = NSTextField(labelWithString: "Play music in Spotify or Music")
     private let playerBadgeLabel = NSTextField(labelWithString: "")
@@ -3360,21 +3364,23 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         openPlayerButton.bezelStyle = .inline
         openPlayerButton.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
         openPlayerButton.contentTintColor = NotchPalette.current.rim
-        openPlayerButton.image = notchWingSymbol("arrow.up.forward.app", description: "Open Player", size: 11, color: NotchPalette.current.rim)
+        openPlayerButton.image = notchWingSymbol("arrow.up.forward.app", description: "Open Player", size: 11,
+                                                 color: NotchGlass.isOn ? NotchPopoverStyle.primaryText : NotchPalette.current.rim)
         openPlayerButton.imagePosition = .imageLeading
         openPlayerButton.target = self
         openPlayerButton.action = #selector(handleOpenPlayer)
         openPlayerButton.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(openPlayerButton)
 
+        let edge = NotchPopoverStyle.textInset
         NSLayoutConstraint.activate([
-            artworkView.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
-            artworkView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            artworkView.topAnchor.constraint(equalTo: root.topAnchor, constant: edge),
+            artworkView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: edge),
             artworkView.widthAnchor.constraint(equalToConstant: 52),
             artworkView.heightAnchor.constraint(equalToConstant: 52),
 
             playerBadgeView.topAnchor.constraint(equalTo: artworkView.topAnchor, constant: 2),
-            playerBadgeView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            playerBadgeView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
             playerBadgeView.heightAnchor.constraint(equalToConstant: 16),
 
             playerBadgeLabel.leadingAnchor.constraint(equalTo: playerBadgeView.leadingAnchor, constant: 5),
@@ -3387,26 +3393,26 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
 
             artistLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
             artistLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            artistLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            artistLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
 
             progressSlider.topAnchor.constraint(equalTo: artworkView.bottomAnchor, constant: 14),
-            progressSlider.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 48),
-            progressSlider.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -48),
+            progressSlider.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: edge + 36),
+            progressSlider.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge - 36),
 
             elapsedLabel.centerYAnchor.constraint(equalTo: progressSlider.centerYAnchor),
-            elapsedLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            elapsedLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: edge),
             elapsedLabel.widthAnchor.constraint(equalToConstant: 34),
 
             durationLabel.centerYAnchor.constraint(equalTo: progressSlider.centerYAnchor),
-            durationLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            durationLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
             durationLabel.widthAnchor.constraint(equalToConstant: 34),
 
-            controlsStack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
-            controlsStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            controlsStack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: NotchGlass.isOn ? -8 : -12),
+            controlsStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: NotchGlass.isOn ? 12.5 : 12),
             controlsStack.heightAnchor.constraint(equalToConstant: 26),
 
             openPlayerButton.centerYAnchor.constraint(equalTo: controlsStack.centerYAnchor),
-            openPlayerButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            openPlayerButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
             openPlayerButton.heightAnchor.constraint(equalToConstant: 22),
         ])
 
@@ -3611,7 +3617,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             artistLabel.stringValue = next.artist.isEmpty ? player.displayName : next.artist
             playerBadgeLabel.stringValue = player.displayName
             playerBadgeView.isHidden = false
-            openPlayerButton.title = "Open \(player.displayName)"
+            setOpenPlayerTitle("Open \(player.displayName)")
 
             let hasDuration = next.duration > 0
             progressSlider.isEnabled = hasDuration
@@ -3652,9 +3658,15 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             progressSlider.doubleValue = 0
             elapsedLabel.stringValue = "0:00"
             durationLabel.stringValue = "0:00"
-            openPlayerButton.title = "Open Player"
+            setOpenPlayerTitle("Open Player")
             playPauseButton.image = notchWingSymbol("play.fill", description: "Play", size: 15, color: NSColor(white: 1.0, alpha: 0.90))
         }
+    }
+
+    private func setOpenPlayerTitle(_ title: String) {
+        openPlayerButton.title = title
+        guard NotchGlass.isOn, let font = openPlayerButton.font else { return }
+        openPlayerButton.attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NotchPopoverStyle.primaryText])
     }
 
     private func loadArtwork(for snap: NowPlayingSnapshot) {

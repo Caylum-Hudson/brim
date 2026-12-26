@@ -122,15 +122,7 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         }
     }
 
-    /// Where the pop-up hangs when another widget asks for it, such as the sound module.
-    private weak var anchor: NSView?
-    func togglePopover(from button: NSView) {
-        anchor = button
-        togglePopover()
-    }
-
     private func togglePopover() {
-        let view = anchor ?? self.view
         pickerGeneration &+= 1
         if let popover, popover.isShown {
             popover.performClose(nil)
@@ -138,7 +130,6 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         }
         guard view.window != nil, (view.window as? StudioSimulator)?.isNotchOpen != false else { return }
         let gen = pickerGeneration
-
         NotchPopoverRegistry.shared.beginPendingPopover()
 
         Self.audioQueue.async {
@@ -148,8 +139,8 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 defer { NotchPopoverRegistry.shared.endPendingPopover() }
                 guard let self,
                       self.pickerGeneration == gen,
-                      view.window != nil,
-                      (view.window as? StudioSimulator)?.isNotchOpen != false else { return }
+                      self.view.window != nil,
+                      (self.view.window as? StudioSimulator)?.isNotchOpen != false else { return }
                 if let existing = self.popover {
                     NotchPopoverRegistry.shared.unregister(existing)
                     existing.delegate = nil
@@ -175,7 +166,7 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 pop.appearance = NSAppearance(named: .darkAqua)
                 pop.contentViewController = vc
                 self.popover = pop
-                pop.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+                pop.show(relativeTo: self.view.bounds, of: self.view, preferredEdge: .minY)
                 NotchPopoverRegistry.shared.register(pop, activity: .quickPopover)
             }
         }
