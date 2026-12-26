@@ -76,7 +76,6 @@ final class NotchGhost {
     /// Where the module is on the screen, or nil once it is all but gone.
     var onMoved: ((NSRect?) -> Void)?
     let size: NSSize
-    private static let margin: CGFloat = 40
 
     private enum Goal { case pointer, place(NSRect) }
     private var goal = Goal.pointer
@@ -103,7 +102,9 @@ final class NotchGhost {
         self.pointer = pointer
         grip = start.map { NSSize(width: $0.midX - pointer.x, height: $0.midY - pointer.y) } ?? .zero
         scale = start == nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.6 : 1
-        let bounds = NSRect(x: 0, y: 0, width: size.width + Self.margin * 2, height: size.height + Self.margin * 2)
+        // Room around the tile for its shadow. A module's reaches further.
+        let margin: CGFloat = module == nil ? 40 : 64
+        let bounds = NSRect(x: 0, y: 0, width: size.width + margin * 2, height: size.height + margin * 2)
         panel = (module == nil ? NSPanel.self : NotchGlassPanel.self).init(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -121,7 +122,7 @@ final class NotchGhost {
         host.frame = bounds
         panel.contentView = host
 
-        let body = NSRect(x: Self.margin, y: Self.margin, width: size.width, height: size.height)
+        let body = NSRect(x: margin, y: margin, width: size.width, height: size.height)
         plate.frame = body.insetBy(dx: -5, dy: -5)
         plate.backgroundColor = NSColor(srgbRed: 0.03, green: 0.05, blue: 0.06, alpha: 0.96).cgColor
         plate.cornerRadius = min(20, plate.frame.height / 2)

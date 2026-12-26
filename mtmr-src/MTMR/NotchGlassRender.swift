@@ -76,7 +76,7 @@ enum NotchGlassStage {
         return context.makeImage()!
     }
 
-    enum Backdrop: String { case dark, color, light }
+    enum Backdrop: String { case dark, color, light, warm }
 
     static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a) }
 
@@ -128,6 +128,40 @@ enum NotchGlassStage {
 
     static let wallpaper = NSImage(contentsOfFile: "/System/Library/Desktop Pictures/Sonoma.heic")
 
+    /// Sand, rock and a low sun: a warm picture with soft slopes and hard edges, as a photo has.
+    private static func dunes(_ size: NSSize) {
+        NSGradient(colors: [rgb(196, 128, 82), rgb(226, 180, 130), rgb(236, 214, 182)])?.draw(in: NSRect(origin: .zero, size: size), angle: 90)
+        fill(rgb(255, 236, 196), NSRect(x: size.width * 0.3, y: size.height - 92, width: 54, height: 54), radius: 27)
+        // Each slope from left to right: where it starts, its two pulls and where it ends, in heights above the foot.
+        let slopes: [(CGFloat, CGFloat, CGFloat, CGFloat, NSColor, NSColor)] = [
+            (0.66, 0.86, 0.44, 0.70, rgb(214, 144, 88), rgb(232, 176, 116)),
+            (0.40, 0.56, 0.82, 0.48, rgb(160, 92, 52), rgb(204, 124, 64)),
+            (0.58, 0.22, 0.34, 0.56, rgb(96, 62, 42), rgb(150, 96, 60)),
+            (0.12, 0.44, 0.16, 0.30, rgb(60, 40, 28), rgb(112, 74, 48)),
+        ]
+        for (start, first, second, end, low, high) in slopes {
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: 0, y: 0))
+            path.line(to: NSPoint(x: 0, y: size.height * start))
+            path.curve(to: NSPoint(x: size.width, y: size.height * end), controlPoint1: NSPoint(x: size.width * 0.34, y: size.height * first),
+                       controlPoint2: NSPoint(x: size.width * 0.66, y: size.height * second))
+            path.line(to: NSPoint(x: size.width, y: 0))
+            path.close()
+            NSGradient(starting: low, ending: high)?.draw(in: path, angle: 90)
+        }
+        // Rocks and pale stones, so that there is something sharp to blur.
+        var seed: UInt64 = 7
+        func next() -> CGFloat {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+            return CGFloat(seed >> 40) / CGFloat(1 << 24)
+        }
+        for index in 0..<90 {
+            let x = next() * size.width, y = size.height - 40 - next() * 170, side = 3 + next() * next() * 18
+            let color = index % 3 == 0 ? rgb(240, 222, 196, 0.9) : rgb(74, 46, 30, 0.8)
+            fill(color, NSRect(x: x, y: y, width: side * (1.1 + next() * 0.7), height: side), radius: side / 2)
+        }
+    }
+
     /// A desktop to stand the notch on: a dark window on a dark wallpaper, a window partly over
     /// a picture, or a white page. All of the text is sharp, so that the glass has to blur it.
     static func backdrop(_ kind: Backdrop, _ size: NSSize, menuHeight: CGFloat) -> CGImage {
@@ -151,6 +185,8 @@ enum NotchGlassStage {
                 }
                 appWindow(NSRect(x: size.width * 0.56, y: -40, width: size.width * 0.36, height: top + 16),
                           paper: rgb(250, 250, 251), bar: rgb(232, 232, 235), ink: rgb(40, 42, 48), title: "Reading List")
+            case .warm:
+                dunes(size)
             case .light:
                 fill(rgb(214, 220, 228), all)
                 appWindow(NSRect(x: size.width * 0.05, y: -40, width: size.width * 0.9, height: top + 40),
@@ -354,7 +390,7 @@ extension NotchPieceChecks {
                 }
             }
 
-            for kind in [NotchGlassStage.Backdrop.dark, .color, .light] {
+            for kind in [NotchGlassStage.Backdrop.dark, .color, .light, .warm] {
                 open("everyday", over: kind)
                 shot("everyday-\(kind.rawValue)")
                 parts("everyday-\(kind.rawValue)")
@@ -402,7 +438,11 @@ extension NotchPieceChecks {
                 ghost.window.alphaValue = 1
                 let image = NotchGlassStage.capture(together: [ghost.window, panel])
                 let tall = panel.pieces.metrics.menuHeight + NotchPieceLayout.height + 98
-                NotchGlassStage.save(image.cropping(to: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: min(CGFloat(image.height), tall * 2)))!, folder, "carry")
+                // The ghost's window may reach past the panel on any side.
+                let inside = CGRect(x: (panel.frame.minX - min(panel.frame.minX, ghost.window.frame.minX)) * 2,
+                                    y: (max(panel.frame.maxY, ghost.window.frame.maxY) - panel.frame.maxY) * 2,
+                                    width: panel.frame.width * 2, height: tall * 2)
+                NotchGlassStage.save(image.cropping(to: inside)!, folder, "carry")
                 ghost.window.orderOut(nil)
             }
             panel.pieces.gap = nil
@@ -641,7 +681,7 @@ extension NotchPieceChecks {
             ("Timer running", module(.pomodoro(workTime: 1500, restTime: 300), .gauge(value: "17:42", progress: 0.71)), [circle, capsule]),
             ("Busy app", module(.notchRunawayAlert, .value("Safari")), [circle, capsule]),
             ("Your color", colored("Build", "hammer.fill", .systemOrange), [circle]),
-            ("Your color, words", colored("Study", "", .systemTeal), [capsule]),
+            ("Your color, words", colored("Study", "", .systemTeal), [circle, capsule]),
             ("Gauges", NotchGlass.module(for: self.readout(.systemMonitor(metrics: []), .gauges([gauges[0]]), name: nil, detail: nil)), [circle]),
             ("Two gauges", NotchGlass.module(for: self.readout(.systemMonitor(metrics: []), .gauges(Array(gauges.prefix(2))), name: nil, detail: nil)), [capsule]),
             ("Three gauges", NotchGlass.module(for: self.readout(.systemMonitor(metrics: []), .gauges(gauges), name: nil, detail: nil)), [NotchGlass.span(3)]),
@@ -687,22 +727,54 @@ extension NotchPieceChecks {
         }
     }
 
+    /// The screenshot's own backdrop behind our modules: for each module of Control Center's, the
+    /// row of bare pixels just above it and the one just below, as they are, faded into one another
+    /// over its height. Positions are in the screenshot's pixels, from the top.
+    private static func paint(_ reference: CGImage, box: CGRect, rows: (above: Int, below: Int), into target: CGRect, of height: CGFloat) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        func strip(_ row: Int) -> CGImage { reference.cropping(to: CGRect(x: box.minX, y: CGFloat(row), width: box.width, height: 1))! }
+        // A little past the module, for what its glass bends in from around it.
+        let rect = CGRect(x: target.minX - 6, y: height - target.maxY - 6, width: target.width + 12, height: target.height + 12)
+        context.saveGState()
+        context.interpolationQuality = .high
+        context.draw(strip(rows.above), in: rect)
+        let steps = 32
+        for step in 0..<steps {
+            context.saveGState()
+            context.clip(to: CGRect(x: rect.minX, y: rect.maxY - rect.height * CGFloat(step + 1) / CGFloat(steps), width: rect.width, height: rect.height / CGFloat(steps)))
+            context.setAlpha(CGFloat(step) / CGFloat(steps - 1))
+            context.draw(strip(rows.below), in: rect)
+            context.restoreGState()
+        }
+        context.restoreGState()
+    }
+
     private static func compare(_ reference: CGImage, overColor: Bool, to folder: URL, _ name: String) {
-        let size = NSSize(width: CGFloat(reference.width) / 2, height: CGFloat(reference.height) / 2)
+        let screenshot = NSSize(width: CGFloat(reference.width) / 2, height: CGFloat(reference.height) / 2)
+        // Ours has no one-row song to stand where theirs is square, so it goes under the rest.
+        let size = NSSize(width: screenshot.width + 6, height: screenshot.height + (overColor ? 76 : 0))
+        // Positions in points from the top left, as Control Center has them in the screenshot.
+        func place(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x - 5, y: y + 2, width: width, height: height) }
+        let wifiAt = place(0, 0, 140, 64), circleAt = place(228, 152, 64, 64), discAt = place(0, 228, 64, 64), focusAt = place(152, 228, 140, 64)
+        let displayAt = place(0, 304, 292, 64), soundAt = place(0, 380, 292, 64)
+        let songTheirs = place(152, 0, 140, 140), songAt = overColor ? place(5, 456, 292, 64) : place(5, 304, 292, 64)
+        // What is behind each of theirs, and behind ours in its place.
+        // The song's is the bare beige beside it, as its rows run into a white strip, and Do Not
+        // Disturb's the brown under it, as a black shape lies above.
+        let beige = CGRect(x: 573, y: 0, width: 2, height: 1)
+        let bench: [(theirs: CGRect, ours: CGRect, bare: CGRect?, rows: (above: Int, below: Int))] = [
+            (wifiAt, wifiAt, nil, (2, 145)), (songTheirs, songAt, beige, (150, 150)), (circleAt, circleAt, nil, (297, 448)),
+            (discAt, discAt, nil, (448, 598)), (focusAt, focusAt, nil, (598, 598)), (displayAt, displayAt, nil, (598, 752)),
+            (soundAt, soundAt, nil, (752, 895)),
+        ]
+        func pixels(_ rect: CGRect) -> CGRect { CGRect(x: rect.minX * 2, y: rect.minY * 2, width: rect.width * 2, height: rect.height * 2) }
         let behind = NotchGlassStage.draw(size) {
             let all = NSRect(origin: .zero, size: size)
-            let rgb = NotchGlassStage.rgb
             if overColor {
-                // A dark window on the left and a warm picture on the right, as in the screenshot.
-                NSGradient(colors: [rgb(150, 110, 64, 1), rgb(96, 70, 44, 1), rgb(190, 150, 90, 1)])?.draw(in: all, angle: 90)
-                NSGradient(starting: rgb(205, 200, 190, 1), ending: rgb(205, 200, 190, 0))?
-                    .draw(in: NSBezierPath(ovalIn: NSRect(x: size.width - 90, y: size.height - 110, width: 180, height: 190)), relativeCenterPosition: .zero)
-                rgb(30, 36, 51, 1).setFill()
-                NSRect(x: 0, y: 0, width: 210, height: size.height).fill()
-                rgb(186, 184, 176, 1).setFill()
-                NSRect(x: 210, y: size.height - 210, width: 79, height: 210).fill()
-                NotchGlassStage.words(in: NSRect(x: 4, y: 0, width: 202, height: size.height - 60), rgb(214, 218, 228, 1))
-                NotchGlassStage.words(in: NSRect(x: 214, y: 0, width: size.width - 214, height: size.height - 8), rgb(250, 244, 232, 1), from: 211)
+                NotchGlassStage.rgb(30, 35, 47, 1).setFill()
+                all.fill()
+                let whole = CGRect(x: 0, y: 0, width: reference.width, height: reference.height)
+                for part in bench { paint(reference, box: part.bare ?? pixels(part.theirs).intersection(whole), rows: part.rows, into: part.ours, of: size.height) }
             } else {
                 NSColor.black.setFill()
                 all.fill()
@@ -715,8 +787,6 @@ extension NotchPieceChecks {
             window.contentView?.addSubview(blur)
             blur.cover(NSRect(origin: .zero, size: size).insetBy(dx: -40, dy: -40), below: size.height + 80)
         }
-        // Positions in points from the top left, as Control Center has them in the screenshot.
-        func place(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x - 5, y: y + 2, width: width, height: height) }
         let wifi = NotchReadout(symbol: "wifi", image: nil, name: "Beach House", tint: .accent, kind: .value("Wi-Fi"), detail: nil)
         var onWifi = NotchGlass.module(for: wifi)
         onWifi.on = true
@@ -727,19 +797,23 @@ extension NotchPieceChecks {
         let media = NotchGlass.module(for: readout(.music(interval: 5, disableMarquee: false),
                                                    .media(title: "Moon Man", artist: "Balu Brigada – I Should Have Known", artwork: artwork, progress: 0.2, isPlaying: false)))
         var sound = NotchGlassModule(.slider(title: "Sound", value: 0.5, low: "speaker.fill", high: "speaker.wave.3.fill"))
-        let modules: [(NotchGlassModule, CGRect)] = [(onWifi, place(0, 0, 140, 64)), (media, place(5, 304, 292, 64)), (circle, place(228, 152, 64, 64)),
-                                                     (onCircle, place(0, 228, 64, 64)), (focus, place(152, 228, 140, 64)), (sound, place(0, 380, 292, 64))]
+        var modules: [(NotchGlassModule, CGRect)] = [(onWifi, wifiAt), (media, songAt), (circle, circleAt), (onCircle, discAt), (focus, focusAt)]
+        // Their Display stands where the song was; over color there is room for ours.
+        if overColor { modules.append((NotchGlassModule(.slider(title: "Display", value: 0, low: "sun.min.fill", high: "sun.max.fill")), displayAt)) }
+        modules.append((sound, soundAt))
         // Control Center has no one-row song, so ours is shown beside its square one.
-        let theirs = [1: place(152, 0, 140, 140)]
+        let theirs = [1: songTheirs]
         for (module, frame) in modules {
             let view = NotchGlassView(module)
             view.frame = NSRect(x: frame.minX, y: size.height - frame.maxY, width: frame.width, height: frame.height)
             window.contentView?.addSubview(view)
         }
         let ours = NotchGlassStage.capture(window, after: 1)
+        if overColor { report(reference, ours, bench: bench.map { (pixels($0.theirs), pixels($0.ours)) }) }
         // Two columns, Control Center on the left, at the same size.
-        let whole = CGRect(origin: .zero, size: size)
-        let rows = modules.enumerated().map { index, module in (theirs: (theirs[index] ?? module.1).intersection(whole), ours: module.1.intersection(whole)) }
+        let rows = modules.enumerated().map { index, module in
+            (theirs: (theirs[index] ?? module.1).intersection(CGRect(origin: .zero, size: screenshot)), ours: module.1.intersection(CGRect(origin: .zero, size: size)))
+        }
         let column = rows.map(\.theirs.width).max()!
         let canvas = NSSize(width: column + rows.map(\.ours.width).max()! + 42, height: rows.reduce(20) { $0 + max($1.theirs.height, $1.ours.height) + 14 } + 14)
         let sheet = NotchGlassStage.draw(canvas) {
@@ -760,6 +834,25 @@ extension NotchPieceChecks {
             }
         }
         NotchGlassStage.save(sheet, folder, name)
+    }
+
+    /// The same spots of bare glass on theirs and ours, over the same pixels, in numbers.
+    private static func report(_ theirs: CGImage, _ ours: CGImage, bench: [(theirs: CGRect, ours: CGRect)]) {
+        func color(_ image: CGImage, _ point: CGPoint) -> String {
+            var data = [UInt8](repeating: 0, count: 4 * 36)
+            let context = CGContext(data: &data, width: 6, height: 6, bitsPerComponent: 8, bytesPerRow: 24,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(image.cropping(to: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))!, in: CGRect(x: 0, y: 0, width: 6, height: 6))
+            return (0..<3).map { channel in String((0..<36).reduce(0) { $0 + Int(data[$1 * 4 + channel]) } / 36) }.joined(separator: ",")
+        }
+        // Which module of the bench, and where on theirs.
+        // Only where what is behind theirs is bare beside the module too, and so the same behind ours.
+        for (part, spot) in [(4, CGPoint(x: 512, y: 520)), (5, CGPoint(x: 500, y: 640)), (5, CGPoint(x: 200, y: 640)),
+                             (6, CGPoint(x: 500, y: 790)), (6, CGPoint(x: 250, y: 790))] {
+            let from = bench[part].theirs, to = bench[part].ours
+            let there = CGPoint(x: to.minX + (spot.x - from.minX) / from.width * to.width, y: to.minY + (spot.y - from.minY) / from.height * to.height)
+            print("Same backdrop at \(Int(spot.x)),\(Int(spot.y)): Control Center \(color(theirs, spot)), Brim \(color(ours, there))")
+        }
     }
 }
 #endif

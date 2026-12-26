@@ -8,6 +8,14 @@ const GAP = 12 / 64, SECTION = 24 / 64;
 const SHAPES = {music: 'player', pomodoro: 'timer', timeButton: 'label', upnext: 'capsule', weather: 'capsule', systemMonitor: 'capsule'};
 const shapeOf = (side, key) => key === 'notchFileShelf' && side === 'right' ? 'files' : (side === 'main' && SHAPES[key]) || 'circle';
 
+// A running timer as the real notch draws it: a ring partly run down around a small timer sign.
+const TIMER = <svg width="100%" height="100%" viewBox="-2 -2 40 40" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+  <circle cx="18" cy="18" r="16.75" opacity=".2"/>
+  <circle cx="18" cy="18" r="16.75" pathLength="100" strokeDasharray="68 100" transform="rotate(-90 18 18)"/>
+  <circle cx="18" cy="19.5" r="6.5" strokeWidth="2.2"/>
+  <path d="M15.5 9.5h5M18 19.5V16" strokeWidth="2.2"/>
+</svg>;
+
 function Bubble({shape, name}) {
   if (name === 'gap') return <i className="mini-gap"/>;
   return <i data-shape={shape} data-name={name}>
@@ -15,7 +23,8 @@ function Bubble({shape, name}) {
     {/* The battery's charge sits under its glyph, as on the real notch. */}
     {shape === 'circle' && name === 'battery' && <s/>}
     {shape === 'files' && <><b/><s/></>}
-    {(shape === 'timer' || shape === 'capsule') && <><b><WidgetSymbol name={name} size="70%"/></b><s/></>}
+    {shape === 'timer' && <><b>{TIMER}</b><s/></>}
+    {shape === 'capsule' && <><b><WidgetSymbol name={name} size="70%"/></b><s/></>}
     {shape === 'label' && <s/>}
     {shape === 'player' && <><b/><s/><em/></>}
   </i>;

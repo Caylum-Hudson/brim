@@ -721,17 +721,22 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             btn.tag = idx
             btn.toolTip = "Pad \(idx + 1)"
             btn.horizontalPadding = 0
-            btn.widthAnchor.constraint(equalToConstant: 22).isActive = true
-            btn.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            btn.widthAnchor.constraint(equalToConstant: NotchGlass.isOn ? 26 : 22).isActive = true
+            btn.heightAnchor.constraint(equalToConstant: NotchGlass.isOn ? 24 : 22).isActive = true
             NotchPopoverStyle.styleActionButton(btn, style: .compact, active: idx == activePadIndex)
             return btn
         }
-        tabButtons.forEach { tabStack.addArrangedSubview($0) }
+        NotchPopoverStyle.choices(tabButtons).forEach(tabStack.addArrangedSubview)
 
         modeToggleButton.target = self
         modeToggleButton.action = #selector(toggleMode)
         modeToggleButton.toolTip = "Toggle between Edit and clickable Checklist"
         modeToggleButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
+        if NotchGlass.isOn {
+            // Its word stays as its name for VoiceOver and the tooltip.
+            (modeToggleButton.imagePosition, modeToggleButton.toolTip) = (.imageOnly, modeToggleButton.title)
+            textView.selectedTextAttributes = NotchPopoverStyle.selection
+        }
 
         copyButton.target = self
         copyButton.action = #selector(copyNote)
@@ -1014,6 +1019,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             modeToggleButton.title = "Edit"
             modeToggleButton.image = notchWingSymbol("pencil", description: "Edit", size: 11)
             NotchPopoverStyle.styleActionButton(modeToggleButton, style: .compact, active: false)
+            if NotchGlass.isOn { modeToggleButton.toolTip = modeToggleButton.title }
             rebuildChecklistView()
             if textView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 NSApp.activate(ignoringOtherApps: true)
@@ -1027,6 +1033,8 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             modeToggleButton.title = "Checklist"
             modeToggleButton.image = notchWingSymbol("checklist", description: "Checklist", size: 11)
             NotchPopoverStyle.styleActionButton(modeToggleButton, style: .compact, active: false)
+            if NotchGlass.isOn { modeToggleButton.toolTip = modeToggleButton.title }
+            fitChecklist()
             focusEditorIfEditing()
         }
     }
@@ -1055,7 +1063,19 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         return nil
     }
 
+    /// In glass the checklist is only as tall as its items; writing keeps the whole pad.
+    private func fitChecklist() {
+        guard NotchGlass.isOn, isViewLoaded else { return }
+        var height: CGFloat = 274
+        if mode == .checklist {
+            view.layoutSubtreeIfNeeded()
+            height = min(height, view.frame.height - checklistScrollView.frame.height + checklistStack.frame.height)
+        }
+        NotchPopoverStyle.resize(self, popover: hostPopover, to: NSSize(width: view.frame.width, height: ceil(height)))
+    }
+
     private func rebuildChecklistView() {
+        defer { fitChecklist() }
         checklistStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         checklistLineMapping.removeAll()
 
@@ -1090,6 +1110,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
                     .font: NSFont.systemFont(ofSize: 12.5, weight: .regular),
                 ]
                 checkbox.attributedTitle = NSAttributedString(string: parsed.title, attributes: attrs)
+                if NotchGlass.isOn { (checkbox.image, checkbox.alternateImage) = (NotchPopoverStyle.ring(done: false), NotchPopoverStyle.ring(done: true)) }
                 checklistStack.addArrangedSubview(checkbox)
                 checkbox.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -24).isActive = true
             } else if line.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -2199,8 +2220,11 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
 private final class NotchClipRowView: NSView {
     let entryID: UUID
     let rowIndex: Int
-    var isSelected: Bool = false { didSet { updateAppearance() } }
-    var isHovered: Bool = false { didSet { updateAppearance() } }
+    var isSelected: Bool = false { didSet { updateAppearance(); updatePin() } }
+    var isHovered: Bool = false { didSet { updateAppearance(); updatePin() } }
+    weak var pin: NSButton?
+    var keepsPin = false
+    private func updatePin() { pin?.alphaValue = keepsPin || isSelected || isHovered ? 1 : 0 }
     var onHoverChanged: ((Int, Bool) -> Void)?
     var menuProvider: (() -> NSMenu)?
 
@@ -2492,6 +2516,17 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
         updatePreferredSize(resetScrollToTop: true)
     }
 
+    private static func column(_ icon: NSImage) -> NSImage {
+        let size = NSSize(width: 22, height: 18)
+        let image = NSImage(size: size, flipped: false) { rect in
+            icon.draw(in: NSRect(x: rect.midX - icon.size.width / 2, y: rect.midY - icon.size.height / 2, width: icon.size.width, height: icon.size.height))
+            return true
+        }
+        image.isTemplate = icon.isTemplate
+        image.accessibilityDescription = icon.accessibilityDescription
+        return image
+    }
+
     private func measuredListHeight() -> CGFloat {
         guard !filteredEntries.isEmpty else { return Self.emptyStateHeight }
         var total: CGFloat = 0
@@ -2509,7 +2544,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
         let naturalHeight = measuredListHeight()
         let visibleListHeight = min(
             Self.maxListHeight,
-            max(Self.emptyStateHeight, naturalHeight)
+            max(NotchGlass.isOn && !filteredEntries.isEmpty ? 0 : Self.emptyStateHeight, naturalHeight)
         )
         scrollHeightConstraint?.constant = visibleListHeight
 
@@ -2772,8 +2807,15 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
                 entry.isPinned ? "pin.fill" : "pin",
                 description: entry.isPinned ? "Unpin" : "Pin snippet",
                 size: 11,
-                color: entry.isPinned ? NotchPopoverStyle.accent : NSColor(white: 1.0, alpha: 0.42)
+                color: NotchGlass.isOn ? NotchPopoverStyle.secondaryText : entry.isPinned ? NotchPopoverStyle.accent : NSColor(white: 1.0, alpha: 0.42)
             )
+            if NotchGlass.isOn {
+                // Shown when pinned or on the row in hand; there for keys and VoiceOver either way.
+                (row.pin, row.keepsPin) = (pinBtn, entry.isPinned)
+                row.isSelected = isSelected
+                // Every glyph takes the same room, so every row's words start in line.
+                if let icon = btn.image { btn.image = Self.column(icon) }
+            }
             pinBtn.toolTip = entry.isPinned ? "Unpin snippet" : "Pin snippet to top"
             pinBtn.translatesAutoresizingMaskIntoConstraints = false
 

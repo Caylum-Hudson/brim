@@ -84,8 +84,6 @@ export default function StudioShell() {
   // The last city chosen on the notch that this copy of the layout includes.
   const nativeRevisionRef=useRef(0);
   const editedRef=useRef(false);
-  // macOS's accent as it reads on white, for the glyph in the glass pictures' white circle.
-  const [accent,setAccent]=useState(null);
   const [glass,setGlass]=useState(()=>({amount:storedGlass(),system:0}));
   const [glassLink]=useState(()=>createGlassLink(sendGlass,setGlass,setStatus));
   useEffect(()=>{
@@ -154,7 +152,6 @@ export default function StudioShell() {
           }
         }
         glassLink.adopt(r);
-        if (/^#[0-9a-f]{6}$/i.test(r.accentColor)) setAccent(r.accentColor);
         setKeyboardAccess(r.accessibilityTrusted ?? r.keyboardAccess ?? null);
         setEventPostingAllowed(r.eventPostingAllowed ?? null);
         const effective=r.keepControlStrip ?? r.workspace?.settings?.keepControlStrip;
@@ -529,7 +526,7 @@ export default function StudioShell() {
     <button type="button" className={canSave?'primary':'quiet'} disabled={!canSave} title={canSave?'Apply ⌘S':undefined} onClick={save}>{saving?'Saving…':canSave?'Apply':'Saved'}</button>
   </>;
   return <div className="studio-shell" data-light={palette.id==='daybreak'} data-motion={settings.motion} data-tab={tab}
-    data-palette={palette.id} style={{...tokens,colorScheme:palette.id==='daybreak'?'light':'dark','--tint':glass.amount??glass.system,'--mac-accent':accent??undefined}}>
+    data-palette={palette.id} style={{...tokens,colorScheme:palette.id==='daybreak'?'light':'dark','--tint':glass.amount??glass.system}}>
     <RuntimePermissionsProvider accessibilityAccess={keyboardAccess} eventPostingAllowed={eventPostingAllowed}
       native={native} keepControlStrip={settings.keepControlStrip===true} updateKeepControlStrip={updateControlStrip}
       controlStripBusy={controlStripBusy} layoutCapacity={layoutCapacity} systemMonitorPreviews={systemMonitorPreviews}

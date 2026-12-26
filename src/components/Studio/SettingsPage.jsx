@@ -17,15 +17,14 @@ function Row({label, note, children}) {
 const Switch = props => <input type="checkbox" role="switch" {...props}/>;
 // Like the slider in System Settings: clear to tinted, following macOS until you move it.
 function GlassSlider({glass: {amount, system}, onChange}) {
-  const slider = useRef(null);
   const percent = Math.round((amount ?? system) * 100);
   const choose = next => onChange(Math.min(100, Math.max(0, next)) / 100);
   const keys = {ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5};
   return <div className="setting"><span>Liquid Glass<small id="glass-note">For the notch, pop-ups and this window</small></span>
     <div className="glass-control">
-      {amount !== null && <button type="button" className="quiet" onClick={() => { onChange(null); slider.current.focus(); }}>Match macOS</button>}
+      <button type="button" className="quiet" aria-pressed={amount === null} onClick={() => onChange(null)}>{amount === null && <StudioIcon name="check" size={13}/>}Match macOS</button>
       <div className="glass-range">
-        <input ref={slider} type="range" min="0" max="100" value={percent} style={{'--value': percent / 100}}
+        <input type="range" min="0" max="100" value={percent} style={{'--value': percent / 100}}
           aria-label="Liquid Glass" aria-describedby="glass-note" aria-valuetext={`${percent} percent tinted`}
           onChange={event => choose(Number(event.target.value))}
           onKeyDown={event => { if (keys[event.key]) { event.preventDefault(); choose(percent + keys[event.key]); } }}/>

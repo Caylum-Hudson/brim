@@ -575,8 +575,8 @@ final class ColorPickerPopoverViewController: NSViewController {
             btn.identifier = NSUserInterfaceItemIdentifier(fmt)
             btn.heightAnchor.constraint(equalToConstant: 24).isActive = true
             formatButtons[fmt] = btn
-            formatStack.addArrangedSubview(btn)
         }
+        NotchPopoverStyle.choices(BrimColorFormat.supportedFormats.compactMap { formatButtons[$0] }).forEach(formatStack.addArrangedSubview)
         bodyStack.addArrangedSubview(formatStack)
         formatStack.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
@@ -2139,7 +2139,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         clocksModeButton.action = #selector(selectClocksMode)
         clocksModeButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
-        let modeStack = NSStackView(views: [convertModeButton, clocksModeButton])
+        let modeStack = NSStackView(views: NotchPopoverStyle.choices([convertModeButton, clocksModeButton]))
         modeStack.orientation = .horizontal
         modeStack.alignment = .centerY
         modeStack.spacing = 4

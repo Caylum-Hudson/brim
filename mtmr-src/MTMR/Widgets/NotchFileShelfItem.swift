@@ -772,6 +772,10 @@ private func tintedShelfSymbol(_ image: NSImage, color: NSColor, pointSize: CGFl
 // MARK: - First-Mouse Button Helper
 
 private final class ShelfActionButton: NSButton {
+    /// A plainer symbol for Liquid Glass, where the usual one reads as a solid shape.
+    var glassImage: NSImage?
+    /// A tall symbol takes fewer points, to look the size of the other two.
+    var glassSize: CGFloat = 13.5
     var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
 
@@ -835,8 +839,9 @@ private final class ShelfActionButton: NSButton {
             path.stroke()
         }
 
-        if let img = image {
-            let iconSize: CGFloat = glass ? 15 : 13
+        if let img = glass ? glassImage ?? image : image {
+            // One size and weight for all three, so that none looks heavier than the others.
+            let iconSize: CGFloat = glass ? glassSize : 13
             var rect = NSRect(
                 x: (bounds.width - iconSize) / 2,
                 y: (bounds.height - iconSize) / 2,
@@ -1016,20 +1021,27 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 }
             }
         }
-        let rim = NotchGlass.isOn ? NSColor.white : NotchPalette.current.rim
+        // In Liquid Glass it is an empty place like any other on the notch: a soft fill and no
+        // outline, with its sign and words quieter than the files'.
+        let glass = NotchGlass.isOn
+        let held = isDragOver || isFlashingAccent
+        let rim = glass ? NSColor.white : NotchPalette.current.rim
         let drop = trayDropRect
-        let outline = NSBezierPath(roundedRect: drop, xRadius: 13, yRadius: 13)
-        rim.withAlphaComponent(isDragOver || isFlashingAccent ? 0.30 : 0.12).setFill()
+        let outline = NSBezierPath(roundedRect: drop, xRadius: glass ? 16 : 13, yRadius: glass ? 16 : 13)
+        rim.withAlphaComponent(held ? 0.30 : glass ? 0.17 : 0.12).setFill()
         outline.fill()
-        rim.withAlphaComponent(isDragOver ? 1 : 0.75).setStroke()
-        outline.lineWidth = isDragOver ? 2 : 1.5
-        outline.setLineDash([5, 4], count: 2, phase: 0)
-        outline.stroke()
+        if !glass {
+            rim.withAlphaComponent(isDragOver ? 1 : 0.75).setStroke()
+            outline.lineWidth = isDragOver ? 2 : 1.5
+            outline.setLineDash([5, 4], count: 2, phase: 0)
+            outline.stroke()
+        }
+        let ink = glass && !held ? rim.withAlphaComponent(0.85) : rim
         NotchTile.flipped(in: bounds) {
             let top = bounds.height - drop.maxY
-            NotchTile.logo(isFlashingAccent ? "checkmark.circle.fill" : "tray.and.arrow.down.fill",
-                           in: NSRect(x: drop.midX - 14, y: top + drop.height / 2 - 26, width: 28, height: 28), color: rim)
-            NotchTile.text(isFlashingAccent ? "Added" : "Drop here", .systemFont(ofSize: 11.5, weight: .medium), NotchPieceColors.text,
+            NotchTile.logo(isFlashingAccent ? "checkmark.circle.fill" : glass ? "tray.and.arrow.down" : "tray.and.arrow.down.fill",
+                           in: NSRect(x: drop.midX - 14, y: top + drop.height / 2 - 26, width: 28, height: 28), color: ink)
+            NotchTile.text(isFlashingAccent ? "Added" : "Drop here", .systemFont(ofSize: 11.5, weight: .medium), glass ? ink : NotchPieceColors.text,
                            in: NSRect(x: drop.minX, y: top + drop.height / 2 + 9, width: drop.width, height: 16), align: .center)
         }
     }
@@ -1154,6 +1166,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         pinButton.title = ""
         pinButton.isBordered = false
         pinButton.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "Pin clipboard to shelf")
+        pinButton.glassImage = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Pin clipboard to shelf")
+        pinButton.glassSize = 11.5
         pinButton.toolTip = "Pin current clipboard item to shelf"
         pinButton.target = self
         pinButton.action = #selector(pinClipboardAction)

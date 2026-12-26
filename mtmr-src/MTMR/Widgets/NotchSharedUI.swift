@@ -21,6 +21,11 @@ class FirstMouseButton: NSButton {
     var hoverBorderColor: NSColor? { didSet { updateInteractionAppearance() } }
     var horizontalPadding: CGFloat = 0 { didSet { invalidateIntrinsicContentSize() } }
     var buttonHeight: CGFloat = 0 { didSet { invalidateIntrinsicContentSize() } }
+    /// The segmented control this is a choice of, and whether it is the one that is on. A glass
+    /// header's glyph buttons are round. All three are for the Glass look only.
+    fileprivate weak var segments: NotchSegments?
+    fileprivate var isChosen = false
+    fileprivate var isRound = false
 
     private var hoverTrackingArea: NSTrackingArea?
     private var isHovered = false
@@ -103,6 +108,92 @@ class FirstMouseButton: NSButton {
         } else if let restingBorder = restingBorderColor {
             layer?.borderColor = restingBorder.cgColor
         }
+    }
+}
+
+/// In glass, a few choices are one segmented control: one capsule track, and a lighter capsule
+/// that slides to the one that is on. Each choice stays a button of its own, for keys and VoiceOver.
+private final class NotchSegments: NSView {
+    private let chosen = NSView()
+    private weak var current: FirstMouseButton?
+    private var pins: [NSLayoutConstraint] = []
+
+    init(_ buttons: [FirstMouseButton]) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0, alpha: 0.16).cgColor
+        chosen.wantsLayer = true
+        chosen.layer?.backgroundColor = NSColor(white: 1, alpha: 0.16).cgColor
+        chosen.translatesAutoresizingMaskIntoConstraints = false
+        chosen.isHidden = true
+        addSubview(chosen)
+        let row = NSStackView(views: buttons)
+        row.distribution = .fillEqually
+        row.spacing = 0
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.topAnchor.constraint(equalTo: topAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        for button in buttons {
+            button.segments = self
+            show(button)
+        }
+    }
+
+    required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Takes a choice's own fill away, and moves the capsule to it if it is on.
+    func show(_ button: FirstMouseButton) {
+        button.restingBackgroundColor = .clear
+        button.hoverBackgroundColor = NSColor(white: 1, alpha: 0.07)
+        button.pressedBackgroundColor = NSColor(white: 1, alpha: 0.14)
+        guard button.isChosen, button !== current, button.isDescendant(of: self) else { return }
+        current = button
+        NSLayoutConstraint.deactivate(pins)
+        pins = [
+            chosen.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 2),
+            chosen.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -2),
+            chosen.topAnchor.constraint(equalTo: button.topAnchor, constant: 2),
+            chosen.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -2),
+        ]
+        NSLayoutConstraint.activate(pins)
+        let slides = !chosen.isHidden && window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        chosen.isHidden = false
+        guard slides else { return needsLayout = true }
+        NSAnimationContext.runAnimationGroup {
+            $0.duration = 0.2
+            $0.allowsImplicitAnimation = true
+            layoutSubtreeIfNeeded()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+        chosen.layer?.cornerRadius = max(0, bounds.height - 4) / 2
+    }
+}
+
+/// A glass pop-up's slider track, as the bar draws it. The knob is the system's.
+private final class NotchGlassSliderCell: NSSliderCell {
+    override func drawBar(inside rect: NSRect, flipped: Bool) {
+        let track = NSRect(x: rect.minX, y: rect.midY - 2, width: rect.width, height: 4)
+        let knob = knobRect(flipped: flipped).midX
+        NSColor(white: 1, alpha: isEnabled ? 0.12 : 0.08).setFill()
+        NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
+        NSColor(white: 1, alpha: isEnabled ? 1 : 0.5).setFill()
+        NSBezierPath(roundedRect: NSRect(x: track.minX, y: track.minY, width: max(4, knob - track.minX), height: 4), xRadius: 2, yRadius: 2).fill()
+    }
+}
+
+/// Gives the pop-up's fields the accent for selected words.
+private final class NotchSelectionColor: NSView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        (window?.fieldEditor(true, for: nil) as? NSTextView)?.selectedTextAttributes = NotchPopoverStyle.selection
     }
 }
 
@@ -405,6 +496,7 @@ enum NotchPopoverStyle {
         var module = NotchGlassModule(.plain)
         module.radius = glassRadius
         let glass = NotchGlass.show(module, in: root)
+        root.addSubview(NotchSelectionColor())
         // Pinned, as a pop-up that sizes itself can leave a resizing mask behind.
         glass.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -417,9 +509,37 @@ enum NotchPopoverStyle {
     static var surfaceHoverFill: NSColor { NSColor(white: 1.0, alpha: 0.13) }
     static var cardBorderColor: NSColor { outline(NSColor(white: 1.0, alpha: 0.10)) }
     static var activeFill: NSColor { accent.withAlphaComponent(NotchGlass.isOn ? 0.16 : 0.22) }
-    /// A glass pop-up's sliders fill in white, as the bar's do.
+    /// A glass pop-up's sliders have the bar's track: white as far as the knob, faint beyond.
     static func dress(_ slider: NSSlider) {
-        if NotchGlass.isOn { slider.trackFillColor = .white }
+        if NotchGlass.isOn, let cell = slider.cell, type(of: cell) == NSSliderCell.self { object_setClass(cell, NotchGlassSliderCell.self) }
+    }
+    /// A few choices of which one is on: one segmented control in glass, the buttons themselves elsewhere.
+    static func choices(_ buttons: [FirstMouseButton]) -> [NSView] {
+        NotchGlass.isOn ? [NotchSegments(buttons)] : buttons
+    }
+    /// Selected words wear the accent, not a dark box.
+    static var selection: [NSAttributedString.Key: Any] { [.backgroundColor: NotchGlass.accent.withAlphaComponent(0.5)] }
+    /// Reminders' round box: a ring, or a white disc with a dark check.
+    static func ring(done: Bool) -> NSImage {
+        NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+            guard done else {
+                NSColor(white: 1, alpha: 0.55).setStroke()
+                let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 1.25, dy: 1.25))
+                ring.lineWidth = 1.5
+                ring.stroke()
+                return true
+            }
+            NSColor.white.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
+            NSColor(white: 0.12, alpha: 1).setStroke()
+            let check = NSBezierPath()
+            check.move(to: NSPoint(x: 4.5, y: 8.2))
+            check.line(to: NSPoint(x: 7, y: 5.6))
+            check.line(to: NSPoint(x: 11.5, y: 10.6))
+            (check.lineWidth, check.lineCapStyle, check.lineJoinStyle) = (1.8, .round, .round)
+            check.stroke()
+            return true
+        }
     }
     static var selectedFill: NSColor { activeFill }
     static var selectedStroke: NSColor { outline(accent.withAlphaComponent(0.90)) }
@@ -442,10 +562,11 @@ enum NotchPopoverStyle {
     static var hairlineColor: NSColor { NSColor(white: 1.0, alpha: 0.09) }
     /// A glass pop-up parts its sections with space alone.
     static var dividerColor: NSColor { NotchGlass.isOn ? .clear : hairlineColor }
-    static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.85 : 0.94) }
+    /// Glass over a white page is a middling gray, so words on it are whiter than elsewhere.
+    static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 1 : 0.94) }
     // Over a white page a glass pop-up is mid gray, where 0.62 would not read.
-    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.74 : 0.62) }
-    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.72 : 0.56) }
+    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.85 : 0.62) }
+    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.8 : 0.56) }
     static var destructiveTint: NSColor { NSColor.systemRed.withAlphaComponent(0.92) }
     static var destructiveFill: NSColor { NSColor.systemRed.withAlphaComponent(0.16) }
 
@@ -616,6 +737,10 @@ enum NotchPopoverStyle {
                 (hoverBg, pressedBg) = (NSColor(white: 1, alpha: active ? 0.28 : 0.16), NSColor(white: 1, alpha: 0.32))
             case .ghost: break
             }
+            if (btn as? FirstMouseButton)?.isRound == true {
+                radius = headerButtonSize / 2
+                (restingBg, hoverBg, pressedBg) = (NSColor(white: 1, alpha: 0.1), NSColor(white: 1, alpha: 0.18), NSColor(white: 1, alpha: 0.32))
+            }
         }
 
         btn.layer?.cornerRadius = radius
@@ -641,7 +766,38 @@ enum NotchPopoverStyle {
             firstMouse.pressedBackgroundColor = pressedBg
             firstMouse.restingBorderColor = restingBorder
             firstMouse.hoverBorderColor = hoverBorder
+            // A new title would otherwise be drawn across a round button's glyph.
+            if firstMouse.isRound { firstMouse.imagePosition = .imageOnly }
         }
+        settle(btn, active: active)
+    }
+
+    private static func settle(_ btn: NSButton, active: Bool) {
+        guard let button = btn as? FirstMouseButton else { return }
+        button.isChosen = active
+        button.segments?.show(button)
+    }
+
+    private static let headerButtonSize: CGFloat = 28
+
+    /// In glass a header has one kind of button: a round one for a glyph, a capsule for words.
+    private static func headerStyle(_ view: NSView) {
+        // A button with no fill of its own is a line of words, such as the mixer's note.
+        guard let button = view as? FirstMouseButton, button.restingBackgroundColor != nil else { return }
+        guard button.title.isEmpty || button.imagePosition == .imageOnly else { return styleActionButton(button, style: .compact) }
+        NSLayoutConstraint.deactivate(button.constraints.filter {
+            $0.secondItem == nil && ($0.firstAttribute == .width || $0.firstAttribute == .height)
+        })
+        (button.isRound, button.horizontalPadding, button.buttonHeight) = (true, 0, headerButtonSize)
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: headerButtonSize),
+            button.heightAnchor.constraint(equalToConstant: headerButtonSize),
+        ])
+        // The button is the circle; a glyph with one of its own would be a second.
+        if button.image?.accessibilityDescription == "ellipsis.circle", let dots = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: button.toolTip) {
+            button.image = dots.withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
+        }
+        styleActionButton(button, style: .secondary)
     }
 
     /// Clean overflow menu button (`ellipsis.circle`) so popovers avoid cramming inline row buttons.
@@ -737,6 +893,7 @@ enum NotchPopoverStyle {
             firstMouse.restingBorderColor = border
             firstMouse.hoverBorderColor = outline(active ? accent : NSColor(white: 1.0, alpha: 0.20))
         }
+        settle(btn, active: active)
     }
 
     /// On glass a button as wide as its pop-up is white glass; the accent is for small ones.
@@ -781,7 +938,9 @@ enum NotchPopoverStyle {
     /// A button with no box on glass has its own margin, which the edge takes up, so that its
     /// word or glyph stands on the line.
     private static func headerTrailing(_ last: NSView?) -> CGFloat {
-        guard NotchGlass.isOn, let button = last as? FirstMouseButton, (button.restingBackgroundColor?.alphaComponent ?? 0) == 0 else { return -textInset }
+        guard NotchGlass.isOn, let button = last as? FirstMouseButton else { return -textInset }
+        if button.isRound { return -contentInset }
+        guard (button.restingBackgroundColor?.alphaComponent ?? 0) == 0 else { return -textInset }
         return button.title.isEmpty ? -contentInset - 4 : -contentInset
     }
 
@@ -823,6 +982,7 @@ enum NotchPopoverStyle {
         row.addArrangedSubview(spacer)
 
         for view in trailingViews {
+            if NotchGlass.isOn { headerStyle(view) }
             row.addArrangedSubview(view)
         }
 
@@ -893,6 +1053,7 @@ enum NotchPopoverStyle {
         row.addArrangedSubview(spacer)
 
         for view in trailing {
+            if NotchGlass.isOn { headerStyle(view) }
             row.addArrangedSubview(view)
         }
 

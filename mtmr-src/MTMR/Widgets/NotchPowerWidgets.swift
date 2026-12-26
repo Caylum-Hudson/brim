@@ -703,7 +703,7 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
         NotchPopoverStyle.surface(root)
 
         statusLabel.font = NotchPopoverStyle.secondaryFont
-        statusLabel.textColor = NotchPopoverStyle.accent
+        statusLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NotchPopoverStyle.accent
         statusLabel.alignment = .right
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -730,8 +730,8 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
             btn.tag = filter.rawValue
             btn.heightAnchor.constraint(equalToConstant: Self.filterBarHeight).isActive = true
             filterButtons[filter] = btn
-            filterRow.addArrangedSubview(btn)
         }
+        NotchPopoverStyle.choices(NotchRecentFilter.allCases.compactMap { filterButtons[$0] }).forEach(filterRow.addArrangedSubview)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         filterRow.addArrangedSubview(spacer)
@@ -5216,7 +5216,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
             + Self.healthRowHeight
             + section
             + listHeight
-            + section
+            + (NotchGlass.isOn ? 0 : section)
             + NotchPopoverStyle.footerHeight
     }
 
@@ -5313,7 +5313,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
             stack.leadingAnchor.constraint(equalTo: docView.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: docView.trailingAnchor),
 
-            footer.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: section),
+            footer.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: NotchGlass.isOn ? 0 : section),
             footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
