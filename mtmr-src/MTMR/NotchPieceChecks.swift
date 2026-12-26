@@ -256,6 +256,7 @@ enum NotchPieceChecks {
         checkPlacement()
         checkShelfStaysOpen()
         checkGlass()
+        checkGlassPopover()
 
         withPanel { panel in
             for look in [NotchLook.dials, .blocks] {
@@ -360,6 +361,34 @@ enum NotchPieceChecks {
         let layout = [widget("battery", "battery"), widget("darkMode", "dark", nil, ["notchTall": true]), widget("sleep", "sleep", nil, ["notchAlone": true]),
                       widget("staticButton", "words", nil, ["title": "Standup Notes"]), widget("notchPin", "pin", "leftWing"), widget("notchAirDrop", "airdrop", "rightWing")]
         withStudio(layout, look: .glass) { controller, panel in checkGlass(controller, panel, layout: layout, grid: grid) }
+    }
+
+    /// A glass pop-up opens and closes at once, and its own glass is gone before anything is drawn.
+    private static func checkGlassPopover() {
+        let saved = AppSettings.notchLook
+        defer { AppSettings.notchLook = saved }
+        for look in [NotchLook.dials, .blocks, .glass] {
+            AppSettings.notchLook = look.rawValue
+            let popover = NSPopover()
+            NotchPopoverStyle.dress(popover)
+            precondition(popover.animates == (look != .glass), "Only a glass pop-up opens at once: its animation would turn it white")
+        }
+        guard #available(macOS 26.0, *), !NotchGlass.forcesFallback, let type = NSClassFromString("NSPopoverFrame") as? NSView.Type else { return }
+        // The frame a pop-up is drawn in, in a window that is never put on the screen.
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 240, height: 160), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let frame = type.init(frame: NSRect(x: 0, y: 0, width: 240, height: 160))
+        window.contentView!.addSubview(frame)
+        let content = NSView(frame: frame.bounds)
+        frame.addSubview(content)
+        NotchPopoverStyle.surface(content)
+        func shown() -> Bool { frame.subviews.contains { ($0 as? NSGlassEffectView)?.isHidden == false } }
+        precondition(!shown(), "The pop-up's own glass must give way at once")
+        // One made later, as the pop-up opens, is gone before the first draw.
+        frame.addSubview(NSGlassEffectView(), positioned: .below, relativeTo: content)
+        // As the display pass does to every view it is about to draw; an unseen window has none.
+        NotchGlass.glass(in: content)!.display()
+        precondition(!shown(), "The pop-up's own glass must not be drawn")
     }
 
     private static func checkGlassSlider() {

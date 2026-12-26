@@ -311,7 +311,6 @@ final class NotchRecentTrayBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
                 let pop = NSPopover()
                 NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
-                pop.animates = true
                 pop.delegate = self
                 pop.appearance = NSAppearance(named: .darkAqua)
                 pop.contentViewController = vc
@@ -2979,7 +2978,6 @@ final class NotchAppVolumeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 let pop = NSPopover()
                 NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
-                pop.animates = true
                 pop.delegate = self
                 pop.appearance = NSAppearance(named: .darkAqua)
                 pop.contentViewController = vc
@@ -4141,7 +4139,6 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         let pop = NSPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
-        pop.animates = true
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentViewController = vc
@@ -5100,7 +5097,6 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
         let pop = NSPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
-        pop.animates = true
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentViewController = vc

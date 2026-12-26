@@ -836,18 +836,35 @@ final class NotchGlassView: NSView {
             onPanel = above != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
             apply()
         }
-        replacePopoverGlass()
+        if replacePopoverGlass(), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { fadeInContent() }
         // A pop-up may make its own glass only as it opens.
         DispatchQueue.main.async { [weak self] in self?.replacePopoverGlass() }
     }
 
+    /// The last word before anything is drawn, so that a pop-up's own glass never shows first.
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        replacePopoverGlass()
+    }
+
+    /// A pop-up is there at once, as finished glass, and only what is written on it fades in.
+    private func fadeInContent() {
+        for view in superview?.subviews ?? [] where view !== self {
+            view.wantsLayer = true
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.duration = 0.1
+            view.layer?.add(fade, forKey: "popoverContent")
+        }
+    }
+
     /// A pop-up brings flat glass of its own, over which a module would show only gray. There
     /// the module is the glass, as on the bar, and the system's is hidden.
-    private func replacePopoverGlass() {
-        guard #available(macOS 26.0, *), !isFallback, let window else { return }
+    @discardableResult private func replacePopoverGlass() -> Bool {
+        guard #available(macOS 26.0, *), !isFallback, let window else { return false }
         var above = superview
         while let view = above, NSStringFromClass(type(of: view)) != "NSPopoverFrame" { above = view.superview }
-        guard let frame = above else { return }
+        guard let frame = above else { return false }
         if popoverBlur == nil, let blur = NotchGlassBlur(reach: 0, rounding: module.radius ?? NotchGlass.radius) {
             addSubview(blur, positioned: .below, relativeTo: backing)
             popoverBlur = blur
@@ -855,6 +872,7 @@ final class NotchGlassView: NSView {
         }
         for case let system as NSGlassEffectView in frame.subviews where !isDescendant(of: system) { system.isHidden = true }
         Self.keepActive(window)
+        return true
     }
 
     /// As NotchGlassPanel says of the bar, said of the windows pop-ups open in.

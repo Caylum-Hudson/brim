@@ -749,9 +749,13 @@ enum NotchPopoverStyle {
     }
     /// Fills the one button that is the thing to do.
     static var prominent: NSColor { NotchGlass.isOn ? NotchGlass.accent : accent }
-    /// A pop-up from the menu bar has no arrow.
+    /// A pop-up from the menu bar has no arrow. On glass it also opens and closes at once: its
+    /// own animation scales it, and under a transform the shade over the glass turns solid white.
+    /// Nothing may turn `animates` back on; see `resize` for the one exception.
     static func dress(_ popover: NSPopover) {
-        guard NotchGlass.isOn, popover.responds(to: NSSelectorFromString("setShouldHideAnchor:")) else { return }
+        guard NotchGlass.isOn else { return }
+        popover.animates = false
+        guard popover.responds(to: NSSelectorFromString("setShouldHideAnchor:")) else { return }
         popover.setValue(true, forKey: "shouldHideAnchor")
     }
     static var wingRestingFill: NSColor { NSColor(white: 0.0, alpha: 0.34) }
@@ -1436,6 +1440,8 @@ enum NotchPopoverStyle {
     static func resize(_ viewController: NSViewController, popover: NSPopover?, to size: NSSize) {
         let animates = popover?.animates ?? false
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { popover?.animates = false }
+        // One that is open on glass still grows smoothly: that moves its frame and scales nothing.
+        else if NotchGlass.isOn, popover?.isShown == true { popover?.animates = true }
         if viewController.preferredContentSize != size { viewController.preferredContentSize = size }
         if let popover, popover.contentSize != size { popover.contentSize = size }
         popover?.animates = animates

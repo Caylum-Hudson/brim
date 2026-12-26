@@ -92,7 +92,6 @@ final class NotchMirrorBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         let pop = NSPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
-        pop.animates = true
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         // Explicit media aspect-ratio width exception (4:3 camera preview viewport).
@@ -593,7 +592,6 @@ final class NotchScratchpadBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
         let pop = NSPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
-        pop.animates = true
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentSize = NSSize(width: NotchPopoverStyle.standardWidth, height: 274)
@@ -2181,7 +2179,6 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         let pop = NSPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
-        pop.animates = true
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentViewController = vc
@@ -4226,7 +4223,6 @@ final class NotchMiniMediaBarItem: NSCustomTouchBarItem, NSPopoverDelegate {
         let pop = NSPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
-        pop.animates = true
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         // Explicit media aspect-ratio width exception (album artwork + scrub/transport card).

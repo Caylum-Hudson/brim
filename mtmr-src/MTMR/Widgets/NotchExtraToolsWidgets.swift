@@ -357,7 +357,6 @@ final class NotchColorPickerBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         let pop = NSPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
-        pop.animates = true
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentViewController = vc
@@ -2011,7 +2010,6 @@ final class NotchConvertBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NS
         let pop = NSPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
-        pop.animates = true
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentViewController = vc
@@ -2048,6 +2046,8 @@ final class NotchConvertBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NS
         panel.isMovableByWindowBackground = true
         panel.level = .floating
         panel.isReleasedWhenClosed = false
+        // As a glass pop-up: the window's own zoom would scale the glass.
+        if NotchGlass.isOn { panel.animationBehavior = .none }
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.backgroundColor = NSColor(white: 0.09, alpha: 1.0)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
