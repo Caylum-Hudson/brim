@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Tips &amp; Hidden Settings · Brim for Mac</title>
-  <meta name="description" content="Discover harder-to-find Brim settings: per-app native Touch Bar fallback, custom shortcuts, Focus timer long-press, nested Groups, and keyboard shortcuts.">
+  <meta name="description" content="Harder-to-find Brim settings: dragging onto the notch, looks, custom shortcuts, Focus timer long-press, nested Groups, keyboard shortcuts and Touch Bar (beta) tips.">
   <meta name="theme-color" content="#121619">
   <link rel="icon" href="assets/studio.svg">
   <style>
@@ -32,6 +32,7 @@
     p { color:#bbc1c6 }
     .hero p { max-width:660px; font-size:clamp(16px,2vw,19px) }
     section { margin:44px 0 }
+    .section-note { margin:-8px 0 18px; font-size:15.5px }
     .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px }
     .card { padding:22px; border-radius:16px; border:1px solid #363c3e; background:#1c2124; display:flex; flex-direction:column; gap:10px }
     .card.featured { border-color:#95ead466; background:radial-gradient(ellipse at top left,#95ead41a,transparent 70%),#1c2124 }
@@ -74,12 +75,8 @@
       <h2>On your notch</h2>
       <div class="grid">
         <article class="card featured">
-          <div class="card-top"><span class="badge">Point</span><h3>Point at one piece</h3></div>
-          <p>Move up to something live beside the camera, like a song or a timer, and only that card drops down. Click the camera for everything.</p>
-        </article>
-        <article class="card">
           <div class="card-top"><span class="badge">Drag</span><h3>Your real notch is the editor</h3></div>
-          <p>Drag a widget out of Brim and up to the top of your screen. Sound snaps left, files snap right and everything else sits in the middle. Drag it anywhere from there.</p>
+          <p>Click a widget to add it: sound goes left, files go right and everything else sits in the middle. Or drag it up to the top of your screen. An outline shows where it will land, and letting go drops it there.</p>
         </article>
         <article class="card">
           <div class="card-top"><span class="badge">Files</span><h3>Drop files on the notch</h3></div>
@@ -88,28 +85,6 @@
         <article class="card">
           <div class="card-top"><span class="badge">Look</span><h3>Change how it looks</h3></div>
           <p>Pick <strong>Dials</strong>, <strong>Color Blocks</strong> or <strong>Classic</strong> in <strong>Settings → Notch</strong>. You can also choose its shape, its shortcut and what opens it.</p>
-        </article>
-      </div>
-    </section>
-
-    <section>
-      <h2>On your Touch Bar</h2>
-      <div class="grid">
-        <article class="card">
-          <div class="card-top"><span class="badge">Menu bar</span><h3>Keep an app’s own Touch Bar</h3></div>
-          <p>Open the app, click the <strong>Brim hat</strong> in the menu bar and choose <strong>Use Native Bar in Current App</strong>. The full list is in <strong>Settings → Touch Bar</strong>.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Control Strip</span><h3>Keep Apple’s Control Strip</h3></div>
-          <p>Turn on <strong>Keep Apple’s Control Strip</strong> in <strong>Settings → Touch Bar</strong> to keep brightness, volume and Siri at the right edge of every layout.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Sliders</span><h3>Open the full slider</h3></div>
-          <p>Tap Brightness or Volume on the Touch Bar for a wide slider. Tap <strong>Back</strong> to close it.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Notch too</span><h3>Show notch widgets</h3></div>
-          <p>Using a Touch Bar Mac but want what sits beside the camera as well? Turn on <strong>Show notch widgets</strong> in <strong>Settings → Touch Bar</strong>.</p>
         </article>
       </div>
     </section>
@@ -175,7 +150,7 @@
         </article>
         <article class="card">
           <div class="card-top"><span class="badge">Permissions</span><h3>Shortcuts stopped after an update?</h3></div>
-          <p>macOS ties Accessibility access to each version of Brim. Open <strong>Settings → Permissions → Open Accessibility Settings</strong>, remove Brim, add it again, then choose <strong>Check Again</strong>.</p>
+          <p>macOS ties Accessibility access to each version of Brim. Open <strong>Settings → Permissions → Open Accessibility Settings</strong>, turn on Brim in System Settings, then choose <strong>Check Again</strong>.</p>
         </article>
         <article class="card">
           <div class="card-top"><span class="badge">Off</span><h3>Turn Brim off for a while</h3></div>
@@ -188,7 +163,30 @@
       </div>
     </section>
 
-    <p class="star-note">Free &amp; open source. If Brim makes your notch or Touch Bar useful, a <a href="https://github.com/Caylum-Hudson/brim">★ star on GitHub</a> helps other MacBook Pro owners find it.</p>
+    <section id="touchbar">
+      <h2>Touch Bar (beta)</h2>
+      <p class="section-note">It works, but this version hasn’t been tested on a real Touch Bar Mac, so expect rough edges.</p>
+      <div class="grid">
+        <article class="card">
+          <div class="card-top"><span class="badge">Menu bar</span><h3>Keep an app’s own Touch Bar</h3></div>
+          <p>Open the app, click the <strong>Brim hat</strong> in the menu bar and choose <strong>Use Native Bar in Current App</strong>. The full list is in <strong>Settings → Touch Bar</strong>.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Control Strip</span><h3>Keep Apple’s Control Strip</h3></div>
+          <p>Turn on <strong>Keep Apple’s Control Strip</strong> in <strong>Settings → Touch Bar</strong> to keep brightness, volume and Siri at the right edge of every layout.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Sliders</span><h3>Open the full slider</h3></div>
+          <p>Tap Brightness or Volume on the Touch Bar for a wide slider. Tap <strong>Back</strong> to close it.</p>
+        </article>
+        <article class="card">
+          <div class="card-top"><span class="badge">Notch too</span><h3>Show notch widgets</h3></div>
+          <p>Using a Touch Bar Mac but want the notch too? Turn on <strong>Show notch widgets</strong> in <strong>Settings → Touch Bar</strong>.</p>
+        </article>
+      </div>
+    </section>
+
+    <p class="star-note">Free &amp; open source. If Brim makes your notch useful, a <a href="https://github.com/Caylum-Hudson/brim">★ star on GitHub</a> helps other MacBook Pro owners find it.</p>
   </main>
   <footer>
     <span>Brim · Built on MTMR Designer and MTMR</span>

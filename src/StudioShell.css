@@ -15,7 +15,7 @@
   --violet: #c9b0ff; --amber: #ffd18a; --coral: #ffa98f; --sky: #9ed0ff; --red: #ff8f85; --pink: #ffa6d1;
   --cat-violet: #c9b0ff; --cat-amber: #ffd18a; --cat-sky: #9ed0ff; --cat-coral: #ffb0a4; --danger: #ff9d92; --warning: #ffcb88;
   --line: #ffffff14; --edge-line: #ffffff1c; --fill: #ffffff14; --fill-strong: #ffffff24; --shine: #ffffff26;
-  --tile-1: #ffffff24; --tile-2: #ffffff0d; --shadow: #000a; --ring: .3;
+  --tile-1: #ffffff24; --tile-2: #ffffff0d; --shadow: #000a; --layer: 5.5%;
   --page: radial-gradient(900px 520px at 50% -4%, #1c6c69, transparent 70%), radial-gradient(800px 600px at 92% 30%, #1d4f7c, transparent 70%), radial-gradient(700px 500px at 4% 62%, #0f5a55, transparent 70%), #071419;
   --scene: radial-gradient(90% 90% at 8% 100%, #1d8a7c, transparent 70%), radial-gradient(90% 90% at 96% 80%, #2b6fa8, transparent 70%), #0a2630;
 }
@@ -28,7 +28,7 @@
   --a: #993c14; --rim: #ffbd7e; --on: #fff8f1; --fg: #2a1c13; --mu: #6b5a4e; --g: #fffcf8; --amber: #ffe08f;
   --cat-violet: #6b3fb0; --cat-amber: #8a5000; --cat-sky: #1f639c; --cat-coral: #b3372a; --danger: #b3261e; --warning: #953b06;
   --line: #2a1c1314; --edge-line: #2a1c131c; --fill: #2a1c130f; --fill-strong: #2a1c131f; --shine: #ffffffb0;
-  --tile-1: #ffffff; --tile-2: #f6ece1; --shadow: #6b3a1c4d; --ring: .34;
+  --tile-1: #ffffff; --tile-2: #f6ece1; --shadow: #6b3a1c4d; --layer: 3.6%;
   --page: radial-gradient(900px 520px at 50% -4%, #ffc48c, transparent 72%), radial-gradient(800px 600px at 94% 34%, #f3b9bd, transparent 70%), radial-gradient(700px 500px at 4% 60%, #ffd9ae, transparent 70%), #faf3ea;
   --scene: radial-gradient(90% 90% at 8% 100%, #ffb26e, transparent 70%), radial-gradient(90% 90% at 96% 80%, #f0a3ad, transparent 70%), #fdebd6;
 }
@@ -180,18 +180,19 @@
 .menu-note { padding: 6px 14px 8px; max-width: 280px; font-size: 12.5px; }
 .context-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 150px; padding: 6px; border-radius: 14px; background: var(--g); box-shadow: 0 16px 40px var(--shadow), inset 0 0 0 1px var(--edge-line); }
 
-/* Rings and top strip */
-.backdrop { position: absolute; inset: 0; overflow: hidden; pointer-events: none; -webkit-mask: linear-gradient(#000 25%, transparent 66%); mask: linear-gradient(#000 25%, transparent 66%); }
-.rings { position: absolute; top: 0; left: 50%; transform: translateX(-50%); overflow: visible; fill: none; stroke: var(--a); stroke-width: 1.4; opacity: var(--ring); }
+/* Layers and top strip */
+.backdrop { position: absolute; inset: 0; overflow: hidden; pointer-events: none; --width: min(var(--given-width), calc(100% - 232px)); --height: var(--given-height); }
+/* Behind the editor they step out from the navigation itself, whatever its width. */
+.studio-shell > .backdrop { --width: calc(var(--cut-half) * 2); --height: 84px; }
+.backdrop i { --grow: calc(var(--step) * 28px); position: absolute; top: 0; left: calc(50% - var(--width) / 2 - var(--grow)); width: calc(var(--width) + var(--grow) * 2); height: calc(var(--height) + var(--grow)); border-radius: 0 0 calc(28px + var(--grow)) calc(28px + var(--grow)); background: color-mix(in srgb, var(--a) var(--layer), transparent); }
 .studio-header { position: relative; z-index: 4; flex: none; display: grid; grid-template-columns: 1fr auto 1fr; height: 84px; }
 .header-side { display: flex; align-items: flex-start; min-width: 0; padding: 16px 18px; }
 .native-window .header-side:first-child { padding-left: 96px; }
 .native-fullscreen .header-side:first-child { padding-left: 24px; }
 /* In full screen the open notch covers the top of the window, so everything starts below it. */
 .has-notch-room .studio-header { margin-top: var(--notch-room); }
-.has-notch-room .rings { top: var(--notch-room); }
+.has-notch-room .backdrop i { top: calc(var(--notch-room) - var(--grow)); height: calc(var(--height) + var(--grow) * 2); border-radius: calc(28px + var(--grow)); }
 .has-notch-room .cutout { border-radius: 28px; }
-.has-notch-room .backdrop { --fade: linear-gradient(transparent var(--notch-room), #000 calc(var(--notch-room) + 90px), transparent 80%); -webkit-mask: var(--fade); mask: var(--fade); }
 .studio-shell .header-actions button:disabled { opacity: .75; }
 .header-actions { justify-content: flex-end; gap: 10px; }
 .brand { display: flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 700; letter-spacing: -.4px; line-height: 34px; }

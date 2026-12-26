@@ -43,6 +43,7 @@ export function AppProvider({ children }) {
   const parentId = groupPath.at(-1);
   const currentItems = useMemo(()=>parentId ? (findItem(state.items,parentId)?.items || []) : state.items,[parentId,state.items]);
   const restoreWorkspace = useCallback(data => {setGroupPath([]); dispatch({type:'WORKSPACE_LOAD',payload:data});},[]);
+  const applySavedCities = useCallback(changes => dispatch({type:'SAVED_CITIES',payload:changes}),[]);
   const profiles = useMemo(() => commitProfileItems(state.profiles, state.profileId, state.items), [state.profiles, state.profileId, state.items]);
   useEffect(() => {
     try { localStorage.setItem('touchbar-studio-profiles', JSON.stringify(profiles)); }
@@ -141,6 +142,7 @@ export function AppProvider({ children }) {
     switchProfile: id => {setGroupPath([]); dispatch({type:'PROFILE_SWITCH',payload:id});},
     setProfiles: profiles => dispatch({type:'PROFILE_SET',payload:profiles}),
     restoreWorkspace,
+    applySavedCities,
     groupPath,
     enterGroup: id => { deselectItem(); setGroupPath([...groupPath,id]); },
     leaveGroup: () => { deselectItem(); setGroupPath(groupPath.slice(0,-1)); },
@@ -164,7 +166,7 @@ export function AppProvider({ children }) {
     deselectItem,
     undo, redo, getSelectedItem,
     addProfile: choice => { setGroupPath([]); dispatch({type:'ADD_PROFILE',payload:choice}); },
-  }), [currentItems, state, profiles, restoreWorkspace, groupPath, deselectItem, canUndo, canRedo,
+  }), [currentItems, state, profiles, restoreWorkspace, applySavedCities, groupPath, deselectItem, canUndo, canRedo,
     addItem, removeItem, updateItem, combineSystemMonitor, splitSystemMonitor, reorderItems, reorderRootItems, clearNotchWings, selectItem, undo, redo, getSelectedItem]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

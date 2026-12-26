@@ -1,6 +1,21 @@
 import Cocoa
 import QuartzCore
 
+private var standsAloneKey: UInt8 = 0
+private var keepsPlaceKey: UInt8 = 0
+extension NSView {
+    /// Studio's own mark: a whole place for now, so that the pairs around it stay as they were.
+    var notchKeepsPlace: Bool {
+        get { objc_getAssociatedObject(self, &keepsPlaceKey) as? Bool ?? false }
+        set { objc_setAssociatedObject(self, &keepsPlaceKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+    /// A half-height widget that was given a whole place to itself.
+    var notchStandsAlone: Bool {
+        get { objc_getAssociatedObject(self, &standsAloneKey) as? Bool ?? false }
+        set { objc_setAssociatedObject(self, &standsAloneKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+}
+
 /// One floating piece of the notch. Its content can be wider than it is, in which
 /// case it scrolls sideways and fades at the edge that has more.
 final class NotchPieceView: NSView {
@@ -23,6 +38,17 @@ final class NotchPieceView: NSView {
         }
     }
     private var rim: CGColor?
+    var radius = NotchPieceLayout.radius(attached: true) {
+        didSet {
+            guard radius != oldValue else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            shadowLayer.cornerRadius = radius
+            fillLayer.cornerRadius = radius
+            clip.layer?.cornerRadius = radius - NotchPieceLayout.padding
+            CATransaction.commit()
+        }
+    }
 
     var isScrollable: Bool { contentWidth > clip.bounds.width + 0.5 }
 
@@ -40,14 +66,14 @@ final class NotchPieceView: NSView {
         fillLayer.startPoint = CGPoint(x: 0, y: 0.62)
         fillLayer.endPoint = CGPoint(x: 1, y: 0.38)
         for item in [shadowLayer, fillLayer] {
-            item.cornerRadius = NotchPieceLayout.radius
+            item.cornerRadius = radius
             item.cornerCurve = .continuous
             layer?.addSublayer(item)
         }
         clip.wantsLayer = true
         clip.layer?.masksToBounds = true
         clip.layer?.cornerCurve = .continuous
-        clip.layer?.cornerRadius = NotchPieceLayout.radius - NotchPieceLayout.padding
+        clip.layer?.cornerRadius = radius - NotchPieceLayout.padding
         addSubview(clip)
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
@@ -80,7 +106,7 @@ final class NotchPieceView: NSView {
         CATransaction.setDisableActions(true)
         self.frame = frame
         shadowLayer.frame = bounds
-        shadowLayer.shadowPath = CGPath(roundedRect: bounds, cornerWidth: NotchPieceLayout.radius, cornerHeight: NotchPieceLayout.radius, transform: nil)
+        shadowLayer.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
         fillLayer.frame = bounds
         clip.frame = bounds.insetBy(dx: NotchPieceLayout.padding, dy: NotchPieceLayout.padding)
         self.contentWidth = max(contentWidth, clip.bounds.width)
@@ -161,490 +187,23 @@ private final class NotchDropHint: NSView {
     }
 }
 
-/// The strip beside the camera: contour lines, and whatever is live right now.
-final class NotchWingsView: NSView {
-    enum Side: Int { case left, right }
-
-    var cameraWidth: CGFloat = 0
-    /// How far each wing reaches from the camera. Zero hides it.
-    var reach: (left: CGFloat, right: CGFloat) = (0, 0) { didSet { if reach != oldValue { needsDisplay = true; layoutWave() } } }
-    var live: (left: NotchReadout?, right: NotchReadout?) = (nil, nil) { didSet { needsDisplay = true; layoutWave() } }
-    /// One live thing, shown half on each side: its picture on the left, how it is going on the right.
-    var isShared = false { didSet { if isShared != oldValue { needsDisplay = true; layoutWave() } } }
-    private let wave = CALayer()
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        for _ in 0..<7 {
-            let bar = CALayer()
-            bar.cornerRadius = 1.5
-            wave.addSublayer(bar)
-        }
-        wave.isHidden = true
-        layer?.addSublayer(wave)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        return hit === self ? nil : hit
-    }
-
-    func rect(_ side: Side) -> NSRect {
-        let width = side == .left ? reach.left : reach.right
-        let x = side == .left ? bounds.midX - cameraWidth / 2 - width : bounds.midX + cameraWidth / 2
-        return NSRect(x: x, y: 0, width: width, height: bounds.height)
-    }
-
-    /// The least a live reading needs. Below this it is not worth squeezing in.
-    static func leastWidth(for readout: NotchReadout) -> CGFloat {
-        if case .media = readout.kind { return 46 }
-        return 55 + NotchTile.width(liveText(readout), liveFont) + 1
-    }
-    private static let liveFont = NotchTile.valueFont(13.5)
-    private static func liveText(_ readout: NotchReadout) -> String {
-        switch readout.kind {
-        case let .gauge(text, _), let .value(text): return text
-        default: return readout.name
-        }
-    }
-    /// The narrowest a side can be and still hold a picture.
-    static let leastReach: CGFloat = 22
-    /// How far the outer edge curves in from the top corner.
-    static func flare(_ width: CGFloat) -> CGFloat { width >= 44 ? min(14, width * 0.1) : 1 }
-    /// Space at the outer end of a wing.
-    private static func inset(_ width: CGFloat) -> CGFloat { flare(width) + (width >= 44 ? 7 : 3) }
-    private static func pictureSize(_ width: CGFloat) -> CGFloat { width >= 44 ? 23 : min(20, width - 7) }
-
-    /// The reading in as few letters as it takes, for when the menu bar leaves little room.
-    static func shortText(_ text: String) -> String? {
-        let clock = text.split(separator: ":").compactMap { Int($0) }
-        if clock.count == 3 { return "\(clock[0])h" }
-        if clock.count == 2 { return clock[0] > 0 ? "\(clock[0])m" : "\(clock[1])s" }
-        if let minutes = text.split(separator: " ").compactMap({ Int($0) }).first, text.contains("min") { return "\(minutes)m" }
-        return text.count <= 4 ? text : nil
-    }
-
-    /// Room a side needs for what it shows, without its contour lines.
-    private func contentWidth(_ side: Side) -> CGFloat {
-        let width = side == .left ? reach.left : reach.right
-        guard let readout = side == .left ? live.left : live.right else { return 12 }
-        let inset = Self.inset(width)
-        if isShared, side == .right {
-            if case .media = readout.kind { return inset + waveSize(width).width + 4 }
-            return inset + min(width, NotchTile.width(Self.liveText(readout), Self.liveFont)) + 6
-        }
-        if isShared || width < Self.leastWidth(for: readout) { return inset + Self.pictureSize(width) + 4 }
-        return Self.leastWidth(for: readout)
-    }
-
-    private func waveSize(_ width: CGFloat) -> (bars: Int, step: CGFloat, width: CGFloat) { width >= 60 ? (7, 5.5, 36) : (4, 4.5, 16.5) }
-
-    private static let waveHeights: [CGFloat] = [0.5, 0.9, 0.6, 1, 0.45, 0.75, 0.55]
-
-    /// The bars move on the display server, so the app itself does no work for them.
-    private func layoutWave() {
-        guard case let .media(_, _, _, _, isPlaying)? = live.left?.kind, isShared ? reach.right > 0 : reach.left > 104 else {
-            wave.isHidden = true
-            wave.sublayers?.forEach { $0.removeAllAnimations() }
-            return
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        wave.isHidden = false
-        let height: CGFloat = 15
-        let size = waveSize(isShared ? reach.right : reach.left)
-        wave.frame = NSRect(x: isShared ? rect(.right).maxX - Self.inset(reach.right) - size.width : rect(.left).minX + Self.inset(reach.left) + 31,
-                            y: (bounds.height - height) / 2, width: size.width, height: height)
-        let moves = isPlaying && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
-        for (index, bar) in (wave.sublayers ?? []).enumerated() {
-            let full = height * Self.waveHeights[index]
-            bar.isHidden = index >= size.bars
-            bar.backgroundColor = NotchPalette.current.rim.cgColor
-            bar.bounds = CGRect(x: 0, y: 0, width: 3, height: isPlaying ? full : 3)
-            bar.position = CGPoint(x: CGFloat(index) * size.step + 1.5, y: height / 2)
-            if !moves { bar.removeAllAnimations() } else if bar.animation(forKey: "sound") == nil {
-                let beat = CABasicAnimation(keyPath: "transform.scale.y")
-                beat.fromValue = 0.42
-                beat.toValue = 1
-                beat.duration = 0.46 + Double(index % 4) * 0.11
-                beat.autoreverses = true
-                beat.repeatCount = .infinity
-                beat.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                if #available(macOS 12.0, *) { beat.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 20, preferred: 15) }
-                bar.add(beat, forKey: "sound")
-            }
-        }
-        CATransaction.commit()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        layoutWave()
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard cameraWidth > 0 else { return }
-        let rim = NotchPalette.current.rim
-        // The bright contour lines that sweep around the camera, as many as there is room for. The same on both sides.
-        let spare = [(reach.left, Side.left), (reach.right, .right)].filter { $0.0 > 0 }.map { $0.0 - contentWidth($0.1) }.min() ?? 0
-        let count = min(7, max(1, Int(spare / 5)))
-        for (side, direction) in [(Side.left, CGFloat(-1)), (.right, 1)] {
-            let width = side == .left ? reach.left : reach.right
-            guard width > 0 else { continue }
-            let readout = side == .left ? live.left : live.right
-            for i in 0..<count {
-                let distance = CGFloat(i) * 5
-                let edge = bounds.midX + direction * (cameraWidth / 2 + distance)
-                let path = NSBezierPath()
-                path.move(to: NSPoint(x: edge, y: bounds.maxY))
-                path.line(to: NSPoint(x: edge, y: 13))
-                path.curve(to: NSPoint(x: edge - direction * (13 + distance * 0.5), y: 0.6),
-                           controlPoint1: NSPoint(x: edge, y: 5), controlPoint2: NSPoint(x: edge - direction * 5, y: 0.6))
-                path.lineWidth = 1.5
-                rim.withAlphaComponent(pow(1 - CGFloat(i) / CGFloat(count), 1.25)).setStroke()
-                path.stroke()
-            }
-            if let readout { drawLive(readout, side: side) }
-        }
-    }
-
-    private func drawLive(_ readout: NotchReadout, side: Side) {
-        let area = rect(side)
-        let inset = Self.inset(area.width)
-        NotchTile.flipped(in: bounds) {
-            let middle = bounds.height / 2
-            let ink = NotchTile.Ink(tint: NotchPieceColors.color(readout.tint), text: NotchPieceColors.text,
-                                    secondary: NotchPieceColors.secondaryText, track: NSColor(white: 1, alpha: 0.24))
-            let showsText = isShared ? side == .right : area.width >= Self.leastWidth(for: readout)
-            let showsPicture = !isShared || side == .left
-            let size = Self.pictureSize(area.width)
-            if case let .media(_, _, artwork, _, _) = readout.kind {
-                guard showsPicture else { return }
-                NotchTile.drawArtwork(artwork, in: NSRect(x: side == .left ? area.minX + inset : area.maxX - inset - size, y: middle - size / 2, width: size, height: size), radius: size / 4 + 0.25, ink: ink)
-                return
-            }
-            var value = Self.liveText(readout)
-            var progress: Double?
-            if case let .gauge(_, amount) = readout.kind { progress = amount }
-            var font = Self.liveFont
-            if !showsPicture {
-                let room = area.width - inset - 4
-                if NotchTile.width(value, font) + 1 > room {
-                    guard let short = Self.shortText(value) else {
-                        // Only that it is on.
-                        ink.tint.setFill()
-                        NSBezierPath(ovalIn: NSRect(x: area.maxX - inset - size / 2 - 3.5, y: middle - 3.5, width: 7, height: 7)).fill()
-                        return
-                    }
-                    value = short
-                    font = [CGFloat(11), 10, 9].map { NotchTile.valueFont($0) }.first { NotchTile.width(short, $0) + 1 <= area.width - 4 } ?? NotchTile.valueFont(8.5)
-                }
-                let words = NotchTile.width(value, font) + 1
-                let x = area.width >= 44 ? area.maxX - inset - words : area.midX - words / 2 + 1
-                let height = ceil(font.ascender - font.descender)
-                NotchTile.text(value, font, ink.text, in: NSRect(x: x, y: middle - height / 2, width: words + 2, height: height + 2))
-                return
-            }
-            let words = showsText ? min(area.width - inset * 2 - 25, NotchTile.width(value, font) + 1) : 0
-            let x = side == .left ? area.minX + inset : area.maxX - inset - (showsText ? words + 27 : 20)
-            let logo = showsText || area.width >= 44 ? NSRect(x: x, y: middle - 10, width: 20, height: 20)
-                : NSRect(x: side == .left ? area.minX + inset : area.maxX - inset - size, y: middle - size / 2, width: size, height: size)
-            if let progress {
-                let ring = NSBezierPath()
-                ring.appendArc(withCenter: NSPoint(x: logo.midX, y: logo.midY), radius: logo.width * 0.41, startAngle: 0, endAngle: 360)
-                ring.lineWidth = 3.4
-                ink.track.setStroke()
-                ring.stroke()
-                let filled = NSBezierPath()
-                filled.appendArc(withCenter: NSPoint(x: logo.midX, y: logo.midY), radius: logo.width * 0.41, startAngle: -90, endAngle: -90 + 360 * CGFloat(min(1, max(0.01, progress))))
-                filled.lineWidth = 3.4
-                filled.lineCapStyle = .round
-                ink.tint.setStroke()
-                filled.stroke()
-            } else {
-                NotchTile.logo(readout.symbol, in: logo.insetBy(dx: 1.5, dy: 1.5), color: ink.tint)
-            }
-            if showsText { NotchTile.text(value, font, ink.text, in: NSRect(x: x + 27, y: middle - 8.5, width: words, height: 18)) }
-        }
-    }
-}
-
-/// Outline around a Dock or slider that is selected in Studio.
+/// Outline around a Dock or slider that is selected in Studio, and around the spot a carried
+/// widget will take.
 final class NotchSelectionRing: NSView {
+    /// That spot is filled lightly too, and rounded the way the tile in it will be.
+    var isSpot = false
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
+        let tile = bounds.height < 44 ? NotchTile.miniRadius : NotchTile.radius
+        let radius: CGFloat = isSpot ? min(tile + 1, bounds.height / 2) : 10
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
+        if isSpot {
+            NotchPalette.current.rim.withAlphaComponent(0.24).setFill()
+            shape.fill()
+        }
         shape.lineWidth = 2
         NotchPalette.current.rim.setStroke()
         shape.stroke()
-    }
-}
-
-/// How much of the menu bar is free beside the camera. App menus and menu bar
-/// icons always win over the wings.
-final class MenuBarRoom {
-    /// Self-tests turn this off so other apps' menus cannot change the result.
-    static var isMeasuring = true
-    static var assumed: (left: CGFloat, right: CGFloat) = (.greatestFiniteMagnitude, .greatestFiniteMagnitude)
-    var onChange: (() -> Void)?
-    /// Nothing is known until the first look, so both sides wait for it.
-    private var measured: (left: CGFloat, right: CGFloat) = (0, 0)
-    /// When macOS will not say where the menus end, only the smallest wing is safe on the left.
-    private static let unknownMenus: CGFloat = 90
-    private var request = 0
-    private static let clearance: CGFloat = 4
-
-    var free: (left: CGFloat, right: CGFloat) {
-        Self.isMeasuring ? measured : Self.assumed
-    }
-    func fits(_ width: CGFloat) -> (left: Bool, right: Bool) { (free.left >= width, free.right >= width) }
-
-    /// The screens are different now, so nothing measured on the old ones holds.
-    func forget() {
-        request += 1
-        measured = (0, 0)
-    }
-
-    /// Accessibility counts down from the top of the main screen, AppKit up from its bottom.
-    static func fromTop(_ frames: [NSRect]) -> [NSRect] {
-        guard let main = frames.first else { return [] }
-        return frames.map { NSRect(x: $0.minX, y: main.maxY - $0.maxY, width: $0.width, height: $0.height) }
-    }
-
-    func update(for geometry: NotchGeometry) {
-        guard Self.isMeasuring else { return }
-        request += 1
-        let current = request
-        let frames = NSScreen.screens.map(\.frame)
-        let screens = Self.fromTop(frames)
-        guard let index = frames.firstIndex(of: geometry.screenFrame) else { return forget() }
-        let screen = screens[index]
-        // Without separate Spaces, only the main screen has menus.
-        let hasMenus = NSScreen.screensHaveSeparateSpaces || screens.first == screen
-        let camera = (left: screen.midX - geometry.notchWidth / 2, right: screen.midX + geometry.notchWidth / 2)
-        let app = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let apps = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
-        // Asking other apps about their menus can be slow, so never wait for it here.
-        Self.queue.async { [weak self] in
-            var next = (left: CGFloat.greatestFiniteMagnitude, right: CGFloat.greatestFiniteMagnitude)
-            if hasMenus {
-                if let menus = app.flatMap(Self.menuFrames), !menus.isEmpty { next = Self.beside(camera, menus: menus, screen: screen, screens: screens) }
-                else { next.left = Self.unknownMenus + Self.clearance }
-            }
-            // Without a way to see the icons, assume they are there.
-            let icons = Self.iconFrames(apps: apps).map { Self.iconsWidth($0, screens: screens) }
-            next.right = min(next.right, icons.map { screen.maxX - $0 - camera.right } ?? 0)
-            next = (next.left - Self.clearance, max(0, next.right - Self.clearance))
-            DispatchQueue.main.async {
-                guard let self, self.request == current else { return }
-                guard next != self.measured else { return }
-                self.measured = next
-                self.onChange?()
-            }
-        }
-    }
-
-    private static let queue = DispatchQueue(label: "nz.caylum.brim.menubar", qos: .utility)
-
-    /// How far the icons reach in from the right edge. Every screen shows the same ones,
-    /// but macOS only reports where they are on the screen in use.
-    static func iconsWidth(_ icons: [CGRect], screens: [NSRect]) -> CGFloat {
-        icons.compactMap { icon -> CGFloat? in
-            guard let screen = screens.first(where: { $0.contains(CGPoint(x: icon.midX, y: icon.midY)) }), icon.midX > screen.midX else { return nil }
-            return screen.maxX - icon.minX
-        }.max() ?? 0
-    }
-
-    private static func attribute(_ name: String, of element: AXUIElement) -> CFTypeRef? {
-        var value: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
-    }
-
-    private static func children(of bar: String, pid: pid_t) -> [AXUIElement]? {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.3)
-        guard let bar = attribute(bar, of: app), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
-        return attribute(kAXChildrenAttribute, of: bar as! AXUIElement) as? [AXUIElement]
-    }
-
-    private static func frame(of element: AXUIElement) -> CGRect? {
-        guard let position = attribute(kAXPositionAttribute, of: element), let size = attribute(kAXSizeAttribute, of: element),
-              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
-        var origin = CGPoint.zero, extent = CGSize.zero
-        AXValueGetValue(position as! AXValue, .cgPoint, &origin)
-        AXValueGetValue(size as! AXValue, .cgSize, &extent)
-        return CGRect(origin: origin, size: extent)
-    }
-
-    /// The room the front app's menus leave on each side of the camera. Long menu bars carry on
-    /// past it. Every screen shows the same menus, but macOS only reports them on one of them.
-    static func beside(_ camera: (left: CGFloat, right: CGFloat), menus: [CGRect], screen: NSRect, screens: [NSRect]) -> (left: CGFloat, right: CGFloat) {
-        var free = (left: CGFloat.greatestFiniteMagnitude, right: CGFloat.greatestFiniteMagnitude)
-        for menu in menus where menu.width > 0 {
-            guard let home = screens.first(where: { $0.contains(CGPoint(x: menu.midX, y: menu.midY)) }) else { continue }
-            let start = menu.minX - home.minX + screen.minX, end = start + menu.width
-            if end <= camera.left + 1 { free.left = min(free.left, camera.left - end) }
-            else if home == screen, start >= camera.right - 1 { free.right = min(free.right, start - camera.right) }
-            else {
-                // Seen on a screen with no camera in the way. Here it goes on the other side.
-                free.right = 0
-            }
-        }
-        return free
-    }
-
-    /// Where the front app's menus are. Needs Accessibility access, and is nil without it.
-    private static func menuFrames(of pid: pid_t) -> [CGRect]? {
-        guard AXIsProcessTrusted() else { return nil }
-        return children(of: kAXMenuBarAttribute, pid: pid)?.compactMap(frame)
-    }
-
-    /// Which apps have icons. Only asked again when apps open or close, or after a while.
-    private static var owners: (apps: Set<pid_t>, icons: [pid_t], at: CFAbsoluteTime) = ([], [], 0)
-
-    /// Where every menu bar icon is, or nil when macOS will not say. Newer systems draw them
-    /// all in one window, so only Accessibility can tell them apart there.
-    private static func iconFrames(apps: Set<pid_t>) -> [CGRect]? {
-        var frames: [CGRect] = []
-        var seesAll = false
-        if let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] {
-            let status = Int(CGWindowLevelForKey(.statusWindow))
-            for info in windows {
-                guard info[kCGWindowLayer as String] as? Int == status,
-                      let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
-                      bounds.height < 50, bounds.width < 400 else { continue }
-                frames.append(bounds)
-                // The clock is always there, so when it has a window every icon does.
-                if let pid = info[kCGWindowOwnerPID as String] as? pid_t,
-                   NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.controlcenter" { seesAll = true }
-            }
-        }
-        guard AXIsProcessTrusted() else { return seesAll ? frames : nil }
-        let now = CFAbsoluteTimeGetCurrent()
-        let isStale = owners.apps != apps || now - owners.at > 15
-        var icons: [pid_t] = []
-        for pid in isStale ? Array(apps) : owners.icons {
-            guard let items = children(of: "AXExtrasMenuBar", pid: pid), !items.isEmpty else { continue }
-            icons.append(pid)
-            frames += items.compactMap(frame).filter { $0.width > 0 && $0.width < 400 && $0.height < 60 }
-        }
-        if isStale { owners = (apps, icons, now) }
-        return frames.isEmpty ? nil : frames
-    }
-}
-/// A widget whose music the notch can control.
-@objc protocol NotchTransport {
-    func previousTrack()
-    func playPause()
-    func nextTrack()
-}
-
-/// One live thing, dropped down on its own.
-final class NotchPeekView: NSView {
-    private(set) var readout: NotchReadout?
-    private weak var item: CustomButtonTouchBarItem?
-    private var buttons: [FirstMouseButton] = []
-    var onOpen: (() -> Void)?
-
-    static func width(for readout: NotchReadout) -> CGFloat {
-        if case let .media(title, _, _, _, _) = readout.kind {
-            return 50 + 11 + min(150, max(100, NotchTile.width(title, NotchTile.titleFont))) + 14
-        }
-        return 50 + 11 + min(170, max(76, NotchTile.width(readout.detail ?? "", NotchTile.nameFont))) + 14
-    }
-
-    func show(_ readout: NotchReadout, item: CustomButtonTouchBarItem) {
-        self.readout = readout
-        if self.item !== item || buttons.isEmpty != !isMedia(readout) {
-            self.item = item
-            buttons.forEach { $0.removeFromSuperview() }
-            buttons = []
-            if isMedia(readout), let music = item as? NotchTransport {
-                buttons = [
-                    makeButton("Previous", #selector(NotchTransport.previousTrack), music),
-                    makeButton("Play or Pause", #selector(NotchTransport.playPause), music),
-                    makeButton("Next", #selector(NotchTransport.nextTrack), music),
-                ]
-            }
-        }
-        if buttons.count == 3, case let .media(_, _, _, _, isPlaying) = readout.kind {
-            for (button, symbol) in zip(buttons, ["backward.end.fill", isPlaying ? "pause.fill" : "play.fill", "forward.end.fill"]) {
-                let configuration = NSImage.SymbolConfiguration(pointSize: symbol.hasPrefix("p") ? 17 : 14, weight: .semibold)
-                button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.accessibilityLabel())?.withSymbolConfiguration(configuration)
-            }
-            buttons[1].setAccessibilityLabel(isPlaying ? "Pause" : "Play")
-        }
-        needsLayout = true
-        needsDisplay = true
-    }
-
-    private func isMedia(_ readout: NotchReadout) -> Bool { if case .media = readout.kind { return true }; return false }
-
-    private func makeButton(_ label: String, _ action: Selector, _ target: AnyObject) -> FirstMouseButton {
-        let button = FirstMouseButton()
-        button.isBordered = false
-        button.imagePosition = .imageOnly
-        button.contentTintColor = .white
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 8
-        button.hoverBackgroundColor = NSColor(white: 1, alpha: 0.14)
-        button.restingBackgroundColor = .clear
-        button.pressedBackgroundColor = NSColor(white: 1, alpha: 0.24)
-        button.setAccessibilityLabel(label)
-        button.target = target
-        button.action = action
-        addSubview(button)
-        return button
-    }
-
-    override func layout() {
-        super.layout()
-        let x: CGFloat = 57
-        let room = bounds.width - x - 6
-        for (index, button) in buttons.enumerated() {
-            button.frame = NSRect(x: x + (room / 3) * CGFloat(index) + (room / 3 - 34) / 2, y: 3, width: 34, height: 28)
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let readout else { return }
-        NotchTile.flipped(in: bounds) {
-            let ink = NotchTile.Ink(tint: NotchPieceColors.color(readout.tint), text: NotchPieceColors.text,
-                                    secondary: NotchPieceColors.secondaryText, track: NotchPieceColors.track)
-            let box = NSRect(x: 4, y: bounds.midY - 25, width: 50, height: 50)
-            var title = readout.name
-            var top: CGFloat = 12
-            switch readout.kind {
-            case let .media(song, _, artwork, _, _):
-                NotchTile.drawArtwork(artwork, in: box, radius: 12, ink: ink)
-                title = song
-                top = 7
-            case let .gauge(value, progress):
-                NotchTile.drawDial(symbol: readout.symbol, value: value, progress: progress, ink: ink, in: box)
-            default:
-                NotchTile.logo(readout.symbol, in: box.insetBy(dx: 12, dy: 12), color: ink.tint)
-            }
-            let room = bounds.width - 65 - 8
-            NotchTile.text(title, NotchTile.titleFont, ink.text, in: NSRect(x: 65, y: top, width: room, height: 18))
-            var detail = readout.detail
-            if case let .media(_, artist, _, _, _) = readout.kind { detail = artist }
-            if buttons.isEmpty, let detail {
-                NotchTile.text(detail, NotchTile.nameFont, ink.secondary, in: NSRect(x: 65, y: top + 20, width: room, height: 15))
-            }
-        }
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onOpen?() }
-    }
-
-    override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .group }
-    override func accessibilityLabel() -> String? {
-        readout.map { [$0.name, $0.spokenValue ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
     }
 }
 
@@ -685,10 +244,10 @@ private final class NotchTileLabel: NSView {
     }
 }
 
-/// The notch in pieces: lays out the three zones, the file tray, the single live
-/// piece, and the strip beside the camera, inside the notch window.
+/// The notch in pieces: lays out the three zones and the file tray below the camera,
+/// inside the notch window.
 final class NotchPiecesView: NSView {
-    enum Mode: Equatable { case closed, peek(NotchWingsView.Side), open, tray }
+    enum Mode: Equatable { case closed, open, tray }
 
     struct Metrics {
         var cameraWidth: CGFloat = 0
@@ -696,16 +255,7 @@ final class NotchPiecesView: NSView {
         var hasCamera = false
         var limit: CGFloat = StudioLayout.width
     }
-    /// Whether the menu bar leaves space for each wing.
-    private var room = (left: true, right: true)
-    /// Returns true when that changed.
-    func setRoom(left: Bool, right: Bool) -> Bool {
-        guard room != (left, right) else { return false }
-        room = (left, right)
-        return true
-    }
 
-    let wings = NotchWingsView()
     let left = NotchPieceView()
     let middle = NotchPieceView()
     let right = NotchPieceView()
@@ -713,15 +263,13 @@ final class NotchPiecesView: NSView {
     private let trayAirDrop = NotchAirDropView(frame: .zero)
     private let trayPiece = NotchPieceView()
     private let airDropPiece = NotchPieceView()
-    private let peekPiece = NotchPieceView()
-    let peek = NotchPeekView()
     private let label = NotchTileLabel()
     private var labelTimer: Timer?
-    private let leftSlot = NSView()
-    private let rightSlot = NSView()
 
     private(set) var mode = Mode.closed
-    var metrics = Metrics()
+    var metrics = Metrics() {
+        didSet { for piece in pieces { piece.radius = NotchPieceLayout.radius(attached: metrics.hasCamera) } }
+    }
     /// Studio shows empty zones as places to drop a widget: left, middle and right.
     var emptyPieces: Set<Int> = []
     private var generation = 0
@@ -741,14 +289,10 @@ final class NotchPiecesView: NSView {
         trayAirDrop.presentation = .tray
         trayPiece.setContent(trayShelf)
         airDropPiece.setContent(trayAirDrop)
-        peekPiece.setContent(peek)
-        for piece in [left, middle, right, trayPiece, airDropPiece, peekPiece] {
+        for piece in [left, middle, right, trayPiece, airDropPiece] {
             piece.isHidden = true
             addSubview(piece)
         }
-        addSubview(wings)
-        wings.addSubview(leftSlot)
-        wings.addSubview(rightSlot)
         label.isHidden = true
         label.wantsLayer = true
         addSubview(label)
@@ -805,17 +349,12 @@ final class NotchPiecesView: NSView {
         middle.setContent(row)
         for item in left + right { prepare(item.view) }
         (row as? StudioPositionedView)?.subviews.forEach(prepare)
-        // Widgets from the previous layout.
-        for (slot, items) in [(leftSlot, left), (rightSlot, right)] {
-            slot.subviews.filter { view in !items.contains { $0.view === view } }.forEach { $0.removeFromSuperview() }
-        }
     }
 
     /// Hands every widget back, for the looks that lay them out themselves.
     func unmount() {
         for (items, container) in [(leftItems, leftContainer), (rightItems, rightContainer)] {
             for item in items {
-                (item as? CustomButtonTouchBarItem)?.isBesideCamera = false
                 if let view = item.view, let container { container.addSubview(view) }
             }
         }
@@ -829,6 +368,11 @@ final class NotchPiecesView: NSView {
         rightItems = []
         tiles = [[], [], []]
         lastSizes = []
+        remembered = nil
+        keeping = nil
+        outlinesGap = false
+        spotOutline?.removeFromSuperview()
+        spotOutline = nil
         plan = Plan()
         shown = Shown()
         slide = nil
@@ -847,30 +391,15 @@ final class NotchPiecesView: NSView {
         (((view as? CustomHeightButton)?.cell as? CustomButtonCell)?.parentItem as? MusicBarItem)?.tileModeDidChange()
     }
 
-    /// The setup's name and the clock read best on the strip beside the camera,
-    /// where they cover nothing.
-    private func slotItem(_ side: NotchWingsView.Side) -> CustomButtonTouchBarItem? {
-        guard metrics.hasCamera, side == .left ? room.left : room.right else { return nil }
-        return side == .left ? leftItems.first { $0 is NotchProfileBarItem } as? CustomButtonTouchBarItem
-            : rightItems.first { $0 is TimeTouchBarItem } as? CustomButtonTouchBarItem
-    }
-
-    func hasSlot(_ side: NotchWingsView.Side) -> Bool { slotItem(side) != nil }
-
-    private func place(_ items: [NSTouchBarItem], in container: NSView, slot: NSView, side: NotchWingsView.Side) -> [NSView] {
-        let slotted = slotItem(side)
-        for item in items {
-            guard let view = item.view else { continue }
-            (item as? CustomButtonTouchBarItem)?.isBesideCamera = item === slotted
-            let home = item === slotted ? slot : container
-            if view.superview !== home {
-                view.removeFromSuperview()
-                view.translatesAutoresizingMaskIntoConstraints = true
-                view.autoresizingMask = []
-                home.addSubview(view)
-            }
+    private func place(_ items: [NSTouchBarItem], in container: NSView) -> [NSView] {
+        let views = items.compactMap(\.view)
+        for view in views where view.superview !== container {
+            view.removeFromSuperview()
+            view.translatesAutoresizingMaskIntoConstraints = true
+            view.autoresizingMask = []
+            container.addSubview(view)
         }
-        return items.filter { $0 !== slotted }.compactMap(\.view)
+        return views
     }
 
     /// Every tile in a zone, in the order the user sees it.
@@ -911,8 +440,21 @@ final class NotchPiecesView: NSView {
         /// Counts the tiles in the zone, without the one being carried.
         var index: Int
         var size: NotchTile.Size
+        /// The widget it is about to share a place with.
+        var partner: String? = nil
+        /// The one it takes the top half from, which moves on past `partner`.
+        var out: String? = nil
     }
     var gap: Gap?
+    /// While a widget is carried, the widgets that keep a whole place, instead of their own marks.
+    var keeping: Set<String>?
+    /// Which tiles are half height by nature, whatever place they have been given.
+    private(set) var shortTiles: [String: Bool] = [:]
+    /// The pairs on screen, so one tile changing height does not reshuffle the others.
+    private var remembered: (key: [[String]], pairs: [[String]])?
+    /// Whether the spot of the carried widget is outlined.
+    var outlinesGap = false
+    private(set) var spotOutline: NotchSelectionRing?
     /// The tile being carried. It keeps no room of its own.
     var liftedID: String?
     /// The tile a ghost is about to land on. It has its room, but is not drawn yet.
@@ -931,12 +473,14 @@ final class NotchPiecesView: NSView {
         var contents = [CGFloat](repeating: 0, count: 3)
         var tiles: [[NSRect]] = [[], [], []]
         var ids: [[String]] = [[], [], []]
+        var pairs: [[String]] = []
         var gap: NSRect?
     }
     private struct Shown {
         var pieces = [NSRect](repeating: .zero, count: 3)
         var contents = [CGFloat](repeating: 0, count: 3)
         var tiles: [String: (zone: Int, frame: NSRect)] = [:]
+        var spot: NSRect?
     }
     private var plan = Plan()
     private var shown = Shown()
@@ -948,8 +492,8 @@ final class NotchPiecesView: NSView {
     private func measure() -> [[NotchTile.Size]] {
         let look = NotchLook.current
         guard let leftContainer, let rightContainer else { return [[], [], []] }
-        let leftViews = place(leftItems, in: leftContainer, slot: leftSlot, side: .left)
-        let rightViews = place(rightItems, in: rightContainer, slot: rightSlot, side: .right)
+        let leftViews = place(leftItems, in: leftContainer)
+        let rightViews = place(rightItems, in: rightContainer)
         var rowViews: [NSView] = []
         var rowSizes: [NotchTile.Size] = []
         if let positioned = row as? StudioPositionedView {
@@ -964,6 +508,10 @@ final class NotchPiecesView: NSView {
         }
         tiles = [leftViews, rowViews, rightViews]
         var sizes = [leftViews.map { Self.size(of: $0, look: look) }, rowSizes, rightViews.map { Self.size(of: $0, look: look) }]
+        shortTiles = [:]
+        for zone in tiles.indices {
+            for (view, size) in zip(tiles[zone], sizes[zone]) { shortTiles[id(of: view)] = size.isMini }
+        }
         if let liftedID {
             for zone in tiles.indices {
                 guard let index = tiles[zone].firstIndex(where: { id(of: $0) == liftedID }) else { continue }
@@ -971,7 +519,43 @@ final class NotchPiecesView: NSView {
                 sizes[zone].remove(at: index)
             }
         }
+        for zone in tiles.indices {
+            for (index, view) in tiles[zone].enumerated() {
+                let name = id(of: view)
+                if view.notchStandsAlone && name != gap?.partner || (keeping?.contains(name) ?? view.notchKeepsPlace) {
+                    sizes[zone][index].isMini = false
+                }
+            }
+        }
+        if keeping == nil, let remembered, remembered.key == rememberKey {
+            for zone in tiles.indices {
+                let names = tiles[zone].map(id)
+                for index in names.indices.dropLast() where remembered.pairs.contains([names[index], names[index + 1]])
+                    && sizes[zone][index].isMini && sizes[zone][index + 1].isMini {
+                    sizes[zone][index].startsPair = true
+                }
+            }
+        }
         return sizes
+    }
+
+    /// The same widgets in the same order with the same chosen heights: the layout has not changed.
+    private var rememberKey: [[String]] {
+        tiles.map { zone in zone.map { "\(id(of: $0))|\($0.notchStandsAlone)|\($0.notchKeepsPlace)" } }
+    }
+
+    /// Who shares a place with whom, as shown now.
+    var pairs: [[String]] { plan.pairs }
+
+    /// What a carried widget marks: the widgets that must keep a whole place when it is put here,
+    /// or taken away when `spot` is nil, so that every pair it does not touch stays.
+    func marks(carrying name: String, isShort: Bool, to spot: NotchPieceLayout.Spot?, keeping pairs: [[String]]) -> [String] {
+        let (rows, kept) = NotchPieceLayout.arrange(tiles.map { $0.map(id) }, carrying: name, to: spot, keeping: pairs)
+        let tall = Set(tiles.joined().filter(\.notchStandsAlone).map(id))
+        return NotchPieceLayout.standAlone(rows, pairs: kept) { other in
+            if other == name { return isShort }
+            return shortTiles[other] == true && (other == spot?.partner || !tall.contains(other))
+        }
     }
 
     /// Repositions tiles only when a readout needs a different width.
@@ -983,7 +567,21 @@ final class NotchPiecesView: NSView {
     private func makePlan(_ sizes: [[NotchTile.Size]]) -> Plan {
         var sizes = sizes
         let ids = tiles.map { $0.map(id) }
-        if let gap { sizes[gap.zone].insert(gap.size, at: min(gap.index, sizes[gap.zone].count)) }
+        // The order the pieces are drawn in, which differs from the tiles' own only while a widget
+        // moves on to make room for the carried one.
+        var order = sizes.map { Array($0.indices) }
+        var gapIndex = 0
+        if let gap {
+            gapIndex = min(gap.index, sizes[gap.zone].count)
+            if let out = gap.out, let partner = gap.partner, let from = ids[gap.zone].firstIndex(of: out),
+               let other = ids[gap.zone].firstIndex(of: partner), from < order[gap.zone].count {
+                order[gap.zone].remove(at: from)
+                order[gap.zone].insert(from, at: order[gap.zone].firstIndex(of: other)! + 1)
+                gapIndex = order[gap.zone].firstIndex(of: other)!
+            }
+            sizes[gap.zone] = order[gap.zone].map { sizes[gap.zone][$0] }
+            sizes[gap.zone].insert(gap.size, at: gapIndex)
+        }
         var next = Plan()
         next.ids = ids
         let limit = min(metrics.limit, bounds.width - NotchPieceLayout.sideMargin * 2)
@@ -1004,8 +602,15 @@ final class NotchPiecesView: NSView {
             // A lone short piece keeps its tiles in the middle of the room it has.
             let shift = max(0, floor((widths[zone] - inner) / 2))
             frames = frames.map { $0.offsetBy(dx: shift, dy: 0) }
-            if let gap, gap.zone == zone { next.gap = frames.remove(at: min(gap.index, frames.count - 1)) }
-            next.tiles[zone] = zip(frames, tiles[zone]).map { Self.frame($0, for: $1) }
+            var names: [String?] = order[zone].map { ids[zone][$0] }
+            if let gap, gap.zone == zone { names.insert(nil, at: gapIndex) }
+            for column in NotchPieceLayout.columns(sizes[zone]) where column.count == 2 {
+                if let first = names[column[0]], let second = names[column[1]] { next.pairs.append([first, second]) }
+            }
+            if let gap, gap.zone == zone { next.gap = frames.remove(at: gapIndex) }
+            var own = frames
+            for (position, index) in order[zone].enumerated() where position < frames.count { own[index] = frames[position] }
+            next.tiles[zone] = zip(own, tiles[zone]).map { Self.frame($0, for: $1) }
             next.pieces[zone] = NSRect(x: x, y: y, width: widths[zone] + NotchPieceLayout.padding * 2, height: NotchPieceLayout.height)
             next.contents[zone] = inner
             x += widths[zone] + NotchPieceLayout.padding * 2 + NotchPieceLayout.pieceGap
@@ -1015,7 +620,6 @@ final class NotchPiecesView: NSView {
 
     func layoutPieces() {
         guard !isRebuilding else { return }
-        layoutWings()
         let sizes = measure()
         lastSizes = sizes
         let next = makePlan(sizes)
@@ -1031,11 +635,11 @@ final class NotchPiecesView: NSView {
             }
         }
         plan = next
+        if keeping == nil, gap == nil, liftedID == nil { remembered = (rememberKey, next.pairs) }
         for (zone, piece) in [left, middle, right].enumerated() { piece.scrollRoom = max(0, next.contents[zone] - innerWidth(zone)) }
         place(slide.map { NotchSpring.progress($0.time) } ?? 1)
         if slide != nil { ticker.start(for: self) }
         layoutTray()
-        layoutSlots()
         if mode == .open {
             for (zone, piece) in [left, middle, right].enumerated() {
                 let hides = plan.pieces[zone].width <= 0
@@ -1096,6 +700,40 @@ final class NotchPiecesView: NSView {
         }
         shown = next
         showOnlyWhatIsHere()
+        showOutline()
+    }
+
+    /// Outlines where the carried widget will go, moving with the others on the way there. There
+    /// is nothing left of it once no widget is carried.
+    func showOutline() {
+        guard outlinesGap, var spot = gapFrame else {
+            guard let ring = spotOutline else { return }
+            spotOutline = nil
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { ring.removeFromSuperview() }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1
+            fade.duration = 0.18
+            ring.layer?.opacity = 0
+            ring.layer?.add(fade, forKey: "fade")
+            CATransaction.commit()
+            return
+        }
+        if let slide, let from = slide.from.spot { spot = NotchSpring.mix(from, spot, NotchSpring.progress(slide.time)) }
+        shown.spot = spot
+        let ring = spotOutline ?? NotchSelectionRing(frame: .zero)
+        if ring.superview == nil {
+            ring.isSpot = true
+            ring.wantsLayer = true
+            ring.setAccessibilityElement(false)
+            addSubview(ring)
+            spotOutline = ring
+        }
+        let frame = spot.insetBy(dx: -2, dy: -2)
+        if ring.frame != frame {
+            ring.frame = frame
+            ring.needsDisplay = true
+        }
     }
 
     private func showOnlyWhatIsHere() {
@@ -1138,8 +776,9 @@ final class NotchPiecesView: NSView {
     }
 
     /// Where a tile, or the gap, is heading, in this view.
-    private func planned(_ frame: NSRect, in zone: Int) -> NSRect {
+    private func planned(_ frame: NSRect, in zone: Int, of other: Plan? = nil) -> NSRect {
         let piece = [left, middle, right][zone]
+        let plan = other ?? self.plan
         return frame.offsetBy(dx: plan.pieces[zone].minX + NotchPieceLayout.padding - piece.offset, dy: plan.pieces[zone].minY + NotchPieceLayout.padding)
     }
     private func innerWidth(_ zone: Int) -> CGFloat { max(0, plan.pieces[zone].width - NotchPieceLayout.padding * 2) }
@@ -1161,16 +800,7 @@ final class NotchPiecesView: NSView {
         for zone in 0..<3 {
             if let index = plan.ids[zone].firstIndex(of: target) { return planned(plan.tiles[zone][index], in: zone) }
         }
-        return [NotchWingsView.Side.left, .right].first { slotItem($0).flatMap(\.view).map(id) == target }.flatMap(slotFrame)
-    }
-
-    /// The place beside the camera, when it is free and there is room for it.
-    func slotFrame(_ side: NotchWingsView.Side) -> NSRect? {
-        guard metrics.hasCamera, side == .left ? room.left : room.right else { return nil }
-        let area = convert(wings.rect(side), from: wings)
-        guard area.width > 40 else { return nil }
-        if slotItem(side) != nil { return convert((side == .left ? leftSlot : rightSlot).frame, from: wings) }
-        return area.insetBy(dx: 30, dy: 3)
+        return nil
     }
 
     func welcome(_ zone: Int?) {
@@ -1228,24 +858,7 @@ final class NotchPiecesView: NSView {
         [left, middle, right].enumerated().reduce(0) { $1.element.isScrollable ? $0 + plan.contents[$1.offset] - plan.pieces[$1.offset].width + NotchPieceLayout.padding * 2 : $0 }
     }
 
-    private var piecesTop: CGFloat { bounds.height - metrics.menuHeight - NotchPieceLayout.topGap }
-
-    private func layoutWings() {
-        wings.frame = NSRect(x: 0, y: bounds.height - metrics.menuHeight, width: bounds.width, height: metrics.menuHeight)
-        wings.cameraWidth = metrics.hasCamera ? metrics.cameraWidth : 0
-    }
-
-    private func layoutSlots() {
-        for (side, slot) in [(NotchWingsView.Side.left, leftSlot), (.right, rightSlot)] {
-            let area = wings.rect(side)
-            let showsSlot = (mode == .open || mode == .tray) && slotItem(side) != nil && area.width > 40
-            slot.isHidden = !showsSlot
-            guard showsSlot, let item = slotItem(side) else { continue }
-            let width = min(area.width - 48, NotchTile.size(of: item.notchReadout, look: .dials).ideal + 6)
-            slot.frame = NSRect(x: side == .left ? area.minX + 16 : area.maxX - 16 - width, y: 3, width: width, height: area.height - 6)
-            item.view.frame = slot.bounds
-        }
-    }
+    private var piecesTop: CGFloat { bounds.height - metrics.menuHeight - NotchPieceLayout.topGap(attached: metrics.hasCamera) }
 
     func layoutTray() {
         let shelf = NotchFileShelfView.trayWidth(count: trayShelf.items.count) + NotchPieceLayout.padding * 2
@@ -1257,44 +870,13 @@ final class NotchPiecesView: NSView {
         trayShelf.needsLayout = true
     }
 
-    /// The strip's contents fade in once the strip has slid out from the camera.
-    func setReach(_ reach: (left: CGFloat, right: CGFloat), animated: Bool) {
-        let grew = reach.left > wings.reach.left || reach.right > wings.reach.right
-        wings.reach = reach
-        layoutSlots()
-        guard animated, grew else { return }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = 0.24
-        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.5, 0, 0.8, 1)
-        wings.layer?.add(fade, forKey: "wingsIn")
-    }
-
-    func updatePeek(_ readout: NotchReadout, item: CustomButtonTouchBarItem, side: NotchWingsView.Side) {
-        peek.show(readout, item: item)
-        if mode == .peek(side) { layoutPeek(side) }
-    }
-
-    private func layoutPeek(_ side: NotchWingsView.Side) {
-        guard let readout = peek.readout else { return }
-        let width = NotchPeekView.width(for: readout) + NotchPieceLayout.padding * 2
-        let area = wings.rect(side)
-        // What both sides show together drops down between them.
-        let x = wings.isShared ? floor(bounds.midX - width / 2) : side == .left ? area.minX + 6 : area.maxX - 6 - width
-        peekPiece.setColors(side == .left ? NotchPieceColors.current.left : NotchPieceColors.current.right,
-                            rim: side == .left ? NotchPieceColors.current.leftRim : NotchPieceColors.current.rightRim)
-        peekPiece.layoutPiece(frame: NSRect(x: x, y: piecesTop - NotchPieceLayout.height, width: width, height: NotchPieceLayout.height), contentWidth: 0)
-    }
-
     // MARK: Showing and hiding
 
-    private var pieces: [NotchPieceView] { [left, middle, right, trayPiece, airDropPiece, peekPiece] }
+    private var pieces: [NotchPieceView] { [left, middle, right, trayPiece, airDropPiece] }
 
     private func shown(in mode: Mode) -> [NotchPieceView] {
         switch mode {
         case .closed: return []
-        case .peek: return [peekPiece]
         case .open: return [left, middle, right].filter { $0.frame.width > 0 }
         case .tray: return [trayPiece, airDropPiece]
         }
@@ -1308,10 +890,8 @@ final class NotchPiecesView: NSView {
         hideLabel()
         switch next {
         case .closed: break
-        case let .peek(side): layoutPeek(side)
         case .open, .tray: layoutPieces()
         }
-        layoutSlots()
         generation += 1
         let current = generation
         let target = shown(in: next)
@@ -1400,40 +980,24 @@ final class NotchPiecesView: NSView {
     // MARK: Pointer
 
     /// Where the pointer counts as being on the notch, in this view's coordinates.
-    func contains(_ point: NSPoint, margin: CGFloat = 0, includesCamera: Bool = true) -> Bool {
-        if isStrip(point, margin: margin, includesCamera: includesCamera) { return true }
+    func contains(_ point: NSPoint, margin: CGFloat = 0) -> Bool {
+        if isCamera(point, margin: margin) { return true }
         let frames = shown(in: mode).map(\.frame)
         guard let first = frames.first else { return false }
         // The slim gaps between pieces, and up to the menu bar, are part of the notch.
         var whole = frames.dropFirst().reduce(first) { $0.union($1) }
-        whole.size.height += NotchPieceLayout.topGap
+        whole.size.height += NotchPieceLayout.topGap(attached: metrics.hasCamera)
         return whole.insetBy(dx: -margin, dy: -margin).contains(point)
     }
 
-    /// The camera and the wings beside it. Reaches above the screen, so a pointer
-    /// pushed against the top edge still counts.
-    func isStrip(_ point: NSPoint, margin: CGFloat = 0, includesCamera: Bool = true) -> Bool {
-        var parts = [NotchWingsView.Side.left, .right].map { convert(wings.rect($0), from: wings) }.filter { $0.width > 0 }
-        if includesCamera, metrics.hasCamera {
-            parts.append(NSRect(x: bounds.midX - metrics.cameraWidth / 2, y: wings.frame.minY, width: metrics.cameraWidth, height: metrics.menuHeight))
-        }
-        return parts.contains { rect in
-            var rect = rect.insetBy(dx: -margin, dy: 0)
-            rect.size.height += 4
-            return rect.contains(point)
-        }
+    /// Reaches above the screen, so a pointer pushed against the top edge still counts.
+    func isCamera(_ point: NSPoint, margin: CGFloat = 0) -> Bool {
+        guard metrics.hasCamera else { return false }
+        return NSRect(x: bounds.midX - metrics.cameraWidth / 2 - margin, y: bounds.height - metrics.menuHeight,
+                      width: metrics.cameraWidth + margin * 2, height: metrics.menuHeight + 4).contains(point)
     }
 
     func reveal(_ view: NSView) { piece(containing: view)?.reveal(view) }
-
-    func wingSide(at point: NSPoint) -> NotchWingsView.Side? {
-        let local = wings.convert(point, from: self)
-        return [NotchWingsView.Side.left, .right].first {
-            var rect = wings.rect($0)
-            rect.size.height += 4
-            return rect.width > 0 && rect.contains(local)
-        }
-    }
 
     /// The part of the notch that covers the screen below the menu bar.
     var coveredFrames: [NSRect] { shown(in: mode).map(\.frame) }
@@ -1443,10 +1007,12 @@ final class NotchPiecesView: NSView {
     func showLabel(for readout: NotchReadout, under view: NSView) {
         labelTimer?.invalidate()
         let detail = readout.detail ?? ""
-        guard mode == .open, !(readout.name.isEmpty && detail.isEmpty) else { return hideLabel() }
+        // Buttons that are only a picture still say what they do.
+        let name = readout.name.isEmpty ? view.accessibilityLabel() ?? "" : readout.name
+        guard mode == .open, !(name.isEmpty && detail.isEmpty) else { return hideLabel() }
         labelTimer = Timer.scheduledTimer(withTimeInterval: label.isHidden ? 0.4 : 0.05, repeats: false) { [weak self, weak view] _ in
             guard let self, let view, view.window === self.window, self.mode == .open else { return }
-            let size = self.label.show(name: readout.name, detail: detail == readout.name ? "" : detail)
+            let size = self.label.show(name: name, detail: detail == name ? "" : detail)
             let tile = self.convert(view.bounds, from: view)
             let x = min(max(8, tile.midX - size.width / 2), self.bounds.width - size.width - 8)
             self.label.frame = NSRect(x: round(x), y: self.piecesTop - NotchPieceLayout.height - 6 - size.height, width: size.width, height: size.height)
@@ -1466,19 +1032,75 @@ final class NotchPiecesView: NSView {
 
     /// Which piece a carried tile is over, and which tile it would go in front of. The gap
     /// moves tiles aside, which is what keeps it from flickering between two places.
-    /// Only another short tile goes between two that are stacked.
-    func insertion(at point: NSPoint, splitsStacks: Bool = false) -> (zone: Int, index: Int, before: String?)? {
-        func distance(_ frame: NSRect) -> CGFloat { max(0, frame.minX - point.x, point.x - frame.maxX) }
-        guard let zone = (0..<3).filter({ plan.pieces[$0].width > 0 }).min(by: { distance(plan.pieces[$0]) < distance(plan.pieces[$1]) }),
-              distance(plan.pieces[zone]) < 40 else { return nil }
-        let frames = plan.tiles[zone].map { planned($0, in: zone) }
+    func insertion(at point: NSPoint) -> (zone: Int, index: Int, before: String?)? {
+        guard let zone = nearestZone(to: point, in: plan, within: 40) else { return nil }
         var count = 0
-        for frame in frames {
-            let isShort = splitsStacks && frame.height < 44 && (frames + [gap?.zone == zone ? gapFrame : nil].compactMap { $0 }).contains { $0 != frame && abs($0.minX - frame.minX) < 1 }
-            let isBefore = point.x > frame.maxX || (point.x >= frame.minX && (isShort ? point.y < frame.midY : point.x > frame.midX))
-            if isBefore { count += 1 } else { break }
+        for frame in plan.tiles[zone].map({ planned($0, in: zone) }) {
+            guard point.x > frame.midX else { break }
+            count += 1
         }
         return (zone, count, count < plan.ids[zone].count ? plan.ids[zone][count] : nil)
+    }
+
+    /// Whether a carried widget's middle is above (1), in (0) or below (-1) the middle of the pieces.
+    func band(of level: CGFloat) -> Int {
+        let height = level - (piecesTop - NotchPieceLayout.height + NotchPieceLayout.padding + NotchTile.height / 2)
+        return abs(height) <= NotchTile.height / 6 ? 0 : height > 0 ? 1 : -1
+    }
+
+    /// Whether a point is over the pieces themselves, not just on its way to them.
+    func isOver(_ point: NSPoint, margin: CGFloat) -> Bool {
+        let frames = plan.pieces.filter { $0.width > 0 }
+        guard let first = frames.first else { return false }
+        return frames.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: -margin * 2, dy: -margin).contains(point)
+    }
+
+    /// Whether the pointer is still over the place held open.
+    func isOverGap(_ point: NSPoint) -> Bool {
+        guard let frame = gapFrame else { return false }
+        return point.x >= frame.minX - 6 && point.x <= frame.maxX + 6
+    }
+
+    /// The same for a half-height tile. In the middle of a place it takes the whole height
+    /// there, and above or below it shares with what is there. `partner` is who it shares with,
+    /// and `out` one that had the top of a pair and moves on. `pairs` are the ones to leave alone.
+    func shortInsertion(at point: NSPoint, band: Int, keeping pairs: [[String]]) -> (zone: Int, before: String?, partner: String?, out: String?)? {
+        guard let zone = nearestZone(to: point, in: plan, within: 40) else { return nil }
+        // Who shares a place is read from how it was, and where they are from what is on screen.
+        let names = tiles[zone].map(id).filter { $0 != liftedID }
+        var places: [(first: Int, count: Int, frame: NSRect, isShort: Bool)] = []
+        var at = 0
+        while at < names.count {
+            let count = at + 1 < names.count && pairs.contains([names[at], names[at + 1]]) ? 2 : 1
+            let frame = names[at..<at + count].compactMap(plannedFrame(of:)).reduce(NSRect.null) { $0.union($1) }
+            places.append((at, count, frame, shortTiles[names[at]] == true))
+            at += count
+        }
+        func name(_ index: Int) -> String? { index < names.count ? names[index] : nil }
+        let next = places.firstIndex { point.x <= $0.frame.maxX }
+        let isOver = next.map { point.x >= places[$0].frame.minX } ?? false
+        var index = next.map { places[$0].first } ?? names.count
+        var shared: Int?
+        if band != 0 {
+            let previous = (next ?? places.count) - 1
+            if !isOver, previous >= 0, places[previous].isShort, places[previous].count == 1 { shared = previous }
+            else if let next, places[next].isShort { shared = next }
+        }
+        if let shared {
+            let place = places[shared], top = names[place.first]
+            if place.count == 1 { return (zone, band > 0 ? top : name(place.first + 1), top, nil) }
+            let bottom = names[place.first + 1]
+            return (zone, bottom, band > 0 ? bottom : top, band > 0 ? top : nil)
+        }
+        if let next, isOver, point.x > places[next].frame.midX { index += places[next].count }
+        return (zone, name(index), nil, nil)
+    }
+
+    private func nearestZone(to point: NSPoint, in plan: Plan, within reach: CGFloat) -> Int? {
+        func distance(_ frame: NSRect) -> CGFloat { max(0, frame.minX - point.x, point.x - frame.maxX) }
+        guard let zone = (0..<3).filter({ plan.pieces[$0].width > 0 }).min(by: { distance(plan.pieces[$0]) < distance(plan.pieces[$1]) }),
+              distance(plan.pieces[zone]) < reach else { return nil }
+        return zone
     }
 
     func piece(containing view: NSView) -> NotchPieceView? { [left, middle, right].first { view.isDescendant(of: $0) } }

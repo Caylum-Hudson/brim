@@ -34,7 +34,7 @@ struct GenericKeyPress: KeyPress {
 
 extension KeyPress {
     func send() {
-        StudioPermissions.performKeyboardAction {
+        StudioPermissions.sendUserKey {
             let src = CGEventSource(stateID: .hidSystemState)
             let keyDown = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true)
             let keyUp = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)
@@ -51,5 +51,5 @@ extension KeyPress {
 
 func HIDPostAuxKey(_ key: Int32) {
     let key = UInt8(key)
-    StudioPermissions.performKeyboardAction { MediaKeys.hidPostAuxKey(key) }
+    StudioPermissions.sendUserKey { MediaKeys.hidPostAuxKey(key) }
 }

@@ -8,6 +8,8 @@ final class StudioStore {
     var workspace: [String: Any] = [:]
     private(set) var workspaceLoadError: String?
     var activeProfile = "default"
+    /// Weather cities saved from the notch since launch. See `keepingWeatherCities`.
+    var weatherCityEdits: [WeatherCityEdit] = []
     var keepControlStrip: Bool { AppSettings.showControlStripState }
     var apiWorkspace: [String:Any] {
         var result = workspace
@@ -75,6 +77,15 @@ final class StudioStore {
         }
         try Self.validateLayoutLimits(data)
         try Self.validateUniqueProfileBundleIdentifiers(profiles)
+        // Such a filter fails the checks below, so say which setting it is.
+        for profile in profiles.values {
+            let pages = (profile["resolvePageLayouts"] as? [String:[[String:Any]]]).map { Array($0.values) } ?? []
+            let layouts = [profile["items"], profile["legacyItems"]].compactMap { $0 as? [[String:Any]] } + pages
+            if layouts.contains(where: Self.hasUnusableDockFilter) {
+                throw NSError(domain:"Studio",code:15,userInfo:[NSLocalizedDescriptionKey:
+                    "The Dock widget’s app filter can’t be used. Fix or clear its App name pattern, then Apply again."])
+            }
+        }
         // Validate every layout before replacing the saved configuration.
         for (id, profile) in profiles {
             guard !["__proto__","constructor","prototype"].contains(id) else { throw CocoaError(.fileReadCorruptFile) }
@@ -137,6 +148,26 @@ final class StudioStore {
         return url
     }
 
+    /// The same layout with any Dock filter that cannot be used left out, so Studio can go on showing
+    /// every other edit while that one is being typed. Saving stays as strict as ever.
+    static func withoutUnusableDockFilters(_ items: [[String:Any]]) -> [[String:Any]] {
+        items.map { item in
+            var item = item
+            if item["type"] as? String == "dock", let filter = item["filter"] as? String,
+               !filter.isEmpty, safeRegex(filter) == nil { item.removeValue(forKey: "filter") }
+            if let children = item["items"] as? [[String:Any]] { item["items"] = withoutUnusableDockFilters(children) }
+            return item
+        }
+    }
+
+    private static func hasUnusableDockFilter(_ items: [[String:Any]]) -> Bool {
+        items.contains { item in
+            if item["type"] as? String == "dock", let filter = item["filter"] as? String,
+               !filter.isEmpty, safeRegex(filter) == nil { return true }
+            return hasUnusableDockFilter(item["items"] as? [[String:Any]] ?? [])
+        }
+    }
+
     static func safeRegex(_ pattern: String) -> NSRegularExpression? {
         guard !pattern.isEmpty, pattern.count <= 128 else { return nil }
         // Reject nested quantifiers such as (a+)+, (a*)*, (a|aa)+ that trigger backtracking ReDoS.
@@ -159,7 +190,7 @@ final class StudioStore {
         "studioPosition","studioGap","autoFitContent","image","actions","action","longAction","keycode","longKeycode",
         "modifiers","longModifiers","url","longUrl","items","formatTemplate","locale","timeZone","workTime",
         "restTime","metrics","autoResize","filter","bundleId","showLabel","apps","mode","shortcut","city","refreshInterval","units","api_key","icon_type","from","to",
-        "maxToShow","flip","full","disableMarquee","notchZone"
+        "maxToShow","flip","full","disableMarquee","notchZone","notchTall","notchAlone"
     ]
 
     // Count groups and their descendants before filtering or decoding any widgets.
@@ -370,6 +401,7 @@ final class StudioStore {
                     item.removeValue(forKey: "notchZone")
                 }
             }
+            for key in ["notchTall", "notchAlone"] where item[key] != nil && !(item[key] is Bool) { item.removeValue(forKey: key) }
             if type == "group", let children = item["items"] as? [[String:Any]] {
                 item["items"] = filteredItems(children, archived: archived, depth: depth + 1)
             } else { item.removeValue(forKey:"items") }
@@ -409,7 +441,7 @@ final class StudioStore {
         let selectedProfile = matchingProfile ?? profiles["default"]
         // Page layouts stay in the file for older versions, but never become active.
         guard let items = selectedProfile?["items"] as? [[String:Any]],
-              let data = try? JSONSerialization.data(withJSONObject:safeItems(items)) else { return nil }
+              let data = try? JSONSerialization.data(withJSONObject:taggingWeather(safeItems(items), profile:activeProfile)) else { return nil }
         return data.barItemDefinitions()
     }
 

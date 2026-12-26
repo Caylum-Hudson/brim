@@ -29,9 +29,10 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     private weak var dragPanel: StudioSimulator?
     private var releaseMonitor: Any?
     private var waitsToClearNotch = false
-    private var releaseTarget: StudioSimulator.CarryTarget?
+    private var releaseTarget: [String: Any]?
     private var dragID: String?
     private var studioTabActive = false
+    private var activityObservers: [NSObjectProtocol] = []
 
     /// Edits in Studio that have not been applied. Reported by the editor.
     private(set) var hasUnsavedChanges = false { didSet { window?.isDocumentEdited = hasUnsavedChanges } }
@@ -112,6 +113,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         window.delegate = self
         window.contentView = webView
         window.center()
+        watchForOtherApps()
         window.setFrameAutosaveName(compact ? "StudioLauncher" : "MTMRDesignerWindow")
 
         // The editor's header doubles as the title bar. An empty toolbar gives
@@ -312,10 +314,34 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if !compact {
-            cancelNotchEditing()
-            TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
-        }
+        guard !compact else { return }
+        clearWidgetDrag()
+        // Another app, or only a file picker of Brim's own? That is known once this has settled.
+        DispatchQueue.main.async { [weak self] in self?.releaseNotchUnlessInFront() }
+    }
+    func windowDidMiniaturize(_: Notification) { releaseNotchUnlessInFront() }
+
+    /// Brim is the app in use, even while a file picker or an alert has the keyboard.
+    private var isInFront: Bool {
+        guard let window else { return false }
+        return window.isKeyWindow || (NSApp.isActive && window.isVisible && !window.isMiniaturized)
+    }
+
+    private func releaseNotchUnlessInFront() {
+        guard !compact, window != nil, !isInFront else { return }
+        cancelNotchEditing()
+        TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
+    }
+
+    private func watchForOtherApps() {
+        guard !compact, activityObservers.isEmpty else { return }
+        activityObservers = [
+            NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.releaseNotchUnlessInFront() },
+            NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                guard let self, self.window != nil, self.studioTabActive else { return }
+                self.syncStudioNotchHold()
+            },
+        ]
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -363,7 +389,7 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
 
     private func syncStudioNotchHold() {
         updateNotchRoom()
-        guard studioTabActive, window?.isKeyWindow == true,
+        guard studioTabActive, isInFront,
               let panel = TouchBarController.shared.editorNotch else {
             TouchBarController.shared.editorNotch?.onStudioNotchEvent = nil
             TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
@@ -461,7 +487,7 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
             // Capture the actual release before WebKit dispatches pointerup.
             releaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
                 guard let self else { return event }
-                self.releaseTarget = self.dragPanel?.putDown(release: event)
+                self.releaseTarget = self.dragPanel?.putDown(release: event) == nil ? nil : self.dragPanel?.droppedPayload
                 if let monitor = self.releaseMonitor { NSEvent.removeMonitor(monitor) }
                 self.releaseMonitor = nil
                 return event
@@ -470,17 +496,14 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
         case "finish":
             let target = id != nil && id == dragID ? releaseTarget : nil
             if id == dragID { clearWidgetDrag() }
-            var reply: [String: Any] = [:]
-            if let target {
-                reply["dropped"] = true
-                if case let .group(groupId) = target { reply["groupId"] = groupId }
-            }
+            var reply = target ?? [:]
+            if target != nil { reply["dropped"] = true }
             replyHandler(reply, nil)
         case "cancel":
             if id == dragID { clearWidgetDrag() }
             replyHandler(true,nil)
         case "preview":
-            guard window?.isKeyWindow == true, let items = body["items"] as? [[String:Any]] else {
+            guard isInFront, let items = body["items"] as? [[String:Any]] else {
                 replyHandler(false,nil); return
             }
             let persistent = body["persistent"] as? Bool == true
@@ -494,8 +517,11 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
                 controller.editorNotch?.highlightStudioSelection(nil)
             }
             let overflow = controller.editorNotch?.overflowingWings ?? []
-            replyHandler(["shown": shown, "overflow": overflow, "sides": controller.editorNotch?.hasSides != false, "excess": Double(controller.editorNotch?.excessWidth ?? 0),
-                          "x": windowX(of: body["selectedId"] as? String)] as [String: Any], nil)
+            var reply: [String: Any] = ["shown": shown, "overflow": overflow, "sides": controller.editorNotch?.hasSides != false,
+                                        "excess": Double(controller.editorNotch?.excessWidth ?? 0), "x": windowX(of: body["selectedId"] as? String)]
+            // Which widgets are half height and which share a place, so Studio can leave those pairs alone.
+            if shown, let columns = controller.editorNotch?.columns { reply.merge(columns) { $1 } }
+            replyHandler(reply, nil)
         default: replyHandler(false,nil)
         }
     }

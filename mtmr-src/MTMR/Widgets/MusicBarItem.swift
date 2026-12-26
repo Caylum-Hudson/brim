@@ -224,7 +224,7 @@ private final class SmoothMarqueeView: NSView {
     }
 }
 
-class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport {
+class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     private var track: NotchTrack?
     private var artwork: NSImage?
     private var artworkKey = ""
@@ -237,7 +237,6 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
         readout.kind = .media(title: title, artist: track?.artist ?? "", artwork: artwork,
                               progress: track?.progress, isPlaying: track?.isPlaying ?? false)
         readout.detail = title.isEmpty ? "Nothing playing" : [title, track?.artist ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-        if track?.isPlaying == true { readout.live = .music }
         return readout
     }
 
@@ -597,6 +596,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
         if notificationObservers.isEmpty {
             notificationObservers.append(NotificationCenter.default.addObserver(forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.updatePlayer()
+                self?.startPolling()
             })
         }
         if workspaceObservers.isEmpty {
@@ -612,10 +612,23 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
             }
         }
         pollTimer?.invalidate()
-        // Fallback polling for browser tabs / VOX; gated by BrimActivityGate so idle CPU stays 0% when collapsed/asleep.
+        pollTimer = nil
+        startPolling()
+        updatePlayer()
+    }
+
+    /// For browser tabs and VOX, which don't say when the song changes. Runs only
+    /// while someone can see it, then starts again when the notch opens.
+    private func startPolling() {
+        guard pollTimer == nil, !isInvalidated else { return }
         let pollStep = max(interval, 2.0)
         pollTimer = Timer.scheduledTimer(withTimeInterval: pollStep, repeats: true) { [weak self] _ in
-            guard let self, BrimActivityGate.shared.shouldPoll() else { return }
+            guard let self else { return }
+            guard BrimActivityGate.shared.shouldPoll() else {
+                self.pollTimer?.invalidate()
+                self.pollTimer = nil
+                return
+            }
             if BrimActivityGate.shared.isLowPowerMode {
                 self.lowPowerSkipTick.toggle()
                 if self.lowPowerSkipTick { return }
@@ -631,7 +644,6 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
             self.updatePlayer()
         }
         pollTimer?.tolerance = 0.5
-        updatePlayer()
     }
 
     private func hasAnyRunningPlayer() -> Bool {

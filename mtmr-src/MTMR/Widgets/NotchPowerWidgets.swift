@@ -665,7 +665,8 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
     private static func listHeight(forDisplayedCount count: Int) -> CGFloat {
         guard count > 0 else { return emptyStateHeight }
         let natural = CGFloat(count) * rowHeight + CGFloat(max(0, count - 1)) * rowSpacing
-        return min(natural, NotchPopoverStyle.maxScrollableListHeight)
+        let chrome = NotchPopoverStyle.headerHeight + NotchPopoverStyle.sectionSpacing * 2 + filterBarHeight + NotchPopoverStyle.contentInset
+        return min(natural, NotchPopoverStyle.listHeightLimit(NotchPopoverStyle.maxScrollableListHeight, chrome: chrome))
     }
 
     private static func preferredHeight(forDisplayedCount count: Int) -> CGFloat {
@@ -822,12 +823,7 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
         scrollHeightConstraint?.constant = visibleListHeight
 
         let targetSize = NSSize(width: Self.popoverWidth, height: Self.preferredHeight(forDisplayedCount: displayed.count))
-        if preferredContentSize != targetSize {
-            preferredContentSize = targetSize
-        }
-        if let hostPopover, hostPopover.contentSize != targetSize {
-            hostPopover.contentSize = targetSize
-        }
+        NotchPopoverStyle.resize(self, popover: hostPopover, to: targetSize)
         if displayed.isEmpty {
             let emptyText: String
             let subtitle: String
@@ -2981,12 +2977,15 @@ final class NotchAppVolumeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     }
 }
 
-private final class NotchAppVolumePopoverViewController: NSViewController {
+final class NotchAppVolumePopoverViewController: NSViewController {
     private static let popoverWidth: CGFloat = NotchPopoverStyle.standardWidth
     private static let appRowHeight: CGFloat = NotchPopoverStyle.rowHeight
     private static let appRowSpacing: CGFloat = 4
     private static let maxAppsScrollHeight: CGFloat = min(NotchPopoverStyle.maxScrollableListHeight, 272)
 
+    private var showMore: NotchShowMore!
+    private var appsHeightConstraint: NSLayoutConstraint!
+    private var appsNaturalHeight: CGFloat = 0
     weak var hostPopover: NSPopover?
     private let master: (volume: Float, muted: Bool)
     private var apps: [AudioAppEntry]
@@ -3075,23 +3074,11 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
         let sectionSpacing: CGFloat = NotchPopoverStyle.sectionSpacing
         let masterCardHeight: CGFloat = 58
         let controlsRowHeight: CGFloat = 24
-        let appsNaturalHeight: CGFloat = apps.isEmpty
+        appsNaturalHeight = apps.isEmpty
             ? 84
             : CGFloat(apps.count) * Self.appRowHeight + CGFloat(max(0, apps.count - 1)) * Self.appRowSpacing
-        let visibleAppsHeight = min(appsNaturalHeight, Self.maxAppsScrollHeight)
-        let totalHeight = NotchPopoverStyle.headerHeight
-            + sectionSpacing
-            + masterCardHeight
-            + sectionSpacing
-            + controlsRowHeight
-            + sectionSpacing
-            + 0.5 // divider
-            + sectionSpacing
-            + visibleAppsHeight
-            + sectionSpacing
-            + NotchPopoverStyle.footerHeight
 
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: totalHeight))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 320))
         root.wantsLayer = true
         root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
 
@@ -3205,7 +3192,6 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
         appCountLabel.font = NotchPopoverStyle.secondaryFont
         appCountLabel.textColor = NotchPopoverStyle.mutedHintText
         controlsRow.addArrangedSubview(appCountLabel)
-        root.addSubview(controlsRow)
 
         let listDivider = NotchPopoverStyle.makeDivider()
         root.addSubview(listDivider)
@@ -3221,7 +3207,7 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
         let innerWidth = width - inset * 2
-        let docView = PowerFlippedDocumentView(frame: NSRect(x: 0, y: 0, width: innerWidth, height: max(appsNaturalHeight, visibleAppsHeight)))
+        let docView = PowerFlippedDocumentView(frame: NSRect(x: 0, y: 0, width: innerWidth, height: appsNaturalHeight))
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -3245,12 +3231,21 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
         rememberCheckbox.toolTip = "Save per-app volume sliders and auto-apply them when opening the mixer"
         rememberCheckbox.translatesAutoresizingMaskIntoConstraints = false
 
-        let footer = NotchPopoverStyle.makeFooterBar(
-            leadingViews: [rememberCheckbox],
-            trailingViews: [],
-            showsDivider: true
-        )
-        root.addSubview(footer)
+        // Scenes, lowering everything and remembering are the rare jobs.
+        let more = NSStackView(views: [controlsRow, rememberCheckbox])
+        more.orientation = .vertical
+        more.alignment = .leading
+        more.spacing = sectionSpacing
+        controlsRow.widthAnchor.constraint(equalTo: more.widthAnchor).isActive = true
+        controlsRow.heightAnchor.constraint(equalToConstant: controlsRowHeight).isActive = true
+        // Anything lowered or a scene in use has to be seen, with its way back.
+        showMore = NotchShowMore(key: "appMixer", content: more, needsAttention: duckActive || activeSceneTag != nil) { [weak self] in
+            self?.moreSummary() ?? ""
+        }
+        showMore.onToggle = { [weak self] in self?.fit() }
+        root.addSubview(showMore)
+
+        appsHeightConstraint = scrollView.heightAnchor.constraint(equalToConstant: 0)
 
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: root.topAnchor),
@@ -3287,28 +3282,22 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
             masterMuteBtn.widthAnchor.constraint(equalToConstant: 24),
             masterMuteBtn.heightAnchor.constraint(equalToConstant: 24),
 
-            controlsRow.topAnchor.constraint(equalTo: masterCard.bottomAnchor, constant: sectionSpacing),
-            controlsRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
-            controlsRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            controlsRow.heightAnchor.constraint(equalToConstant: controlsRowHeight),
-
-            listDivider.topAnchor.constraint(equalTo: controlsRow.bottomAnchor, constant: sectionSpacing),
+            listDivider.topAnchor.constraint(equalTo: masterCard.bottomAnchor, constant: sectionSpacing),
             listDivider.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             listDivider.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
             scrollView.topAnchor.constraint(equalTo: listDivider.bottomAnchor, constant: sectionSpacing),
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            scrollView.heightAnchor.constraint(equalToConstant: visibleAppsHeight),
+            appsHeightConstraint,
 
             stack.topAnchor.constraint(equalTo: docView.topAnchor),
             stack.leadingAnchor.constraint(equalTo: docView.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: docView.trailingAnchor),
 
-            footer.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: sectionSpacing),
-            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            showMore.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: sectionSpacing),
+            showMore.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            showMore.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
         ])
 
         if apps.isEmpty {
@@ -3335,8 +3324,26 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
             }
         }
 
-        preferredContentSize = NSSize(width: width, height: totalHeight)
         view = root
+        fit()
+    }
+
+    private func moreSummary() -> String {
+        var parts: [String] = []
+        if AppAudioMixerEngine.shared.isDucked { parts.append("Lowered") }
+        if let activeSceneTag { parts.append("Scene: \(activeSceneTag)") }
+        if rememberCheckbox.state == .on { parts.append("Remembering levels") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func fit() {
+        let section = NotchPopoverStyle.sectionSpacing
+        // Header, master card, divider, list, Show More, each with a gap.
+        let chrome = NotchPopoverStyle.headerHeight + section + 58 + section + 0.5 + section + section + showMore.height + section
+        let listHeight = NotchPopoverStyle.listHeightLimit(min(appsNaturalHeight, Self.maxAppsScrollHeight), chrome: chrome)
+        appsHeightConstraint.constant = min(appsNaturalHeight, listHeight)
+        NotchPopoverStyle.resize(self, popover: hostPopover,
+                                 to: NSSize(width: Self.popoverWidth, height: ceil(chrome + appsHeightConstraint.constant)))
     }
 
     private func applyVolumeToRow(index idx: Int, volume val: Float, persist: Bool = true) {
@@ -3393,11 +3400,13 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
         let active = AppAudioMixerEngine.shared.isDucked
         duckButton.title = active ? "Restore Levels" : "Lower All"
         NotchPopoverStyle.styleActionButton(duckButton, style: .compact, active: active)
+        showMore.refresh()
     }
 
     private func applyScene(_ scene: String) {
         activeSceneTag = scene == "Reset" ? nil : scene
         refreshSceneMenuButton()
+        showMore.refresh()
         let wasDucked = AppAudioMixerEngine.shared.isDucked
         let handled = AppAudioMixerEngine.shared.applyScene(scene, apps: apps) { [weak self] idx, volume, persist in
             self?.applyVolumeToRow(index: idx, volume: volume, persist: persist)
@@ -3628,6 +3637,7 @@ private final class NotchAppVolumePopoverViewController: NSViewController {
     @objc private func toggleRememberVolumes(_ sender: NSButton) {
         let enabled = sender.state == .on
         AppAudioMixerEngine.shared.rememberVolumes = enabled
+        showMore.refresh()
         if enabled {
             let savedPreDuck = AppAudioMixerEngine.shared.isDucked ? AppAudioMixerEngine.shared.preDuckVolumes : [:]
             for app in apps where !app.bundleID.isEmpty {
@@ -3991,7 +4001,6 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             readout.detail = lowBatteryStatusMessage ?? "Let this Mac sleep as usual"
             return readout
         }
-        readout.live = .awake
         guard let expiresAt else {
             readout.kind = .toggle(isOn: true)
             readout.detail = "Until you turn it off"
@@ -4137,11 +4146,10 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     }
 }
 
-private final class KeepAwakePopoverViewController: NSViewController {
+final class KeepAwakePopoverViewController: NSViewController {
     private static let popoverWidth: CGFloat = NotchPopoverStyle.compactWidth
     private static let durationRowHeight: CGFloat = 30
     private static let durationRowSpacing: CGFloat = 3
-    private static let optionsHeaderHeight: CGFloat = 28
     private static let optionsCardHeight: CGFloat = 76
     private static let presets: [(title: String, minutes: Int)] = [
         ("Indefinitely", 0),
@@ -4164,10 +4172,8 @@ private final class KeepAwakePopoverViewController: NSViewController {
     private let onSelectWatchedApp: (String?) -> Void
     private var appPickerItems: [(title: String, bundleID: String?)] = []
 
-    private var isOptionsExpanded = false
+    private var showMore: NotchShowMore!
     private let optionsCard = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.controlRadius)
-    private let optionsChevron = NSImageView()
-    private let optionsSummaryLabel = NSTextField(labelWithString: "")
 
     init(
         isActive: Bool,
@@ -4208,10 +4214,7 @@ private final class KeepAwakePopoverViewController: NSViewController {
         if isActive {
             h += section + 28
         }
-        h += section + NotchPopoverStyle.separatorHeight + section + Self.optionsHeaderHeight
-        if isOptionsExpanded {
-            h += 6 + Self.optionsCardHeight
-        }
+        h += section + NotchPopoverStyle.separatorHeight + section + showMore.height
         h += inset
         return h
     }
@@ -4227,6 +4230,10 @@ private final class KeepAwakePopoverViewController: NSViewController {
         let width = Self.popoverWidth
         let inset = NotchPopoverStyle.contentInset
         let section = NotchPopoverStyle.sectionSpacing
+        optionsCard.heightAnchor.constraint(equalToConstant: Self.optionsCardHeight).isActive = true
+        // The summary shows what is switched on while this is closed.
+        showMore = NotchShowMore(key: "keepAwake", content: optionsCard) { [weak self] in self?.optionsSummaryText() ?? "" }
+        showMore.onToggle = { [weak self] in self?.fit() }
         let initialHeight = computeHeight()
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: initialHeight))
         root.wantsLayer = true
@@ -4321,62 +4328,7 @@ private final class KeepAwakePopoverViewController: NSViewController {
         stack.addArrangedSubview(divider)
         divider.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        // Expandable Options disclosure row
-        let optionsBtn = FirstMouseButton(title: "", target: self, action: #selector(toggleOptions))
-        optionsBtn.isBordered = false
-        optionsBtn.wantsLayer = true
-        optionsBtn.layer?.cornerRadius = NotchPopoverStyle.controlRadius
-        optionsBtn.layer?.cornerCurve = .continuous
-        optionsBtn.restingBackgroundColor = .clear
-        optionsBtn.hoverBackgroundColor = NotchPopoverStyle.surfaceHoverFill
-        optionsBtn.pressedBackgroundColor = NSColor(white: 1.0, alpha: 0.16)
-        optionsBtn.translatesAutoresizingMaskIntoConstraints = false
-        optionsBtn.heightAnchor.constraint(equalToConstant: Self.optionsHeaderHeight).isActive = true
-
-        let overlay = PowerPassthroughView()
-        overlay.translatesAutoresizingMaskIntoConstraints = false
-        optionsBtn.addSubview(overlay)
-
-        updateOptionsChevron()
-        optionsChevron.contentTintColor = NotchPopoverStyle.secondaryText
-        optionsChevron.translatesAutoresizingMaskIntoConstraints = false
-
-        let optionsTitle = NSTextField(labelWithString: "Options")
-        optionsTitle.font = NotchPopoverStyle.bodyMediumFont
-        optionsTitle.textColor = NotchPopoverStyle.secondaryText
-        optionsTitle.translatesAutoresizingMaskIntoConstraints = false
-
-        optionsSummaryLabel.stringValue = optionsSummaryText()
-        optionsSummaryLabel.font = NotchPopoverStyle.secondaryFont
-        optionsSummaryLabel.textColor = NotchPopoverStyle.mutedHintText
-        optionsSummaryLabel.alignment = .right
-        optionsSummaryLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        overlay.addSubview(optionsChevron)
-        overlay.addSubview(optionsTitle)
-        overlay.addSubview(optionsSummaryLabel)
-        NSLayoutConstraint.activate([
-            overlay.leadingAnchor.constraint(equalTo: optionsBtn.leadingAnchor),
-            overlay.trailingAnchor.constraint(equalTo: optionsBtn.trailingAnchor),
-            overlay.topAnchor.constraint(equalTo: optionsBtn.topAnchor),
-            overlay.bottomAnchor.constraint(equalTo: optionsBtn.bottomAnchor),
-
-            optionsChevron.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: 6),
-            optionsChevron.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
-            optionsChevron.widthAnchor.constraint(equalToConstant: 12),
-            optionsChevron.heightAnchor.constraint(equalToConstant: 12),
-
-            optionsTitle.leadingAnchor.constraint(equalTo: optionsChevron.trailingAnchor, constant: 6),
-            optionsTitle.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
-
-            optionsSummaryLabel.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -8),
-            optionsSummaryLabel.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
-        ])
-
-        stack.addArrangedSubview(optionsBtn)
-        optionsBtn.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-
-        // Options card (battery threshold + watched app rule), hidden by default
+        // Options card (battery threshold + watched app rule), under Show More
         let lowBatToggle = FirstMouseButton(checkboxWithTitle: "Stop when battery hits 20%", target: self, action: #selector(toggleLowBat(_:)))
         lowBatToggle.state = stopAtLowBattery ? .on : .off
         lowBatToggle.controlSize = .small
@@ -4427,10 +4379,7 @@ private final class KeepAwakePopoverViewController: NSViewController {
         optionsCard.addSubview(lowBatToggle)
         optionsCard.addSubview(ruleLabel)
         optionsCard.addSubview(appPopup)
-        optionsCard.isHidden = !isOptionsExpanded
         NSLayoutConstraint.activate([
-            optionsCard.heightAnchor.constraint(equalToConstant: Self.optionsCardHeight),
-
             lowBatToggle.topAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 9),
             lowBatToggle.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: 10),
             lowBatToggle.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
@@ -4443,9 +4392,8 @@ private final class KeepAwakePopoverViewController: NSViewController {
             appPopup.trailingAnchor.constraint(equalTo: optionsCard.trailingAnchor, constant: -10),
         ])
 
-        stack.setCustomSpacing(6, after: optionsBtn)
-        stack.addArrangedSubview(optionsCard)
-        optionsCard.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        stack.addArrangedSubview(showMore)
+        showMore.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: root.topAnchor),
@@ -4521,37 +4469,22 @@ private final class KeepAwakePopoverViewController: NSViewController {
         return btn
     }
 
-    private func updateOptionsChevron() {
-        let symName = isOptionsExpanded ? "chevron.down" : "chevron.right"
-        if let img = NSImage(systemSymbolName: symName, accessibilityDescription: nil) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
-            let styled = img.withSymbolConfiguration(cfg) ?? img
-            styled.isTemplate = true
-            optionsChevron.image = styled
-        }
-    }
-
-    @objc private func toggleOptions() {
-        isOptionsExpanded.toggle()
-        optionsCard.isHidden = !isOptionsExpanded
-        updateOptionsChevron()
-        let nextSize = NSSize(width: Self.popoverWidth, height: computeHeight())
-        preferredContentSize = nextSize
-        hostPopover?.contentSize = nextSize
+    private func fit() {
+        NotchPopoverStyle.resize(self, popover: hostPopover, to: NSSize(width: Self.popoverWidth, height: computeHeight()))
     }
 
     @objc private func pickPreset(_ sender: NSButton) { onPick(sender.tag) }
     @objc private func turnOff() { onPick(nil) }
     @objc private func toggleLowBat(_ sender: NSButton) {
         stopAtLowBattery = sender.state == .on
-        optionsSummaryLabel.stringValue = optionsSummaryText()
+        showMore.refresh()
         onToggleLowBattery(stopAtLowBattery)
     }
     @objc private func pickWatchedApp(_ sender: NSPopUpButton) {
         let idx = sender.indexOfSelectedItem
         guard appPickerItems.indices.contains(idx) else { return }
         watchedAppBundleID = appPickerItems[idx].bundleID
-        optionsSummaryLabel.stringValue = optionsSummaryText()
+        showMore.refresh()
         onSelectWatchedApp(watchedAppBundleID)
     }
 }
@@ -5138,7 +5071,7 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
     }
 }
 
-private final class RunawayAppsPopoverViewController: NSViewController {
+final class RunawayAppsPopoverViewController: NSViewController {
     private struct PendingTermination {
         let item: RunawayAppReading
         let app: NSRunningApplication
@@ -5147,7 +5080,11 @@ private final class RunawayAppsPopoverViewController: NSViewController {
     }
 
     private static let popoverWidth: CGFloat = NotchPopoverStyle.listWidth
-    private static let maxListHeight: CGFloat = min(NotchPopoverStyle.maxScrollableListHeight, 268)
+    private static var maxListHeight: CGFloat {
+        // Header, health pills and footer stay put.
+        NotchPopoverStyle.listHeightLimit(268, chrome: NotchPopoverStyle.headerHeight + NotchPopoverStyle.sectionSpacing * 3 + 24
+            + NotchPopoverStyle.footerHeight)
+    }
     private static let rowSpacing: CGFloat = 5
     private static let healthRowHeight: CGFloat = 24
     private static let emptyStateHeight: CGFloat = 96
@@ -5450,12 +5387,7 @@ private final class RunawayAppsPopoverViewController: NSViewController {
         scrollHeightConstraint?.constant = listHeight
 
         let nextSize = NSSize(width: Self.popoverWidth, height: totalHeight(for: listHeight))
-        if preferredContentSize != nextSize {
-            preferredContentSize = nextSize
-        }
-        if let hostPopover, hostPopover.contentSize != nextSize {
-            hostPopover.contentSize = nextSize
-        }
+        NotchPopoverStyle.resize(self, popover: hostPopover, to: nextSize)
 
         if visible.isEmpty {
             let empty = NotchPopoverStyle.makeEmptyState(

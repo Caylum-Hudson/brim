@@ -1,6 +1,6 @@
 import DisclosureChevron from '../DisclosureChevron';
 import {useEffect,useRef,useState} from 'react';
-import {normalizeSession,sessionError} from '../../utils/launchSession';
+import {normalizeSession,sessionError,websiteAddress} from '../../utils/launchSession';
 import {useRuntimePermissions} from '../../context/useRuntimePermissions';
 
 async function request(route, data) {
@@ -126,7 +126,7 @@ export default function SessionProperties({item,updateItem}) {
       <input type="checkbox" checked={newDesktop} onChange={e=>change({newDesktop:e.target.checked || undefined})}/>
     </label>
     {newDesktop && <>
-      <p>Makes a new Desktop first, then opens everything there. Windows that are already open may stay where they are. Leave the rest empty to only make a new Desktop.</p>
+      <p>Makes a new Desktop and opens everything there. Apps that are already open move over, and everything else stays where it is. Leave the rest empty to only make a new Desktop.</p>
       {native && accessibilityAccess === false && <button type="button" disabled={busy} onClick={()=>run(()=>request('keyboard-permission',{}))}>Allow Accessibility…</button>}
     </>}
     <div className="session-heading"><strong>Apps · {apps.length}/12</strong>
@@ -156,14 +156,14 @@ export default function SessionProperties({item,updateItem}) {
         placeholder={'https://www.apple.com\nhttps://www.youtube.com'}
         onChange={e=>{
           const text = e.target.value;
-          const nextSites = text.split('\n').map(site=>site.trim()).filter(Boolean);
+          const nextSites = text.split('\n').map(websiteAddress).filter(Boolean);
           const nextKey = JSON.stringify(nextSites);
           setWebsitesDraft({key:nextKey,text});
           if (nextKey !== websitesKey) change({websites:nextSites});
         }}
         onBlur={()=>{
           setWebsitesDraft(null);
-          const cleaned = websites.map(site=>site.trim()).filter(Boolean);
+          const cleaned = websites.map(websiteAddress).filter(Boolean);
           if (JSON.stringify(cleaned) !== websitesKey) change({websites:cleaned});
         }}/>
     </label>

@@ -2,6 +2,180 @@ import Cocoa
 import ApplicationServices
 import OSLog
 
+// MARK: Moving windows between Desktops
+
+/// Moves another app's windows to a Desktop without closing or quitting it. macOS has no public way to do
+/// this, so everything private is looked up at run time and every move is checked afterwards.
+@MainActor
+enum DesktopWindows {
+    /// The main display's Desktops. Full screen apps have a Desktop of their own that can't take other windows.
+    struct Layout: Equatable {
+        var current: UInt64
+        var desktops: Set<UInt64>
+        var fullScreen: Set<UInt64>
+    }
+
+    struct Window: Equatable {
+        var id: UInt32
+        var desktops: [UInt64]
+        var isFullSize: Bool
+    }
+
+    enum Arrival: Equatable { case arrived, fullScreen, stayed }
+
+    private typealias Connection = @convention(c) () -> Int32
+    private typealias DisplaySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    private typealias WindowSpaces = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
+    private typealias ClassicMove = @convention(c) (Int32, CFArray, UInt64) -> Void
+    private typealias InitMove = @convention(c) (Unmanaged<AnyObject>, Selector, CFArray, UInt64) -> Unmanaged<AnyObject>?
+    private typealias PerformMove = @convention(c) (AnyObject, Selector) -> Void
+
+    private static let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
+    private static let bridgedMoveClass: AnyClass? = {
+        _ = skyLight
+        return NSClassFromString("SLSBridgedMoveWindowsToManagedSpaceOperation")
+    }()
+
+    /// False on older macOS, where closing and reopening a window is still the fallback.
+    static var canMove: Bool { bridgedMoveClass != nil }
+
+    private static func function<T>(_ name: String, as type: T.Type) -> T? {
+        guard let skyLight, let symbol = dlsym(skyLight, name) else { return nil }
+        return unsafeBitCast(symbol, to: type)
+    }
+
+    private static var connection: Int32? {
+        function("SLSMainConnectionID", as: Connection.self)?()
+    }
+
+    private static func displays() -> [[String: Any]] {
+        guard let connection,
+              let copy = function("SLSCopyManagedDisplaySpaces", as: DisplaySpaces.self),
+              let list = copy(connection)?.takeRetainedValue() as? [[String: Any]] else { return [] }
+        return list
+    }
+
+    private static func spaceID(_ space: Any?) -> UInt64? {
+        ((space as? [String: Any])?["id64"] as? NSNumber)?.uint64Value
+    }
+
+    static func allDesktops() -> Set<UInt64> {
+        Set(displays().flatMap { ($0["Spaces"] as? [[String: Any]] ?? []).compactMap { spaceID($0) } })
+    }
+
+    static func layout() -> Layout? {
+        let list = displays()
+        let mainID = CGDisplayCreateUUIDFromDisplayID(CGMainDisplayID())
+            .map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String }
+        let main = list.first { ($0["Display Identifier"] as? String).map { $0 == "Main" || $0 == mainID } ?? false }
+        guard let display = main ?? list.first,
+              let current = spaceID(display["Current Space"]) else { return nil }
+        var layout = Layout(current: current, desktops: [], fullScreen: [])
+        for space in display["Spaces"] as? [[String: Any]] ?? [] {
+            guard let id = spaceID(space) else { continue }
+            if (space["type"] as? NSNumber)?.intValue == 0 { layout.desktops.insert(id) }
+            else { layout.fullScreen.insert(id) }
+        }
+        return layout
+    }
+
+    /// The Desktop that wasn't there before, or the one being shown if that can't be told.
+    static func newDesktop(since before: Set<UInt64>) -> UInt64? {
+        guard let layout = layout() else { return nil }
+        let added = layout.desktops.subtracting(before)
+        return added.count == 1 ? added.first : layout.current
+    }
+
+    static func windows(of pid: pid_t) -> [Window] {
+        guard let connection,
+              let spaces = function("SLSCopySpacesForWindows", as: WindowSpaces.self),
+              let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        return list.compactMap { info in
+            guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid,
+                  (info[kCGWindowLayer as String] as? Int) == 0,
+                  let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { return nil }
+            let bounds = info[kCGWindowBounds as String] as? [String: Any]
+            let desktops = spaces(connection, 7, [NSNumber(value: id)] as CFArray)?.takeRetainedValue() as? [NSNumber] ?? []
+            return Window(
+                id: id,
+                desktops: desktops.map(\.uint64Value),
+                isFullSize: (bounds?["Width"] as? Double ?? 0) >= 80 && (bounds?["Height"] as? Double ?? 0) >= 80
+                    && (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.01
+            )
+        }
+    }
+
+    /// Which windows to move. A window already on the target, on no Desktop (never shown) or on another
+    /// display is left alone.
+    nonisolated static func plan(_ windows: [Window], target: UInt64, layout: Layout) -> (move: [UInt32], fullScreen: Bool) {
+        var move = [UInt32]()
+        var fullScreen = false
+        for window in windows where !window.desktops.contains(target) {
+            if window.desktops.contains(where: layout.desktops.contains) {
+                move.append(window.id)
+            } else if window.isFullSize, window.desktops.contains(where: layout.fullScreen.contains) {
+                fullScreen = true
+            }
+        }
+        return (move, fullScreen)
+    }
+
+    private static func requestBridgedMove(_ windows: CFArray, to target: UInt64) -> Bool {
+        let initialize = NSSelectorFromString("initWithWindows:spaceID:")
+        let perform = NSSelectorFromString("performWithWMBridgeDelegate")
+        guard let type = bridgedMoveClass,
+              let initMethod = class_getInstanceMethod(type, initialize),
+              let performMethod = class_getInstanceMethod(type, perform),
+              let allocated = (type as AnyObject).perform(NSSelectorFromString("alloc")),
+              let operation = unsafeBitCast(method_getImplementation(initMethod), to: InitMove.self)(
+                  allocated, initialize, windows, target)?.takeRetainedValue() else { return false }
+        unsafeBitCast(method_getImplementation(performMethod), to: PerformMove.self)(operation, perform)
+        return true
+    }
+
+    private static func arrived(_ ids: [UInt32], on target: UInt64) async -> Bool {
+        guard let connection, let spaces = function("SLSCopySpacesForWindows", as: WindowSpaces.self) else { return false }
+        for _ in 0..<10 {
+            let waiting = ids.contains { id in
+                let found = spaces(connection, 7, [NSNumber(value: id)] as CFArray)?.takeRetainedValue() as? [NSNumber] ?? []
+                // A window that has closed in the meantime has no Desktop at all.
+                return !found.isEmpty && !found.contains { $0.uint64Value == target }
+            }
+            if !waiting { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return false
+    }
+
+    static func move(_ ids: [UInt32], to target: UInt64) async -> Bool {
+        guard !ids.isEmpty else { return true }
+        let list = ids.map { NSNumber(value: $0) } as CFArray
+        if requestBridgedMove(list, to: target), await arrived(ids, on: target) { return true }
+        // macOS before 14.5 has only this; newer versions ignore it for other apps.
+        guard let connection, let classic = function("SLSMoveWindowsToManagedSpace", as: ClassicMove.self) else { return false }
+        classic(connection, list, target)
+        return await arrived(ids, on: target)
+    }
+
+    /// Brings every window the app has on the main display to the target Desktop.
+    static func bring(pid: pid_t, to target: UInt64?) async -> Arrival {
+        guard let target, let layout = layout() else {
+            return SessionDesktop.hasAnyNormalWindow(pid: pid) ? .stayed : .arrived
+        }
+        let plan = plan(windows(of: pid), target: target, layout: layout)
+        let moved = await move(plan.move, to: target)
+        if plan.fullScreen { return .fullScreen }
+        if moved { return .arrived }
+        // Hidden helper windows may not move. What matters is whether a real one was left behind.
+        let left = windows(of: pid).contains {
+            $0.isFullSize && !$0.desktops.contains(target) && $0.desktops.contains(where: layout.desktops.contains)
+        }
+        return left ? .stayed : .arrived
+    }
+}
+
 /// Mission Control exposes Spaces through WindowManager (macOS 26+) or Dock (macOS 13–15) accessibility hierarchies.
 /// Use accessibility identifiers/structure and compare labels, never click at guessed screen coordinates.
 @MainActor
@@ -49,12 +223,12 @@ enum SessionDesktop {
             presentingAlert = true
             defer { presentingAlert = false }
             let alert = NSAlert()
-            alert.messageText = "Accessibility access is needed for a new Desktop"
-            alert.informativeText = "Allow Brim in System Settings → Privacy & Security → Accessibility (after rebuilding, remove the old entry and add this copy), then retry."
-            alert.addButton(withTitle: "Open Settings")
+            alert.messageText = "Let Brim make new Desktops"
+            alert.informativeText = "To open this on a new Desktop, Brim needs Accessibility access. Click Continue, open System Settings and turn on Brim. Then try again."
+            alert.addButton(withTitle: "Continue")
             alert.addButton(withTitle: "Cancel")
             NSApp.activate(ignoringOtherApps: true)
-            if alert.runModal() == .alertFirstButtonReturn { _ = StudioPermissions.openSettings() }
+            if alert.runModal() == .alertFirstButtonReturn { StudioPermissions.askForAccessibility() }
             return
         }
         running = true

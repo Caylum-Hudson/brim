@@ -1,10 +1,36 @@
 import Cocoa
 import Darwin
 
+#if STUDIO_SELF_TEST
+/// Checks open real windows. Nobody should see them flash up while Brim is being built.
+private enum HiddenTestWindows {
+    static func start() {
+        for (original, replacement) in [
+            (#selector(setter: NSWindow.alphaValue), #selector(NSWindow.checks_setAlphaValue(_:))),
+            (#selector(NSWindow.order(_:relativeTo:)), #selector(NSWindow.checks_order(_:relativeTo:))),
+            (#selector(NSWindow.orderFront(_:)), #selector(NSWindow.checks_orderFront(_:))),
+            (#selector(NSWindow.orderFrontRegardless), #selector(NSWindow.checks_orderFrontRegardless)),
+            (#selector(NSWindow.makeKeyAndOrderFront(_:)), #selector(NSWindow.checks_makeKeyAndOrderFront(_:))),
+        ] {
+            method_exchangeImplementations(class_getInstanceMethod(NSWindow.self, original)!, class_getInstanceMethod(NSWindow.self, replacement)!)
+        }
+    }
+}
+
+private extension NSWindow {
+    @objc func checks_setAlphaValue(_: CGFloat) { checks_setAlphaValue(0) }
+    @objc func checks_order(_ place: OrderingMode, relativeTo other: Int) { alphaValue = 0; checks_order(place, relativeTo: other) }
+    @objc func checks_orderFront(_ sender: Any?) { alphaValue = 0; checks_orderFront(sender) }
+    @objc func checks_orderFrontRegardless() { alphaValue = 0; checks_orderFrontRegardless() }
+    @objc func checks_makeKeyAndOrderFront(_ sender: Any?) { alphaValue = 0; checks_makeKeyAndOrderFront(sender) }
+}
+#endif
+
 @main
 enum StudioMain {
     static func main() {
 #if STUDIO_SELF_TEST
+        if CommandLine.arguments.contains(where: { $0.hasSuffix("self-test") || $0.hasPrefix("--render-") || $0 == "--film-carry" }) { HiddenTestWindows.start() }
         if CommandLine.arguments.contains("--metrics-diagnostic") {
             SystemMetrics.startMonitoring(.ram)
             SystemMetrics.startMonitoring(.gpu)
@@ -80,6 +106,7 @@ enum StudioMain {
             StudioControlChecks.runDockAutoResizeChecks()
             StudioControlChecks.runDockPreviewCacheChecks()
             StudioControlChecks.runStudioContentWidthChecks()
+            StudioControlChecks.runClickFeedbackChecks()
             precondition(AppSettings.shouldUseCompactControlStripPresentation(keepControlStrip: false, sliderExpanded: false) == false)
             precondition(AppSettings.shouldUseCompactControlStripPresentation(keepControlStrip: true, sliderExpanded: false) == true)
             precondition(AppSettings.shouldUseCompactControlStripPresentation(keepControlStrip: true, sliderExpanded: true) == false)

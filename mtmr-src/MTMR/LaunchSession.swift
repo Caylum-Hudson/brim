@@ -196,6 +196,10 @@ struct LaunchSession: Codable {
         let alert = NSAlert()
         alert.messageText = "Session needs attention"
         alert.informativeText = messages.joined(separator: "\n\n")
+        // Show it on the Desktop in use first, so activating Brim doesn't switch to one with its other windows.
+        alert.layout()
+        alert.window.collectionBehavior.insert(.moveToActiveSpace)
+        alert.window.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
@@ -264,12 +268,17 @@ struct LaunchSession: Codable {
         guard valid, approved(review: review) else { return }
         if newDesktop == true {
             Task { @MainActor in
-                let preCapturedPIDs = self.apps
+                let desktopsBefore = DesktopWindows.allDesktops()
+                // Windows are only ever closed on a Mac where Brim can't move them.
+                let preCapturedPIDs = DesktopWindows.canMove ? [] : self.apps
                     .filter { Self.singleWindowReopenBundleIDs.contains($0) }
                     .compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.processIdentifier }
                 let preCapturedCloseButtons = await SessionDesktop.captureSafeCloseButtons(for: preCapturedPIDs)
                 SessionDesktop.create {
-                    await self.openDestinationsOnNewDesktop(preCapturedCloseButtons: preCapturedCloseButtons)
+                    await self.openDestinationsOnNewDesktop(
+                        desktopsBefore: desktopsBefore,
+                        preCapturedCloseButtons: preCapturedCloseButtons
+                    )
                 }
             }
         } else {
@@ -277,8 +286,8 @@ struct LaunchSession: Codable {
         }
     }
 
-    /// Single-window apps that stay running safely with no data loss when their window is closed,
-    /// allowing them to reopen cleanly on the newly created Desktop without swooshing back.
+    /// Single-window apps that stay running safely with no data loss when their window is closed. Only used
+    /// where a window can't be moved, so they can reopen on the new Desktop without switching back.
     private static let singleWindowReopenBundleIDs: Set<String> = [
         "com.spotify.client",
         "com.apple.Music",
@@ -383,9 +392,105 @@ struct LaunchSession: Codable {
         }
     }
 
+    /// The one sentence shown when an open app couldn't be brought over.
+    static func notMovedMessage(_ names: [String], fullScreen: Bool) -> String {
+        let list = names.count > 2
+            ? names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+            : names.joined(separator: " and ")
+        let reason = fullScreen ? " because \(names.count == 1 ? "it’s" : "they’re") in full screen" : ""
+        return "Couldn’t move \(list) to the new Desktop\(reason)."
+    }
+
+    private struct ChosenApp {
+        let id: String
+        let url: URL
+        let wasRunning: Bool
+        var arrival = DesktopWindows.Arrival.arrived
+
+        var name: String { url.deletingPathExtension().lastPathComponent }
+        var pids: [pid_t] { NSRunningApplication.runningApplications(withBundleIdentifier: id).map(\.processIdentifier) }
+    }
+
     @MainActor
-    private func openDestinationsOnNewDesktop(preCapturedCloseButtons: [pid_t: [AXUIElement]]) async {
+    private static func bring(_ entry: ChosenApp, to target: UInt64?) async -> DesktopWindows.Arrival {
+        var result = DesktopWindows.Arrival.arrived
+        for pid in entry.pids {
+            let arrival = await DesktopWindows.bring(pid: pid, to: target)
+            SessionDesktop.logSessionStep("App \(entry.id): move to new Desktop -> \(arrival)")
+            if arrival != .arrived { result = arrival }
+        }
+        return result
+    }
+
+    private static func isShowing(_ entry: ChosenApp) -> Bool {
+        entry.pids.contains { SessionDesktop.hasOnScreenWindow(pid: $0) }
+    }
+
+    @MainActor
+    private static func waitUntilShowing(_ entry: ChosenApp, timeoutSeconds: Double) async -> Bool {
+        for _ in 0..<max(1, Int((timeoutSeconds / 0.1).rounded(.up))) {
+            if isShowing(entry) { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return isShowing(entry)
+    }
+
+    private static func open(_ url: URL, activates: Bool = true) {
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = activates
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
+            if let error { warn(error.localizedDescription) }
+        }
+    }
+
+    /// Shows an app on the new Desktop once its windows are there. False if it has to stay behind.
+    @MainActor
+    private static func show(_ entry: ChosenApp, closeButtons: [pid_t: [AXUIElement]]) async -> Bool {
+        for pid in entry.pids { NSRunningApplication(processIdentifier: pid)?.unhide() }
+        if entry.arrival == .arrived {
+            // Nothing is left on another Desktop, so this can't switch away. It reopens a closed window here.
+            open(entry.url)
+            if await waitUntilShowing(entry, timeoutSeconds: 1.5) { return true }
+            // Some apps, Spotify among them, ignore the first request after their window was closed.
+            open(entry.url)
+            if await waitUntilShowing(entry, timeoutSeconds: 1.5) { return true }
+        } else if isShowing(entry) {
+            return true
+        }
+
+        // Ask for a new window, without activating an app whose windows are somewhere else. Not for one
+        // that was only just launched: it is still starting and would end up with two.
+        guard entry.wasRunning, let pid = entry.pids.first else { return false }
+        if await SessionDesktop.openNewWindowViaMenu(pid: pid),
+           await waitUntilShowing(entry, timeoutSeconds: 1.5) {
+            SessionDesktop.logSessionStep("App \(entry.id): AX New Window succeeded")
+            return true
+        }
+        if chromiumBrowserBundleIDs.contains(entry.id) || newWindowEditorBundleIDs.contains(entry.id),
+           runBundleExecutable(at: entry.url, arguments: ["--new-window"]),
+           await waitUntilShowing(entry, timeoutSeconds: 1.5) {
+            SessionDesktop.logSessionStep("App \(entry.id): CLI --new-window succeeded")
+            return true
+        }
+        // Without a way to move windows: close and reopen apps that lose nothing that way.
+        guard !DesktopWindows.canMove, singleWindowReopenBundleIDs.contains(entry.id) else { return false }
+        let closed = await SessionDesktop.closeWindowsForReopen(pid: pid, preCapturedCloseButtons: closeButtons[pid] ?? [])
+        SessionDesktop.logSessionStep("App \(entry.id): closeWindowsForReopen -> \(closed)")
+        guard closed else { return false }
+        for _ in 0..<14 {
+            if SessionDesktop.normalWindowCount(pid: pid, onScreenOnly: false) == 0 { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        open(entry.url)
+        if await waitUntilShowing(entry, timeoutSeconds: 1.5) { return true }
+        open(entry.url)
+        return await waitUntilShowing(entry, timeoutSeconds: 1.5)
+    }
+
+    @MainActor
+    private func openDestinationsOnNewDesktop(desktopsBefore: Set<UInt64>, preCapturedCloseButtons: [pid_t: [AXUIElement]]) async {
         let workspace = NSWorkspace.shared
+        let target = DesktopWindows.newDesktop(since: desktopsBefore)
         var missing = [String]()
         runShortcutIfNeeded(missing: &missing)
 
@@ -397,106 +502,47 @@ struct LaunchSession: Codable {
         let browserURL = validURLs.first.flatMap { workspace.urlForApplication(toOpen: $0) }
         let browserBundleID = browserURL.flatMap { Bundle(url: $0)?.bundleIdentifier }
 
-        // If the default browser is also listed in `apps` and we have websites to open,
-        // let the dedicated new-browser-window step open it with those URLs.
-        let appIDs = apps.filter { id in
-            guard !validURLs.isEmpty, let browserBundleID else { return true }
-            return id != browserBundleID
-        }
-
-        // Step 1: Launch apps that are not currently running first and let their windows
-        // appear on the new Desktop before touching any already-running app or browser.
-        var notRunningIDs: [String] = []
-        var alreadyRunning: [(id: String, url: URL, app: NSRunningApplication)] = []
-        for id in appIDs {
+        // Step 1: move the windows of apps that are already open. Nothing is activated yet, because
+        // activating an app whose windows are on another Desktop switches away from the new one.
+        var chosen = [ChosenApp]()
+        for id in apps {
             guard let url = workspace.urlForApplication(withBundleIdentifier: id) else {
                 missing.append(id)
                 continue
             }
-            if let runningApp = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
-                alreadyRunning.append((id: id, url: url, app: runningApp))
-            } else {
-                notRunningIDs.append(id)
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = true
-                workspace.openApplication(at: url, configuration: config) { _, error in
-                    if let error { Self.warn(error.localizedDescription) }
-                }
-            }
-        }
-        if !notRunningIDs.isEmpty {
-            await Self.waitForLaunchedAppsOnScreen(notRunningIDs, timeoutSeconds: 2.5)
+            var entry = ChosenApp(id: id, url: url,
+                                  wasRunning: !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty)
+            if entry.wasRunning { entry.arrival = await Self.bring(entry, to: target) }
+            chosen.append(entry)
         }
 
-        // Step 2: Open already-running apps on the new Desktop without swooshing to another Space.
-        for entry in alreadyRunning {
-            let pid = entry.app.processIdentifier
-            let onScreenBefore = SessionDesktop.normalWindowCount(pid: pid, onScreenOnly: true)
-            let anyBefore = SessionDesktop.normalWindowCount(pid: pid, onScreenOnly: false)
-            if onScreenBefore > 0 || anyBefore == 0 {
-                SessionDesktop.logSessionStep("App \(entry.id): open directly (onScreen=\(onScreenBefore), any=\(anyBefore))")
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = true
-                workspace.openApplication(at: entry.url, configuration: config) { _, error in
-                    if let error { Self.warn(error.localizedDescription) }
-                }
-                if anyBefore == 0 {
-                    _ = await Self.waitForNewOnScreenWindow(pid: pid, above: 0, timeoutSeconds: 1.5)
-                }
-                continue
-            }
+        // The website step opens the default browser itself, so it isn't launched or reopened twice.
+        let isBrowser = { (entry: ChosenApp) in !validURLs.isEmpty && entry.id == browserBundleID }
 
-            // Try opening a fresh window in the background via Accessibility File -> New Window first
-            // (never spawns a duplicate browser/app executable or triggers profile-missing dialogs).
-            var openedOnNewDesktop = false
-            if await SessionDesktop.openNewWindowViaMenu(pid: pid) {
-                openedOnNewDesktop = await Self.waitForNewOnScreenWindow(pid: pid, above: onScreenBefore, timeoutSeconds: 1.5)
-                SessionDesktop.logSessionStep("App \(entry.id): AX New Window -> \(openedOnNewDesktop)")
-            }
-            if !openedOnNewDesktop,
-               Self.chromiumBrowserBundleIDs.contains(entry.id) || Self.newWindowEditorBundleIDs.contains(entry.id) {
-                if Self.runBundleExecutable(at: entry.url, arguments: ["--new-window"]) {
-                    openedOnNewDesktop = await Self.waitForNewOnScreenWindow(pid: pid, above: onScreenBefore, timeoutSeconds: 1.5)
-                    SessionDesktop.logSessionStep("App \(entry.id): CLI --new-window -> \(openedOnNewDesktop)")
-                }
-            }
-            // For background-safe single-window apps (e.g. Spotify, Music, Discord, Slack, Notes),
-            // close the window on the previous Desktop (keeping playback/state intact) and reopen on the new Desktop.
-            if !openedOnNewDesktop, Self.singleWindowReopenBundleIDs.contains(entry.id) {
-                let closed = await SessionDesktop.closeWindowsForReopen(
-                    pid: pid,
-                    preCapturedCloseButtons: preCapturedCloseButtons[pid] ?? []
-                )
-                SessionDesktop.logSessionStep("App \(entry.id): closeWindowsForReopen -> \(closed)")
-                if closed {
-                    for _ in 0..<14 {
-                        if SessionDesktop.normalWindowCount(pid: pid, onScreenOnly: false) == 0 { break }
-                        try? await Task.sleep(nanoseconds: 100_000_000)
-                    }
-                    let config = NSWorkspace.OpenConfiguration()
-                    config.activates = true
-                    workspace.openApplication(at: entry.url, configuration: config) { _, error in
-                        if let error { Self.warn(error.localizedDescription) }
-                    }
-                    openedOnNewDesktop = await Self.waitForNewOnScreenWindow(pid: pid, above: onScreenBefore, timeoutSeconds: 1.5)
-                    if !openedOnNewDesktop {
-                        // CEF/Electron apps like Spotify occasionally swallow the first reopen right after closing their window; retry once.
-                        workspace.openApplication(at: entry.url, configuration: config) { _, _ in }
-                        openedOnNewDesktop = await Self.waitForNewOnScreenWindow(pid: pid, above: onScreenBefore, timeoutSeconds: 1.5)
-                    }
-                    SessionDesktop.logSessionStep("App \(entry.id): reopened on new Desktop -> \(openedOnNewDesktop)")
-                }
-            }
+        // Step 2: launch the rest, then fetch any window macOS put back on an old Desktop.
+        let launching = chosen.filter { !$0.wasRunning && !isBrowser($0) }
+        for entry in launching { Self.open(entry.url, activates: false) }
+        await Self.waitForLaunchedAppsOnScreen(launching.map(\.id), timeoutSeconds: 2.5)
+
+        // Step 3: bring each app forward on the new Desktop.
+        var notMoved = [ChosenApp]()
+        for var entry in chosen where !isBrowser(entry) {
+            if !entry.wasRunning { entry.arrival = await Self.bring(entry, to: target) }
+            let shown = await Self.show(entry, closeButtons: preCapturedCloseButtons)
+            // A newly launched app with no window yet is most likely still starting.
+            if !shown, entry.wasRunning { notMoved.append(entry) }
         }
 
-        // Step 3: Open websites in a brand-new browser window on the new Desktop.
+        // Step 4: open websites in a new browser window on the new Desktop.
         if !validURLs.isEmpty {
             if let browserURL, let browserBundleID {
                 await Self.openWebsitesInNewWindow(
                     validURLs,
                     browserURL: browserURL,
-                    browserBundleID: browserBundleID
+                    browserBundleID: browserBundleID,
+                    target: target
                 )
+                notMoved += chosen.filter { isBrowser($0) && $0.wasRunning && $0.arrival != .arrived && !Self.isShowing($0) }
             } else if let browserURL {
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
@@ -510,6 +556,9 @@ struct LaunchSession: Codable {
             }
         }
 
+        if !notMoved.isEmpty {
+            Self.warn(Self.notMovedMessage(notMoved.map(\.name), fullScreen: notMoved.allSatisfy { $0.arrival == .fullScreen }))
+        }
         if !missing.isEmpty { Self.warn("Could not open " + missing.joined(separator: ", ")) }
     }
 
@@ -517,22 +566,36 @@ struct LaunchSession: Codable {
     private static func openWebsitesInNewWindow(
         _ urls: [URL],
         browserURL: URL,
-        browserBundleID: String
+        browserBundleID: String,
+        target: UInt64?
     ) async {
         let workspace = NSWorkspace.shared
+        func openLinks(activates: Bool = true) {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = activates
+            workspace.open(urls, withApplicationAt: browserURL, configuration: config) { _, error in
+                if let error { warn(error.localizedDescription) }
+            }
+        }
         guard let runningBrowser = NSRunningApplication.runningApplications(withBundleIdentifier: browserBundleID).first,
               SessionDesktop.hasAnyNormalWindow(pid: runningBrowser.processIdentifier) else {
-            // Browser is not running yet (or has no open windows anywhere): opening directly creates
-            // a brand-new window right on the active Desktop with all URLs as tabs.
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = true
-            workspace.open(urls, withApplicationAt: browserURL, configuration: config) { _, error in
-                if let error { Self.warn(error.localizedDescription) }
+            // Not running, or no window anywhere: opening the links makes a new window on this Desktop.
+            openLinks()
+            // A browser restoring its last session may put that window back on an old Desktop.
+            for _ in 0..<25 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if let browser = NSRunningApplication.runningApplications(withBundleIdentifier: browserBundleID).first,
+                   SessionDesktop.hasAnyNormalWindow(pid: browser.processIdentifier) {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    _ = await DesktopWindows.bring(pid: browser.processIdentifier, to: target)
+                    break
+                }
             }
             return
         }
 
         let pid = runningBrowser.processIdentifier
+        runningBrowser.unhide()
         let onScreenBefore = SessionDesktop.normalWindowCount(pid: pid, onScreenOnly: true)
 
         // Primary path for ALL already-running browsers (Firefox, Safari, Chrome, Brave, Edge, Arc, etc.):
@@ -542,11 +605,7 @@ struct LaunchSession: Codable {
            await waitForNewOnScreenWindow(pid: pid, above: onScreenBefore, timeoutSeconds: 2.0) {
             SessionDesktop.logSessionStep("Browser \(browserBundleID): AX New Window succeeded")
             try? await Task.sleep(nanoseconds: 250_000_000)
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = true
-            workspace.open(urls, withApplicationAt: browserURL, configuration: config) { _, error in
-                if let error { Self.warn(error.localizedDescription) }
-            }
+            openLinks()
             return
         }
 
@@ -560,14 +619,34 @@ struct LaunchSession: Codable {
             }
         }
 
-        // Last-resort fallback so the user's links still open if the browser exposes no new-window path.
+        // Last resort so the links still open. With no window here, stay put and say where they went.
         SessionDesktop.logSessionStep("Browser \(browserBundleID): falling back to workspace.open")
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
-        workspace.open(urls, withApplicationAt: browserURL, configuration: config) { _, error in
-            if let error { Self.warn(error.localizedDescription) }
+        let here = SessionDesktop.hasOnScreenWindow(pid: pid)
+        openLinks(activates: here)
+        if !here {
+            warn("Your websites opened in \(browserURL.deletingPathExtension().lastPathComponent) on another Desktop.")
         }
     }
+
+#if STUDIO_SELF_TEST
+    static func runDesktopChecks() {
+        let layout = DesktopWindows.Layout(current: 9, desktops: [1, 2, 9], fullScreen: [5])
+        func window(_ id: UInt32, _ desktops: [UInt64], fullSize: Bool = true) -> DesktopWindows.Window {
+            DesktopWindows.Window(id: id, desktops: desktops, isFullSize: fullSize)
+        }
+        // Windows on old Desktops move, including a closed one kept by its app. Never shown, already
+        // here, on every Desktop or on another display: left alone.
+        let plan = DesktopWindows.plan(
+            [window(1, [1]), window(2, [2], fullSize: false), window(3, []), window(4, [9]),
+             window(5, [1, 9]), window(6, [77])], target: 9, layout: layout)
+        precondition(plan.move == [1, 2] && !plan.fullScreen)
+        precondition(DesktopWindows.plan([window(7, [5])], target: 9, layout: layout) == ([], true))
+        precondition(!DesktopWindows.plan([window(8, [5], fullSize: false)], target: 9, layout: layout).fullScreen)
+        precondition(notMovedMessage(["Spotify"], fullScreen: false) == "Couldn’t move Spotify to the new Desktop.")
+        precondition(notMovedMessage(["Spotify", "Notes", "Music"], fullScreen: true)
+            == "Couldn’t move Spotify, Notes and Music to the new Desktop because they’re in full screen.")
+    }
+#endif
 
     private func openDestinations() {
         let workspace = NSWorkspace.shared

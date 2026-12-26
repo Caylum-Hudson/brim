@@ -7,6 +7,8 @@ enum NotchActivityKind: Comparable {
     case quickPopover
     case clipboardAndFiles
     case textInput
+    /// The File Shelf and AirDrop, open while a file is fetched for them.
+    case fileTray
     case cameraPreview
 
     var collapseDelay: TimeInterval {
@@ -19,6 +21,8 @@ enum NotchActivityKind: Comparable {
             return 3.2
         case .textInput:
             return 5.0
+        case .fileTray:
+            return 6.0
         case .cameraPreview:
             return 8.0
         }
@@ -35,6 +39,7 @@ struct NotchCollapseContext {
     let isExpandedSlider: Bool
     let isActivelyTyping: Bool
     let isFileDragActive: Bool
+    let isFileTrayOpen: Bool
     let activePopoverActivity: NotchActivityKind?
     let hasRecentFileActivity: Bool
     let wasSummonedByHotkeyRecently: Bool
@@ -50,6 +55,7 @@ struct NotchCollapseContext {
         isExpandedSlider: Bool = false,
         isActivelyTyping: Bool = false,
         isFileDragActive: Bool = false,
+        isFileTrayOpen: Bool = false,
         activePopoverActivity: NotchActivityKind? = nil,
         hasRecentFileActivity: Bool = false,
         wasSummonedByHotkeyRecently: Bool = false,
@@ -64,6 +70,7 @@ struct NotchCollapseContext {
         self.isExpandedSlider = isExpandedSlider
         self.isActivelyTyping = isActivelyTyping
         self.isFileDragActive = isFileDragActive
+        self.isFileTrayOpen = isFileTrayOpen
         self.activePopoverActivity = activePopoverActivity
         self.hasRecentFileActivity = hasRecentFileActivity
         self.wasSummonedByHotkeyRecently = wasSummonedByHotkeyRecently
@@ -104,6 +111,9 @@ enum NotchCollapsePolicy {
         var delay = NotchActivityKind.idleBar.collapseDelay
         if let popActivity = ctx.activePopoverActivity {
             delay = max(delay, popActivity.collapseDelay)
+        }
+        if ctx.isFileTrayOpen {
+            delay = max(delay, NotchActivityKind.fileTray.collapseDelay)
         }
         if ctx.hasRecentFileActivity {
             delay = max(delay, NotchActivityKind.clipboardAndFiles.collapseDelay)

@@ -175,18 +175,28 @@ final class WindowSnapBarItem: NSCustomTouchBarItem {
     }
 
     private func performSnap(_ action: SnapAction) {
-        guard AXIsProcessTrusted() else {
-            NSSound.beep()
-            return
-        }
+        // Without access nothing can move, so say why instead of doing nothing.
+        guard AXIsProcessTrusted() else { return StudioPermissions.askForAccessibility() }
+        guard let app = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return NSSound.beep() }
 
         let screens = Self.captureScreenMetrics()
         let fallbackVisible = screens.first?.cgVisibleFrame ?? .zero
 
         Self.axQueue.async {
-            Self.snapFocusedWindow(action: action, screens: screens, fallbackVisible: fallbackVisible)
+            guard !Self.snapWindow(of: app, action: action, screens: screens, fallbackVisible: fallbackVisible) else { return }
+            DispatchQueue.main.async { NSSound.beep() }
         }
     }
+
+    #if STUDIO_SELF_TEST
+    static func checkSnap(of app: pid_t, action: SnapAction, then finish: @escaping (Bool) -> Void) {
+        let screens = captureScreenMetrics()
+        axQueue.async {
+            let moved = snapWindow(of: app, action: action, screens: screens, fallbackVisible: .zero)
+            DispatchQueue.main.async { finish(moved) }
+        }
+    }
+    #endif
 
     private static func captureScreenMetrics() -> [ScreenMetrics] {
         guard let primaryHeight = NSScreen.screens.first?.frame.height else {
@@ -209,24 +219,19 @@ final class WindowSnapBarItem: NSCustomTouchBarItem {
         )
     }
 
-    private static func snapFocusedWindow(action: SnapAction, screens: [ScreenMetrics], fallbackVisible: CGRect) {
-        let systemWide = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(systemWide, 1.0)
-        var appValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedApplicationAttribute as CFString, &appValue) == .success,
-              let appRef = appValue,
-              CFGetTypeID(appRef) == AXUIElementGetTypeID() else {
-            return
-        }
-        let appElement = appRef as! AXUIElement
+    /// Returns false when there is no window to move, or it will not move.
+    private static func snapWindow(of app: pid_t, action: SnapAction, screens: [ScreenMetrics], fallbackVisible: CGRect) -> Bool {
+        let appElement = AXUIElementCreateApplication(app)
         AXUIElementSetMessagingTimeout(appElement, 1.0)
 
-        var windowValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &windowValue) == .success,
-              let windowRef = windowValue,
-              CFGetTypeID(windowRef) == AXUIElementGetTypeID() else {
-            return
-        }
+        // Some apps only name their main window.
+        let window = [kAXFocusedWindowAttribute, kAXMainWindowAttribute].lazy.compactMap { name -> CFTypeRef? in
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(appElement, name as CFString, &value) == .success,
+                  let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+            return value
+        }.first
+        guard let windowRef = window else { return false }
         let windowElement = windowRef as! AXUIElement
         AXUIElementSetMessagingTimeout(windowElement, 1.0)
 
@@ -237,20 +242,21 @@ final class WindowSnapBarItem: NSCustomTouchBarItem {
         let currentIndex = screenIndex(for: currentFrame, screens: screens) ?? 0
         let targetFrame: CGRect
         if action == .nextDisplay {
-            guard screens.count >= 2 else { return }
+            guard screens.count >= 2 else { return false }
             let srcVisible = screens[currentIndex].cgVisibleFrame
             let dstVisible = screens[(currentIndex + 1) % screens.count].cgVisibleFrame
             targetFrame = computeNextDisplayFrame(currentFrame: currentFrame, sourceVisible: srcVisible, destinationVisible: dstVisible)
         } else {
             let visible = screens.indices.contains(currentIndex) ? screens[currentIndex].cgVisibleFrame : fallbackVisible
-            guard visible.width > 0, visible.height > 0 else { return }
+            guard visible.width > 0, visible.height > 0 else { return false }
             targetFrame = computeTargetFrame(action: action, currentSize: currentSize, visibleFrame: visible)
         }
 
-        setPoint(targetFrame.origin, on: windowElement, attribute: kAXPositionAttribute)
+        let moved = setPoint(targetFrame.origin, on: windowElement, attribute: kAXPositionAttribute)
         setSize(targetFrame.size, on: windowElement, attribute: kAXSizeAttribute)
         // Re-apply origin after resize for apps that clamp position against the previous window size.
         setPoint(targetFrame.origin, on: windowElement, attribute: kAXPositionAttribute)
+        return moved
     }
 
     private static func screenIndex(for windowFrame: CGRect, screens: [ScreenMetrics]) -> Int? {
@@ -345,10 +351,11 @@ final class WindowSnapBarItem: NSCustomTouchBarItem {
         return AXValueGetValue(axValue as! AXValue, .cgSize, &size) ? size : nil
     }
 
-    private static func setPoint(_ point: CGPoint, on element: AXUIElement, attribute: String) {
+    @discardableResult
+    private static func setPoint(_ point: CGPoint, on element: AXUIElement, attribute: String) -> Bool {
         var mutablePoint = point
-        guard let axValue = AXValueCreate(.cgPoint, &mutablePoint) else { return }
-        AXUIElementSetAttributeValue(element, attribute as CFString, axValue)
+        guard let axValue = AXValueCreate(.cgPoint, &mutablePoint) else { return false }
+        return AXUIElementSetAttributeValue(element, attribute as CFString, axValue) == .success
     }
 
     private static func setSize(_ size: CGSize, on element: AXUIElement, attribute: String) {

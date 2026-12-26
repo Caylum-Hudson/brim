@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.24.0 — Put anything anywhere · 26 December 2026
+
+- **A closed notch shows nothing.** The live strip that sat beside the camera is gone, along with the card that dropped from it. Your song, timer and Keep Awake are there when you open the notch.
+- **Nothing beside the camera when it's open, either.** The colored wings and lines are gone, so your menu bar stays clear and clickable. The layout's name and the clock are now normal widgets below the camera. **Classic** still opens as one bar around the camera.
+- **The notch stays open on every page of Brim.** Looks, shapes and colors you pick in Settings show on it straight away. Click a widget on it from any page to open its settings.
+- **Floating Pill does something on a MacBook.** In **Dials** and **Color Blocks** it now gives you rounder pieces that hang lower. The pictures in Settings show what each choice really looks like.
+- **Window Snap says what it needs.** Without Accessibility access it now asks for it instead of only beeping. Its buttons show their names when you point at them.
+- **Choosing a look works.** Picking **Dials**, **Color Blocks** or **Classic** in Settings now sticks, instead of jumping back.
+- **Study brings your apps with it.** On a new Desktop, apps that are already open move over without closing, and websites open there in a new browser window. If an app can't move, Brim says so. You can type a website without `https://`.
+- **The File Shelf waits for you.** It stays open for about 6 seconds after you move away, and for as long as you're dragging a file.
+- **Add puts every widget where it belongs.** Click a widget and it goes to its own section, beside its own kind: music and sound on the left, File Shelf, AirDrop and Clipboard on the right, everything else in the middle.
+- **Drag a widget exactly where you want it.** An outline shows the spot it will take while the others move aside, and letting go confirms it. New widgets can go anywhere too, instead of always snapping to one place.
+- **The rest of your layout stays put.** Adding, moving or removing a widget no longer reshuffles the small ones beside it.
+- **Full-height widgets stay full height.** Hold a widget in the middle of a spot and it takes the whole height, and the small ones beside it pair up.
+- **Set your weather city from the notch.** Click **Set city** to type one, with matching places suggested as you type, or use your location. Hold the widget to change it later.
+- **Pop-ups fit your screen.** Every widget pop-up stays on screen, and long lists scroll. Less-used controls in App Mixer, Battery, Meeting Mode, Keep Awake and Color Picker are under **Show More**.
+- **A cleaner Brim window.** Soft layers replace the thin lines around the top.
+- **Touch Bar support is now a beta.** Everything still works the same. It hasn't been tested on a real Touch Bar Mac for this version.
+- **Easier Accessibility access after an update.** Brim now clears its own outdated entry before asking, so you only turn on its switch. No more removing Brim from the list and adding it back.
+- **Brim opens right away.** It no longer freezes at launch while macOS asks about your Desktop folder.
+- **Buttons say why they can't work.** Volume, media and key buttons ask for Accessibility access when macOS blocks them. Dark Mode, app buttons and shortcuts explain what went wrong and take you to the right place to fix it.
+- **Up Next is never blank.** It says when nothing is coming up, and has a button for Calendar access when that's off. Meeting Mode has one too.
+- **The Dock widget checks its app filter.** A pattern that can't work is pointed out as you type.
+- **Meeting Mode checks its work.** It says when Brim isn't allowed to pause Spotify or Music, and when your Desktop icons couldn't be hidden or brought back.
+- **The Dock widget explains itself.** Clicking an app that's no longer installed says so, and how to remove it.
+- **Less work while closed.** Music, system stats, Dock badges, brightness and Up Next now stop their timers completely until the notch opens again.
+
+Your saved layouts carry over. Version 0.23.0 and older can't open a layout changed in this version, so export a backup first if you might go back.
+
+**Known limits:**
+- Brim isn't notarized by Apple yet, so macOS asks you to allow it the first time you open it, and asks for permissions again after an update.
+- This version hasn't been tested on an Intel Mac, on a real Touch Bar Mac, or with a second display.
+- The videos on the website still show the old notch. New ones are on the way.
+
 ## 0.23.0 — Brim, redesigned around the real notch · 25 December 2026
 
 - **Your real notch is the editor.** While Studio is in front, it holds the notch open above the window. Drag widgets up to it, click one for its settings, drag to rearrange and drag off to remove. New widgets snap in beside their own kind: sound on the left, everyday tools in the middle, files on the right.

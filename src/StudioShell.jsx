@@ -12,6 +12,7 @@ import {wingOverflowMessage} from './utils/notchDrop';
 import {paletteFor, paletteTokens, withPalette} from './utils/themeTokens.js';
 import {serializeProfiles, workspaceFingerprint} from './utils/workspaceChanges.js';
 import {workspaceImportError} from './utils/workspaceValidation';
+import {dockFilterError} from './utils/appFilter.js';
 import {
   DEVICE_MODE_KEY, NOTCH_FEATURES_KEY, parseDeviceModeState, previewSurface, selectDeviceMode,
 } from './utils/deviceMode.js';
@@ -48,7 +49,7 @@ const bridge = window.webkit?.messageHandlers?.brimNotch;
 const defaults = {motion:'subtle',keepControlStrip:false,previewScalePercent:100};
 export default function StudioShell() {
   const app = useApp();
-  const {restoreWorkspace}=app;
+  const {restoreWorkspace,applySavedCities}=app;
   const [tab,setTab] = useState(() => TABS.find(name => '#'+name === location.hash) || 'Studio');
   const [settings,setSettings] = useState(()=> {try{return withPalette({...defaults,...JSON.parse(readPreference('studio-settings'))});}catch{return withPalette(defaults);}});
   const [savedPaletteId,setSavedPaletteId] = useState(()=>paletteFor(settings).id);
@@ -78,6 +79,9 @@ export default function StudioShell() {
   const studioRequestRef=useRef(null);
   const refreshStudioRef=useRef(null);
   const studioWorkspaceFetchedRef=useRef(false);
+  // The last city chosen on the notch that this copy of the layout includes.
+  const nativeRevisionRef=useRef(0);
+  const editedRef=useRef(false);
   useEffect(()=>{
     if(!status) return;
     const delay = typeof status === 'object' && status.canUndo ? 6500 : 5000;
@@ -114,6 +118,14 @@ export default function StudioShell() {
             setSavedPaletteId(resolvedPalette.id);
           }
           studioWorkspaceFetchedRef.current = true;
+          nativeRevisionRef.current = r.nativeRevision || 0;
+        }
+        const cities = (r.weatherCities || []).filter(change => change.revision > nativeRevisionRef.current);
+        if (cities.length) {
+          nativeRevisionRef.current = r.nativeRevision;
+          applySavedCities(cities);
+          // With nothing else waiting for Apply, the editor still matches the Mac.
+          if (!editedRef.current) setBaselinePending(true);
         }
         setLayoutCapacity(keepEqual(r.layoutCapacity || null));
         setSystemMonitorPreviews(keepEqual(Array.isArray(r.systemMonitorPreviews) ? r.systemMonitorPreviews : []));
@@ -152,7 +164,7 @@ export default function StudioShell() {
     document.addEventListener('visibilitychange',refreshWhenVisible);
     const timer=setInterval(refreshWhenVisible,2000);
     return ()=>{clearInterval(timer); window.removeEventListener('focus',refreshOnFocus); document.removeEventListener('visibilitychange',refreshWhenVisible);refreshStudioRef.current=null;};
-  },[restoreWorkspace]);
+  },[restoreWorkspace,applySavedCities]);
   const run=async fn=>{try{await fn();}catch(e){setStatus(e.message);}};
   const profile=app.profiles[app.profileId];
   const serializedProfiles = useMemo(()=>serializeProfiles(app.profiles),[app.profiles]);
@@ -166,6 +178,7 @@ export default function StudioShell() {
   // With nothing saved yet there is nothing to compare, so saving stays available.
   const edited = baseline===null ? app.isDirty : fingerprint!==baseline;
   const canSave = !saving && !(native&&enabled===null) && (edited || baseline===null);
+  useEffect(()=>{editedRef.current=edited;},[edited]);
   const save=async()=>{
     if(saving || (native && !studioWorkspaceFetchedRef.current)) return false;
     if(!native){
@@ -179,16 +192,16 @@ export default function StudioShell() {
     setSaving(true);
     try {
       const data = workspace();
-      const problem = workspaceImportError(data);
+      const problem = workspaceImportError(data) || dockFilterError(data);
       if (problem) throw new Error(problem);
       const items = data.profiles[app.profileId]?.items;
       // Only Classic's sides can be too wide. While Studio holds the notch it already says so.
-      if (liveNotch && simulatorPrefs.notchLook==='classic' && !holdsNotch && bridge && items?.some(item=>item.notchZone)) {
-        const fit = await bridge.postMessage({action:'preview',items});
+      if (liveNotch && simulatorPrefs.notchLook==='classic' && tab!=='Studio' && bridge && items?.some(item=>item.notchZone)) {
+        const fit = await bridge.postMessage({action:'preview',items,persistent:holdsNotch});
         const warning = fit?.shown ? wingOverflowMessage(fit.overflow) : 'Brim couldn’t check the notch width.';
         if (warning && !window.confirm(warning+' Apply this layout anyway?')) return false;
       }
-      const result=await api('studio',{workspace:data,replaceUnreadable:Boolean(workspaceLoadError)});
+      const result=await api('studio',{workspace:data,replaceUnreadable:Boolean(workspaceLoadError),nativeRevision:nativeRevisionRef.current});
       setBaseline(workspaceFingerprint(data.profiles,data.settings));
       setWorkspaceLoadError('');
       setWorkspaceReplacementPrepared(false);
@@ -495,8 +508,8 @@ export default function StudioShell() {
   const liveNotch = native && showNotchFeatures && notchOn && simulatorPrefs.mode==='notch';
   const surface = previewSurface({native, simulator, mode:simulatorPrefs.mode, deviceMode});
   const onNotch = surface==='notch';
-  // Studio holds the real notch open. Browse only does while a setup is being tried.
-  const holdsNotch = liveNotch && !showTutorial && (tab === 'Studio' || Boolean(trial));
+  // The real notch stays open on every page, so changes in Settings show as they are made.
+  const holdsNotch = liveNotch && !(firstRun && showTutorial);
   useEffect(()=>{
     if (!bridge) return undefined;
     bridge.postMessage({action:'studioActive', active:holdsNotch}).catch(()=>{});

@@ -261,6 +261,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     func previewEditorLayout(_ items: [[String:Any]], persistent: Bool = false, isGroup: Bool = false, groupPlace: [Int] = [], defaults: Set<String> = []) -> Bool {
         // A group left open on the notch must not keep Studio out.
         if persistent, editorNotch?.heldOpenForStudio == true { resetStudioNavigation() }
+        let items = StudioStore.withoutUnusableDockFilters(items)
         guard let panel = editorNotch, navigationStack.isEmpty,
               StudioStore.shared.validates(items),
               let data = try? JSONSerialization.data(withJSONObject: items),
@@ -585,7 +586,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func refreshFrontmostLayout() {
-        guard !isHeldByStudio else { return }
+        // Typing a weather city brings Brim forward. That must not rebuild the bar under it.
+        guard !isHeldByStudio, !OpenMeteoWeatherBarItem.isEnteringCity else { return }
         let bundleIdentifier = frontmostApplicationIdentifier
         guard let items = selectedRuntimeItems(bundleIdentifier:bundleIdentifier) else {
             updateActiveApp()
@@ -991,7 +993,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = ResolveTimelineJogTouchBarItem(identifier:identifier,sensitivity:sensitivity)
         case let .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type, city: city):
             if api_key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                barItem = OpenMeteoWeatherBarItem(identifier: identifier, city: city, units: units, refreshInterval: interval)
+                barItem = OpenMeteoWeatherBarItem(identifier: identifier, city: city, units: units, refreshInterval: interval, slot: item.studioId)
             } else {
                 barItem = WeatherBarItem(identifier: identifier, interval: interval, units: units, api_key: api_key, icon_type: icon_type)
             }
@@ -1110,6 +1112,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             }
         }
         (barItem as? CustomButtonTouchBarItem)?.notchIdentity = item.notchIdentity
+        barItem?.view?.notchStandsAlone = item.notchTall
+        barItem?.view?.notchKeepsPlace = item.notchAlone
         return barItem
     }
 

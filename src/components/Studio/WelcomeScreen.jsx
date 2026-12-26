@@ -28,9 +28,9 @@ export default function WelcomeScreen({deviceMode, look, onContinue, onClose}) {
       <h1 id="welcome-heading">Welcome to Brim</h1>
       <p>Which Mac do you have?</p>
       <div className="welcome-choices" role="group" aria-label="Which Mac do you have?">
-        {card('notch', 'Mac with a notch', 'Widgets drop down beside the camera',
+        {card('notch', 'Mac with a notch', 'Widgets drop down under the camera',
           <NotchScene look={look} left={['notchPin', 'notchMirror']} main={['music', 'pomodoro', 'notchKeepAwake', 'battery']} right={['notchFileShelf', 'notchAirDrop']}/>)}
-        {card('touchbar', 'Mac with a Touch Bar', 'Widgets live above your keyboard',
+        {card('touchbar', 'Mac with a Touch Bar (beta)', 'Widgets live above your keyboard',
           <KeyboardScene main={['escape', 'music', 'pomodoro', 'battery', 'brightness', 'volume']}/>)}
       </div>
       <button type="button" className="primary large" onClick={() => onContinue(choice)}>Continue</button>

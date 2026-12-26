@@ -168,10 +168,11 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     
     public func switchToApp(app: DockItem) {
         guard let bundleIdentifier = app.bundleIdentifier, !bundleIdentifier.isEmpty else { return }
-        if bundleIdentifier.hasPrefix("file://"), let url = URL(string: bundleIdentifier) {
-            NSWorkspace.shared.open(url)
-        } else if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
-            NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        let advice = advice(for: bundleIdentifier)
+        if bundleIdentifier.hasPrefix("file://") {
+            Self.open(fileAt: bundleIdentifier, advice: advice)
+        } else {
+            AppLauncherTouchBarItem.launch(bundleIdentifier, name: app.name ?? bundleIdentifier, advice: advice)
         }
         softReloadItems()
 
@@ -180,6 +181,31 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         // in Mission control settings
     }
     
+    /// What can be done about an icon here. Unlike the App button, it can't be given another app.
+    private func advice(for identifier: String) -> AppLauncherTouchBarItem.Advice {
+        guard explicitApps == nil else {
+            let remove = "You can remove it from this App Block in Brim’s settings."
+            return .init(missing: remove, failed: remove)
+        }
+        // Press and hold pins and unpins, so only offer it for a pinned icon.
+        let pinned = persistentAppIdentifiers.contains(identifier)
+        return .init(missing: pinned ? "Press and hold its icon to remove it from the Dock widget." : "", offersStudio: false)
+    }
+
+    /// Tests stand in for this, so a check never opens anything.
+    static var openFile: (URL) -> Bool = isSelfTestBuild ? { _ in false } : { NSWorkspace.shared.open($0) }
+
+    private static func open(fileAt address: String, advice: AppLauncherTouchBarItem.Advice) {
+        let url = URL(string: address)
+        let name = LaunchSession.safeDisplayText(url?.lastPathComponent ?? address)
+        guard let url, FileManager.default.fileExists(atPath: url.path) else {
+            return AppLauncherTouchBarItem.showProblem("File Not Found", "“\(name)” isn’t there anymore.", advice.missing, studio: advice.offersStudio)
+        }
+        if !openFile(url) {
+            AppLauncherTouchBarItem.showProblem("Couldn’t Open File", "“\(name)” didn’t open.", advice.failed, studio: advice.offersStudio)
+        }
+    }
+
     //todo
     private func handleLongPress(item: DockItem) {
         if let pid = item.pid, let app = NSRunningApplication(processIdentifier: pid) {
@@ -581,12 +607,47 @@ final class AppLauncherTouchBarItem: CustomButtonTouchBarItem {
         badgeView.update(badge: DockBadgeReader.shared.badge(forAppName: appDisplayName))
     }
 
-    private func openApp() {
-        guard !bundleIdentifier.isEmpty,
-              let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else { return }
+    /// Tests stand in for this, so a check never launches anything.
+    static var openApplication: (URL, @escaping (Error?) -> Void) -> Void = { url, completion in
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        NSWorkspace.shared.openApplication(at: appURL, configuration: config, completionHandler: nil)
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in completion(error) }
+    }
+
+    private func openApp() {
+        guard !bundleIdentifier.isEmpty else {
+            return Self.showProblem("No App Chosen", "Choose an app for this button in Brim’s settings.")
+        }
+        Self.launch(bundleIdentifier, name: appDisplayName,
+                    advice: .init(missing: "Choose an app for this button in Brim’s settings.",
+                                  failed: "You can choose an app for this button in Brim’s settings."))
+    }
+
+    /// How a message about an app that won't open ends, and whether Brim's settings can help.
+    struct Advice {
+        var missing: String
+        var failed = ""
+        var offersStudio = true
+    }
+
+    /// Opens an installed app for the App button and the Dock widget, or says why it can't.
+    static func launch(_ bundleIdentifier: String, name: String, advice: Advice) {
+        let name = LaunchSession.safeDisplayText(name)
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else {
+            return showProblem("App Not Found", "“\(name)” isn’t installed on this Mac.", advice.missing, studio: advice.offersStudio)
+        }
+        openApplication(appURL) { error in
+            guard let error else { return }
+            DispatchQueue.main.async {
+                showProblem("Couldn’t Open App", "“\(name)” didn’t open. \(error.localizedDescription)", advice.failed, studio: advice.offersStudio)
+            }
+        }
+    }
+
+    static func showProblem(_ title: String, _ message: String, _ advice: String = "", studio: Bool = true) {
+        var buttons: [(title: String, action: (() -> Void)?)] = [("OK", nil)]
+        if studio { buttons.insert(("Open Brim Studio", { DesignerWindowController.shared.showWindow() }), at: 0) }
+        ProblemAlert(title: title, message: advice.isEmpty ? message : "\(message) \(advice)", buttons: buttons).show()
     }
 
     @objc private func updateRunningState() {

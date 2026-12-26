@@ -87,9 +87,16 @@
 .picture-name .line-icon { color: var(--a); stroke-width: 2.6; }
 .devices { grid-template-columns: repeat(2, minmax(0, 340px)); }
 .shape-picture { position: relative; height: 84px; background: var(--fill); overflow: hidden; }
-.shape-picture i { position: absolute; left: 50%; top: 0; width: 46%; height: 42px; transform: translateX(-50%); border-radius: 0 0 14px 14px; background: linear-gradient(90deg, var(--piece-left-1), #000 35% 65%, var(--piece-right-2)); }
-.shape-picture[data-shape=pill] i { top: 20px; height: 38px; border-radius: 30px; }
-.shape-picture i + i { top: auto; bottom: 10px; width: 30%; height: 19px; border-radius: 20px; }
+.shape-picture b { position: absolute; left: 50%; top: 0; width: 17%; height: 14px; transform: translateX(-50%); border-radius: 0 0 5px 5px; background: #000; }
+.shape-picture i { position: absolute; left: 50%; top: 18px; width: 64%; height: 30px; transform: translateX(-50%); border-radius: 9px; background: linear-gradient(90deg, var(--piece-left-1), #000 35% 65%, var(--piece-right-2)); }
+.shape-picture[data-look=classic]:not([data-shape=pill]) i { top: 0; height: 42px; border-radius: 0 0 13px 13px; }
+.shape-picture[data-shape=pill] i, .shape-picture i + i { top: 32px; border-radius: 15px; }
+/* Automatic is two screens side by side: a MacBook's own, and one without a camera. */
+.shape-picture[data-shape=auto] { background: linear-gradient(90deg, var(--fill) calc(50% - 1px), var(--edge-line) 0 calc(50% + 1px), var(--fill) 0); }
+.shape-picture[data-shape=auto] :is(b, i) { left: 25%; }
+.shape-picture[data-shape=auto] b { width: 11%; }
+.shape-picture[data-shape=auto] i { width: 40%; }
+.shape-picture.shape-picture i + i { left: 75%; top: 32px; height: 30px; border-radius: 15px; }
 .shortcut-form { display: flex; align-items: end; flex-wrap: wrap; gap: 14px; padding: 8px 0 16px; }
 .shortcut-form label { display: grid; gap: 6px; }
 .shortcut-keys { display: flex; gap: 6px; }

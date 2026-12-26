@@ -252,7 +252,7 @@ final class NotchMirrorBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
     }
 }
 
-private final class NotchMirrorPopoverViewController: NSViewController {
+final class NotchMirrorPopoverViewController: NSViewController {
     private let containerView = NSView()
     private let previewHostView = NSView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
@@ -579,6 +579,11 @@ final class NotchScratchpadBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
     }
 }
 
+/// Sits over a blank pad and lets clicks through to it.
+private final class ScratchpadPlaceholder: NSTextField {
+    override func hitTest(_: NSPoint) -> NSView? { nil }
+}
+
 final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDelegate {
     private enum Mode {
         case edit
@@ -596,6 +601,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
     private let checklistScrollView = NSScrollView()
     private let checklistStack = NSStackView()
     private let addItemField = FirstMouseTextField()
+    private let placeholderLabel = ScratchpadPlaceholder(labelWithString: "Type a note. It saves as you go.")
     private var tabButtons: [FirstMouseButton] = []
     private let modeToggleButton = NotchPopoverStyle.makeActionButton(
         title: "Checklist",
@@ -760,6 +766,14 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
         textView.string = loadPadText(at: activePadIndex)
+        placeholderLabel.font = textView.font
+        placeholderLabel.textColor = NotchPopoverStyle.mutedHintText
+        placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
+        textView.addSubview(placeholderLabel)
+        NSLayoutConstraint.activate([
+            placeholderLabel.leadingAnchor.constraint(equalTo: textView.leadingAnchor, constant: inset + 3),
+            placeholderLabel.topAnchor.constraint(equalTo: textView.topAnchor, constant: 10),
+        ])
         updateClearButton()
         editorScrollView.documentView = textView
 
@@ -805,7 +819,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         checklistStack.edgeInsets = NSEdgeInsets(top: 8, left: inset, bottom: 8, right: inset)
         checklistStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let checklistDoc = NSView()
+        let checklistDoc = NotchFlippedView()
         checklistDoc.translatesAutoresizingMaskIntoConstraints = false
         checklistDoc.addSubview(checklistStack)
         checklistScrollView.documentView = checklistDoc
@@ -1164,6 +1178,8 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
     }
 
     private func updateClearButton() {
+        // Every change of text comes through here.
+        placeholderLabel.isHidden = !textView.string.isEmpty
         let canRestore = textView.string.isEmpty && Self.clearedText[activePadIndex] != nil
         let label = canRestore ? "Undo Clear" : "Clear Pad"
         clearButton.image = notchWingSymbol(canRestore ? "arrow.uturn.backward" : "trash", description: label, size: 12)
@@ -1781,7 +1797,11 @@ final class NotchClipboardHistory {
 
     private func scheduleWatchTimer() {
         guard watchTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in self?.checkForNewCopy() }
+        let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in
+            // Almost always nothing was copied. Switching apps is noticed separately.
+            guard let self, NSPasteboard.general.changeCount != self.lastChangeCount else { return }
+            self.checkForNewCopy()
+        }
         timer.tolerance = 0.3
         RunLoop.main.add(timer, forMode: .common)
         watchTimer = timer
@@ -2237,7 +2257,7 @@ private final class NotchClipRowView: NSView {
     }
 }
 
-private final class NotchClipboardPopoverViewController: NSViewController, NSSearchFieldDelegate {
+final class NotchClipboardPopoverViewController: NSViewController, NSSearchFieldDelegate {
     private static let popoverWidth: CGFloat = NotchPopoverStyle.listWidth
     private static let searchTopGap: CGFloat = 8
     private static let searchHeight: CGFloat = 24
@@ -2247,6 +2267,12 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
     private static let baseRowHeight: CGFloat = 30
     private static let chipRowExtraHeight: CGFloat = 23
     private static let emptyStateHeight: CGFloat = 104
+
+    /// Tallest the list may be: everything around it stays on screen too.
+    private static var maxListHeight: CGFloat {
+        NotchPopoverStyle.listHeightLimit(NotchPopoverStyle.maxScrollableListHeight, chrome: NotchPopoverStyle.headerHeight
+            + searchTopGap + searchHeight + searchBottomGap + scrollBottomGap + NotchPopoverStyle.footerHeight)
+    }
 
     weak var hostPopover: NSPopover?
     private var entries: [NotchClipEntry]
@@ -2339,7 +2365,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
         let width: CGFloat = Self.popoverWidth
         let inset = NotchPopoverStyle.contentInset
         let initialListHeight = min(
-            NotchPopoverStyle.maxScrollableListHeight,
+            Self.maxListHeight,
             max(Self.emptyStateHeight, CGFloat(entries.count) * (Self.baseRowHeight + Self.rowSpacing))
         )
         let chromeHeight = NotchPopoverStyle.headerHeight
@@ -2472,7 +2498,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
     private func updatePreferredSize(resetScrollToTop: Bool = false) {
         let naturalHeight = measuredListHeight()
         let visibleListHeight = min(
-            NotchPopoverStyle.maxScrollableListHeight,
+            Self.maxListHeight,
             max(Self.emptyStateHeight, naturalHeight)
         )
         scrollHeightConstraint?.constant = visibleListHeight
@@ -2651,7 +2677,8 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
                     ? (isPaused ? "Recording is paused" : "Nothing copied yet")
                     : "No clips match “\(searchField.stringValue)”",
                 subtitle: entries.isEmpty
-                    ? (isPaused ? "Resume recording from the ⋯ menu." : "Anything you copy appears here.")
+                    ? (isPaused ? "Resume recording from the ⋯ menu."
+                        : NotchClipboardHistory.shared.needsPastePermission ? "To record every copy, see the ⋯ menu." : "Anything you copy appears here.")
                     : "Try a different word."
             )
             listStack.addArrangedSubview(empty)
@@ -3130,7 +3157,7 @@ private final class NotchClipboardPopoverViewController: NSViewController, NSSea
 
 // MARK: - 6. Rich Now Playing Popover (Shared by MusicBarItem & NotchMiniMediaBarItem)
 
-/// What is playing, for the music tile and the resting notch.
+/// What is playing, for the music tile.
 struct NotchTrack: Equatable {
     let title: String
     let artist: String
@@ -3225,6 +3252,14 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
     private var lastEndRefreshTime: Date = .distantPast
     private var artworkTask: URLSessionDataTask?
     private var viewVisible = false
+#if STUDIO_SELF_TEST
+    static var checksKeepOffline = false
+
+    func checkShow(title: String, artist: String) {
+        applySnapshot(NowPlayingSnapshot(player: title.isEmpty ? nil : .spotify, title: title, artist: artist, isPlaying: true,
+                                         duration: 3725, position: 1810, artworkURL: "", fetchedAt: Date()), fetchArtwork: false)
+    }
+#endif
 
     deinit {
         teardownLiveUpdates()
@@ -3386,6 +3421,9 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
 
     override func viewWillAppear() {
         super.viewWillAppear()
+#if STUDIO_SELF_TEST
+        if Self.checksKeepOffline { return }
+#endif
         viewVisible = true
         setupLiveUpdates()
         refreshPlayerState(fetchArtwork: true)
@@ -4078,7 +4116,8 @@ final class NotchMiniMediaBarItem: NSCustomTouchBarItem, NSPopoverDelegate {
 #if STUDIO_SELF_TEST
 extension NotchClipboardBarItem {
     static func auditPopover() -> NSViewController {
-        NotchClipboardPopoverViewController(
+        NotchPopoverChecks.runOnce()
+        return NotchClipboardPopoverViewController(
             entries: [.init(kind: .text("Review lecture notes")), .init(kind: .link("https://example.com"))],
             plainTextMode: false, isPaused: false, persistPinned: false, ignoredBundleIDsProvider: { [] },
             onSelect: { _, _ in }, onCopyString: { _ in }, onTogglePin: { _ in }, onTogglePlainText: { _ in },

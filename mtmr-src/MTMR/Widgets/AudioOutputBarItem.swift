@@ -526,7 +526,7 @@ private final class AudioCapsuleView: NSView {
     }
 }
 
-private final class AudioOutputPickerViewController: NSViewController {
+final class AudioOutputPickerViewController: NSViewController {
     private let devices: [AudioOutputBarItem.OutputDevice]
     private let activeID: AudioDeviceID?
     private let onSelect: (AudioDeviceID) -> Void
@@ -547,7 +547,7 @@ private final class AudioOutputPickerViewController: NSViewController {
         let inset: CGFloat = NotchPopoverStyle.contentInset
         let rowHeight: CGFloat = NotchPopoverStyle.rowHeight
         let rowSpacing: CGFloat = 4
-        let maxListHeight: CGFloat = min(NotchPopoverStyle.maxScrollableListHeight, 268)
+        let maxListHeight = NotchPopoverStyle.listHeightLimit(268, chrome: NotchPopoverStyle.headerHeight + inset * 2)
 
         let headerSubtitle = devices.isEmpty ? nil : "\(devices.count) device\(devices.count == 1 ? "" : "s")"
         let header = NotchPopoverStyle.makeHeader(

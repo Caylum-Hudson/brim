@@ -84,9 +84,6 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
     /// Name, logo and color in the notch, set from the widget's type.
     var notchIdentity: NotchIdentity? { didSet { noteReadoutChanged() } }
 
-    /// Sits on the strip beside the camera instead of in a piece.
-    var isBesideCamera = false { didSet { if isBesideCamera != oldValue { button?.needsDisplay = true } } }
-
     /// A color the user picked for this widget.
     var notchFill: NSColor?
 
@@ -97,7 +94,7 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
     /// Dock icons keep their own drawing, dots and badges.
     var drawsAsTile: Bool { true }
 
-    /// Redraws the tile and lets the notch update its resting wings.
+    /// Redraws the tile and lets an open notch make room for it.
     func noteReadoutChanged() {
         guard let button else { return }
         button.needsDisplay = true
@@ -459,7 +456,7 @@ class CustomButtonCell: NSButtonCell {
             return
         }
         NotchTile.draw(item.notchReadout, in: controlView.bounds, look: NotchLook.current,
-                       state: .init(hovered: button.isSimulatorHovered, pressed: isHighlighted, selected: item.isNotchSelected, plain: item.isBesideCamera))
+                       state: .init(hovered: button.isSimulatorHovered, pressed: isHighlighted, selected: item.isNotchSelected))
     }
 
     override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {

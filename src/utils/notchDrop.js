@@ -80,21 +80,13 @@ export function placeInRow(row, source, before, options) {
   });
 }
 
-/**
- * The widgets of each piece in the order they appear. The first setup name on the
- * left and the first clock on the right sit beside the camera instead of in a piece.
- */
+/** The widgets of each piece, in the order they appear. */
 export function notchZones(root, options) {
   const wing = zone => root.filter(entry => entry.notchZone === zone);
-  const left = wing('leftWing');
-  const right = wing('rightWing');
-  const profile = left.find(entry => entry.type === 'notchProfile') || null;
-  const time = right.find(entry => entry.type === 'timeButton') || null;
   return {
-    beside: {left: profile, right: time},
-    leftWing: left.filter(entry => entry !== profile),
+    leftWing: wing('leftWing'),
     bar: barOrder(root.filter(entry => !entry.notchZone), options),
-    rightWing: right.filter(entry => entry !== time),
+    rightWing: wing('rightWing'),
   };
 }
 
@@ -126,10 +118,38 @@ export function groupLastWidgets(row, count, makeGroup, options) {
   return {group, row: placeInRow(row.filter(entry => !moved.includes(entry)), group, after, options)};
 }
 
+const withoutTall = entry => {
+  const copy = {...entry};
+  delete copy.notchTall;
+  return copy;
+};
+
+/** One of a pair that another widget took the top half from, moved to the far side of it. */
+function movedAfter(root, id, partnerId, options) {
+  const moving = root.find(entry => entry.id === id);
+  const partner = root.find(entry => entry.id === partnerId);
+  if (!moving || !partner) return root;
+  if (moving.notchZone) {
+    const rest = root.filter(entry => entry !== moving);
+    rest.splice(rest.indexOf(partner) + 1, 0, moving);
+    return rest;
+  }
+  const bar = root.filter(entry => !entry.notchZone);
+  const others = barOrder(bar, options).filter(entry => entry !== moving);
+  const next = others[others.indexOf(partner) + 1];
+  return [...placeInRow(bar, moving, next, options), ...root.filter(entry => entry.notchZone)];
+}
+
 // Native coordinates describe the visible layout. Studio may already contain
 // unsaved changes, so fall back to relative placement when the counts differ.
 export function placeNotchDrop(root, source, target, options) {
-  const item = {...source};
+  // Held in the middle, a half-height widget takes a whole place. Held high or low it
+  // stacks, and a widget it stacks with gives up a place of its own.
+  if (target.pairId) root = root.map(entry => entry.id === target.pairId ? withoutTall(entry) : entry);
+  if (target.outId) root = movedAfter(root, target.outId, target.pairId, options);
+  let item = {...source};
+  if (target.tall === true) item.notchTall = true;
+  else if (target.tall === false) item = withoutTall(item);
   const rest = root.filter(entry => entry.id !== item.id);
   const byNeighbor = target.beforeId !== undefined;
   const fraction = byNeighbor ? 1 : Math.max(0, Math.min(1, target.fraction));
@@ -145,12 +165,9 @@ export function placeNotchDrop(root, source, target, options) {
       rest.splice(neighbor < 0 ? rest.length : neighbor, 0, item);
       return rest;
     }
-    // The Mac counts only the widgets in the piece, not the one beside the camera.
-    const inPiece = notchZones(root, options)[target.zone];
-    const seen = target.count === inPiece.length ? inPiece : wing;
-    const slot = target.count === seen.length && Number.isInteger(target.index)
-      ? target.index : Math.round(fraction * seen.length);
-    const before = seen.slice(slot).find(entry => entry.id !== item.id);
+    const slot = target.count === wing.length && Number.isInteger(target.index)
+      ? target.index : Math.round(fraction * wing.length);
+    const before = wing.slice(slot).find(entry => entry.id !== item.id);
     rest.splice(before ? rest.indexOf(before) : rest.length, 0, item);
     return rest;
   }

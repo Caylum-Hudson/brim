@@ -69,14 +69,30 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget {
         }
     }
 
+    /// Tests stand in for this, so a check never changes the Mac's appearance.
+    static var switchAppearance: (Bool) -> Int? = isSelfTestBuild ? { _ in nil } : { DarkMode.toggle(force: $0) }
+
     func DarkModeToggle() {
         let targetState = !DarkMode.isEnabled
+        let switchAppearance = Self.switchAppearance
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            DarkMode.toggle(force: targetState)
+            let errorNumber = switchAppearance(targetState)
             DispatchQueue.main.async {
                 self?.refresh()
+                if let errorNumber { Self.problem(errorNumber: errorNumber).show() }
             }
         }
+    }
+
+    private static func problem(errorNumber: Int) -> ProblemAlert {
+        // macOS doesn't let Brim control System Events.
+        guard errorNumber == -1743 else {
+            return ProblemAlert(title: "Dark Mode Didn’t Change",
+                                message: "macOS couldn’t switch the appearance. Try again, or change it in System Settings → Appearance.")
+        }
+        return ProblemAlert(title: "Brim Can’t Switch Dark Mode",
+                            message: "Turn on System Events for Brim in System Settings → Privacy & Security → Automation.",
+                            buttons: [("Open Settings", { StudioPermissions.openPrivacySettings("Automation") }), ("Cancel", nil)])
     }
 
     @objc func refresh() {
@@ -113,19 +129,25 @@ struct DarkMode {
         }
     }
 
-    static func toggle(force: Bool? = nil) {
+    /// Returns the AppleScript error number when macOS didn't switch.
+    @discardableResult
+    static func toggle(force: Bool? = nil) -> Int? {
         let value = force.map(String.init) ?? "not dark mode"
-        _ = runAppleScript("\(prefix) set dark mode to \(value)")
+        return executeAppleScript("\(prefix) set dark mode to \(value)").errorNumber
     }
 }
 
 func runAppleScript(_ source: String) -> String? {
+    executeAppleScript(source).output
+}
+
+private func executeAppleScript(_ source: String) -> (output: String?, errorNumber: Int?) {
     var error: NSDictionary?
-    guard let script = NSAppleScript(source: source) else { return nil }
+    guard let script = NSAppleScript(source: source) else { return (nil, -1) }
     let descriptor = script.executeAndReturnError(&error)
-    if error != nil {
-        return nil
+    if let error {
+        return (nil, error[NSAppleScript.errorNumber] as? Int ?? -1)
     }
-    return descriptor.stringValue
+    return (descriptor.stringValue, nil)
 }
 

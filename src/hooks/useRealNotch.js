@@ -2,7 +2,8 @@ import {useCallback, useEffect, useEffectEvent, useMemo, useRef, useState} from 
 import {generateJSON} from '../utils/jsonGenerator.js';
 import {notchPreviewItems} from '../utils/notchDrop.js';
 
-const NOTHING = {overflow: [], excess: 0, sides: true};
+// `columns` says which widgets the Mac draws half height and which of them share a place.
+const NOTHING = {overflow: [], excess: 0, sides: true, columns: null};
 
 /** Widgets in the form the Mac reads, each carrying its id so a click there finds it here. */
 function forMac(items) {
@@ -12,10 +13,10 @@ function forMac(items) {
 }
 
 /**
- * Studio has no notch of its own. This keeps the one at the top of the screen showing the
+ * Brim's window has no notch of its own. This keeps the one at the top of the screen showing the
  * layout being edited, and carries drags, clicks and highlights between the two.
  */
-export function useRealNotch({live, shows, lookOnly, items, isGroup, groupPlace, defaults, layoutId, highlightedId, onEvent}) {
+export function useRealNotch({live, lookOnly, items, isGroup, groupPlace, defaults, layoutId, highlightedId, onEvent}) {
   const bridge = useMemo(() => live ? window.webkit?.messageHandlers?.brimNotch : null, [live]);
   const [fit, setFit] = useState(NOTHING);
   // Where the highlighted widget is, in window coordinates, so its settings can point at it.
@@ -29,18 +30,19 @@ export function useRealNotch({live, shows, lookOnly, items, isGroup, groupPlace,
     try {
       const result = await bridge.postMessage({action: 'preview', items: forMac(items), persistent: true, lookOnly, isGroup, groupPlace, defaults, selectedId: highlightedId || null});
       if (!result?.shown) return;
-      setFit({overflow: result.overflow || [], excess: result.excess || 0, sides: result.sides !== false});
+      setFit({overflow: result.overflow || [], excess: result.excess || 0, sides: result.sides !== false,
+        columns: result.tiles ? {tiles: result.tiles, pairs: result.pairs || []} : null});
       if (Number.isFinite(result.x)) setAnchorX(result.x);
     } catch { /* The notch catches up with the next change. */ }
   });
   useEffect(() => {
-    if (!bridge || !shows) return undefined;
+    if (!bridge) return undefined;
     // A single change shows at once. A burst of them, such as typing a title, waits for a pause.
     const wait = performance.now() - lastSync.current > 90 ? 0 : 90;
     lastSync.current = performance.now();
     const timer = setTimeout(() => sync(), wait);
     return () => clearTimeout(timer);
-  }, [bridge, shows, layoutId, isGroup, items, revision]);
+  }, [bridge, lookOnly, layoutId, isGroup, items, revision]);
   useEffect(() => {
     if (!bridge) return;
     bridge.postMessage({action: 'selectHighlight', studioId: highlightedId || null})
@@ -55,7 +57,7 @@ export function useRealNotch({live, shows, lookOnly, items, isGroup, groupPlace,
   useEffect(() => {
     if (!bridge) return undefined;
     window.__brimNotchEvent = event => receive(event);
-    // The Mac forgets the draft whenever Studio stops being the front window.
+    // The Mac forgets the draft whenever another app comes forward.
     window.__brimNotchResync = () => setRevision(value => value + 1);
     return () => { delete window.__brimNotchEvent; delete window.__brimNotchResync; };
   }, [bridge]);

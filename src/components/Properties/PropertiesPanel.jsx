@@ -14,6 +14,7 @@ import {getControlInfo} from '../../data/controlCatalog';
 import { getControlStatus, conflictsWithRestoredRow, RESTORED_ROW_OVERLAP_MESSAGE } from '../../data/controlAvailability';
 import { useRuntimePermissions } from '../../context/useRuntimePermissions';
 import {matchSystemMonitorRuntimePreviews} from '../../utils/systemMonitorRuntimePreview.js';
+import {appFilterProblem} from '../../utils/appFilter.js';
 
 export default function PropertiesPanel({warning, dockPreferredWidth, onNotch, look, onRemove, onDuplicate, onPreviewSlider}) {
   const { items, getSelectedItem, updateItem: commitUpdate, enterGroup, combineSystemMonitor, splitSystemMonitor, profiles, profileId, resolvePageId, groupPath } = useApp();
@@ -147,16 +148,17 @@ function PropertyStepper({ label, seconds, fallback, onChange }) {
   );
 }
 
-function PropertyInput({ label, type, value, onChange, placeholder, action, min, step }) {
+function PropertyInput({ label, type, value, onChange, placeholder, action, min, step, error }) {
   const [draft,setDraft] = useState(null);
   const id = useId();
+  const errorId = `${id}-error`;
   const numeric = type === 'number';
   function commit() {
     if (draft === null) return;
     if (draft === '' || Number.isFinite(Number(draft))) onChange(draft);
     setDraft(null);
   }
-  return (
+  return (<>
     <div className="property-field">
       <label htmlFor={id} className="property-label">{label}</label>
       <div className={action ? 'property-input-row with-action' : 'property-input-row'}>
@@ -174,11 +176,14 @@ function PropertyInput({ label, type, value, onChange, placeholder, action, min,
           min={min}
           step={step}
           className="property-input"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
         />
         {action}
       </div>
     </div>
-  );
+    {error && <p id={errorId} className="layout-warning" role="status">{error}</p>}
+  </>);
 }
 
 function PropertySelect({ label, value, options, onChange }) {
@@ -221,6 +226,18 @@ function PropertyToggle({ label, value, onChange }) {
   );
 }
 
+
+function DockProperties({item, updateItem}) {
+  const problem = appFilterProblem(item.filter);
+  // Open already when a saved pattern needs fixing.
+  const [startsOpen] = useState(Boolean(problem));
+  return <>
+    <PropertyToggle label="Fit apps automatically" value={item.autoResize!==false} onChange={autoResize=>updateItem(item.id,{autoResize})}/>
+    <details className="property-more" open={startsOpen || undefined}><summary>Filter apps<DisclosureChevron/></summary>
+      <PropertyInput label="App name pattern" type="text" value={item.filter || ''} placeholder="Safari|Music" error={problem} onChange={filter=>updateItem(item.id,{filter})}/>
+    </details>
+  </>;
+}
 
 function TypeSpecificProperties({item, updateItem, enterGroup, splitSystemMonitor, contentScale}) {
   switch (item.type) {
@@ -292,12 +309,7 @@ function TypeSpecificProperties({item, updateItem, enterGroup, splitSystemMonito
       </>;
     }
     case 'dock':
-      return <>
-        <PropertyToggle label="Fit apps automatically" value={item.autoResize!==false} onChange={autoResize=>updateItem(item.id,{autoResize})}/>
-        <details className="property-more"><summary>Filter apps<DisclosureChevron/></summary>
-          <PropertyInput label="App name pattern" type="text" value={item.filter || ''} placeholder="Safari|Music" onChange={filter=>updateItem(item.id,{filter})}/>
-        </details>
-      </>;
+      return <DockProperties key={item.id} item={item} updateItem={updateItem} />;
     case 'appButton':
     case 'appBlock':
       return <AppLauncherProperties key={item.id} item={item} updateItem={updateItem} />;

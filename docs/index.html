@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Brim — For Touch Bar &amp; Notch Macs.</title>
-  <meta name="description" content="Started as a native MacBook Touch Bar studio — now built for both physical Touch Bars and MacBook Notches. 59 native Swift widgets + Study/Work Sessions, zero accounts. Upgrade from Touch Bar to Notch and keep every widget you love. Free &amp; MIT for macOS 13+.">
-  <meta property="og:title" content="Brim — For Touch Bar &amp; Notch Macs.">
-  <meta property="og:description" content="Free, open-source (MIT) native Touch Bar studio and MacBook Notch bar with 59 Swift widgets + Sessions for macOS 13+.">
+  <title>Brim — A widget bar for your Mac’s notch</title>
+  <meta name="description" content="Music, timers, files, AirDrop and clipboard history, right in your Mac’s notch. 59 native Swift widgets + Study/Work Sessions, 0% idle CPU, zero accounts. Free &amp; MIT for macOS 13+.">
+  <meta property="og:title" content="Brim — A widget bar for your Mac’s notch">
+  <meta property="og:description" content="Free, open-source (MIT) notch bar for Mac with 59 native Swift widgets + Study/Work Sessions for macOS 13+.">
   <meta property="og:image" content="https://caylum-hudson.github.io/brim/screenshots/brim-studio.jpg">
   <meta name="theme-color" content="#0a0a0b">
   <link rel="icon" href="assets/studio.svg">
@@ -1040,10 +1040,10 @@
       <a class="brand" href="#demo"><img src="assets/studio.svg" alt="" width="24" height="24">Brim</a>
       <div class="nav-links">
         <a href="#demo" data-jump-demo>Demo</a>
-        <a href="#touchbar">Touch Bar</a>
         <a href="#widgets">Widgets</a>
         <a href="#palettes">Palettes</a>
         <a href="#compare">Compare</a>
+        <a href="#touchbar">Touch Bar (beta)</a>
         <a href="#install">Install</a>
         <a href="tips.html">Tips</a>
       </div>
@@ -1055,7 +1055,7 @@
         <a class="pill-dl" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">
           <svg class="ic" style="width:13px;height:15px"><use href="#ic-apple"/></svg>
           <span>Download for Mac</span>
-          <span class="ver">0.23.0</span>
+          <span class="ver">0.24.0</span>
         </a>
         <button type="button" class="pill-menu" id="mobMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="mobDrawer">
           <svg class="ic" style="width:16px;height:16px" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -1065,10 +1065,10 @@
   </header>
   <nav class="mob-drawer" id="mobDrawer" aria-label="Mobile navigation">
     <a href="#demo">Live demo</a>
-    <a href="#touchbar">Touch Bar &amp; Notch</a>
     <a href="#widgets">59 native widgets</a>
     <a href="#palettes">Palettes</a>
     <a href="#compare">How Brim compares</a>
+    <a href="#touchbar">Touch Bar (beta)</a>
     <a href="#install">Install &amp; Homebrew</a>
     <a href="tips.html">Tips &amp; hidden settings</a>
   </nav>
@@ -1083,22 +1083,22 @@
 
         <!-- Hero Headline & CTAs (glides out as the MacBook pushes in on scroll) -->
         <div class="show-hero" id="showHero">
-          <div class="hero-dual-pill">For Touch Bar &amp; Notch Macs · Built on MTMR</div>
-          <h1>For Touch Bar &amp; Notch.<br>Every Mac, perfected.</h1>
-          <p class="sub">Started as a native MacBook Touch Bar studio — now built for both physical Touch Bars and MacBook Notches. Upgrade from Touch Bar to Notch later and keep every widget you love, plus Notch-only extras.</p>
+          <div class="hero-dual-pill">A notch app for Mac · Built on MTMR</div>
+          <h1>Widgets and files,<br>right in your notch.</h1>
+          <p class="sub">Move up into the notch for music, timers, files, AirDrop and your clipboard. Drag widgets straight onto your real notch to set it up.</p>
           <div class="hero-ctas">
             <a class="btn-primary" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">
               <svg class="ic" style="width:14px;height:16px"><use href="#ic-apple"/></svg>
               <span>Download for Mac</span>
-              <span class="ver">0.23.0</span>
+              <span class="ver">0.24.0</span>
             </a>
-            <a class="btn-secondary" href="#touchbar">
-              <svg class="ic" style="width:16px;height:16px"><use href="#ic-keyboard"/></svg>
-              <span>See Touch Bar mode</span>
+            <a class="btn-secondary" href="#widgets">
+              <svg class="ic" style="width:16px;height:16px"><use href="#ic-grid"/></svg>
+              <span>See the widgets</span>
             </a>
           </div>
           <p class="hero-meta">
-            <span>Physical Touch Bar &amp; Notch Macs · macOS 13+ · Apple Silicon &amp; Intel · Free (MIT)</span>
+            <span>Notch Macs and external displays · macOS 13+ · Apple Silicon &amp; Intel · Free (MIT)</span>
             <a href="#install">Homebrew &amp; first-open steps</a>
           </p>
         </div>
@@ -1134,7 +1134,7 @@
 
           <div class="show-captions">
             <article class="show-caption" data-cap="0" data-on>
-              <h2>Park files beside the camera. Act in one click.</h2>
+              <h2>Park files in your notch. Act in one click.</h2>
               <p>Drag any file out of Finder to the top edge, then strip EXIF, merge PDFs, run Vision OCR, or flick it to AirDrop.</p>
             </article>
             <article class="show-caption" data-cap="1">
@@ -1147,11 +1147,11 @@
             </article>
             <article class="show-caption" data-cap="3">
               <h2>Your real notch is the editor.</h2>
-              <p>Pull any of 59 widgets out of Brim and up to the top of your screen. Sound snaps left, files snap right, everything else sits in the middle.</p>
+              <p>Click any of 59 widgets and it finds its place: sound on the left, files on the right, everything else in the middle. Or drag it up and drop it exactly where the outline shows.</p>
             </article>
             <article class="show-caption" data-cap="4">
               <h2>Up to open. Across or tiling stays closed.</h2>
-              <p>Crossing menu bar icons or dragging a window up to tile never misfires Brim. Move straight up, or press <kbd>⌥⇧T</kbd>. Point at one live piece and only that card drops down.</p>
+              <p>Crossing menu bar icons or dragging a window up to tile never misfires Brim. Move straight up, or press <kbd>⌥⇧T</kbd>.</p>
             </article>
             <article class="show-caption" data-cap="5">
               <h2>Hide a messy Desktop before screen sharing.</h2>
@@ -1178,96 +1178,13 @@
       </div>
     </section>
 
-    <!-- Dedicated Touch Bar & Notch Proof + Interactive Physical Touch Bar -->
-    <section id="touchbar" class="std" style="scroll-margin-top: 24px">
-      <div class="wrap">
-        <div class="sec-head" data-reveal>
-          <div class="eyebrow">Born on the Touch Bar · Built for Touch Bar &amp; Notch</div>
-          <h2>A real Touch Bar app —<br>that upgrades with your Mac.</h2>
-          <p>Brim started as a native MacBook Pro Touch Bar app. Pick <strong>Mac with a Touch Bar</strong> on first launch for a dedicated physical Touch Bar studio with Notch-only clutter hidden — and when you upgrade to a Notch MacBook later, bring your whole layout straight over and unlock Notch extras.</p>
-        </div>
-
-        <!-- Interactive Physical OLED Touch Bar Hardware Strip -->
-        <div class="tb-hw-stage" data-reveal data-delay="1">
-          <div class="tb-hw-top">
-            <span><strong>Interactive MacBook Pro Touch Bar preview</strong> · Click keys to try them</span>
-            <span class="tb-hw-status" id="tbHwStatus">Physical Touch Bar + macOS Control Strip</span>
-          </div>
-          <div class="tb-deck" role="region" aria-label="Interactive Touch Bar preview">
-            <div class="tb-oled" id="tbOled">
-              <button type="button" class="tb-key tb-esc" data-tb="Escape key sent">esc</button>
-              <button type="button" class="tb-key" data-tb="Study session: Notes, Safari &amp; Focus launched"><svg class="ic" style="width:14px;height:14px"><use href="#ic-book"/></svg>Study</button>
-              <button type="button" class="tb-key" data-tb="Now Playing: Playing / Paused"><svg class="ic" style="width:14px;height:14px"><use href="#ic-music"/></svg>Midnight City — M83</button>
-              <button type="button" class="tb-key" id="tbMicBtn"><svg class="ic" style="width:14px;height:14px"><use href="#ic-mic"/></svg><span id="tbMicTxt">Mic Live</span></button>
-              <button type="button" class="tb-key" id="tbAwakeBtn"><svg class="ic" style="width:14px;height:14px"><use href="#ic-bolt"/></svg><span id="tbAwakeTxt">Awake</span></button>
-              <button type="button" class="tb-key" data-tb="System Monitor: live CPU, Memory &amp; Temperature"><svg class="ic" style="width:14px;height:14px"><use href="#ic-cpu"/></svg>18% · 46% · 51°C</button>
-              <span class="tb-spacer" aria-hidden="true"></span>
-              <span class="tb-key tb-plain">09:41</span>
-              <div class="tb-strip" aria-label="macOS Control Strip">
-                <button type="button" id="tbStripBtn" title="Toggle Control Strip"><svg class="ic" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
-                <button type="button" data-tb="macOS Control Strip: Brightness"><svg class="ic" style="width:14px;height:14px"><use href="#ic-sun"/></svg></button>
-                <button type="button" data-tb="macOS Control Strip: Volume"><svg class="ic" style="width:14px;height:14px"><use href="#ic-vol"/></svg></button>
-                <button type="button" data-tb="macOS Control Strip: Siri"><span class="tb-siri" aria-hidden="true"></span></button>
-              </div>
-            </div>
-            <span class="tb-touchid" title="Touch ID" aria-hidden="true"></span>
-          </div>
-        </div>
-
-        <!-- Side-by-Side Real App Proof: Touch Bar Mode vs Notch Mode -->
-        <div class="proof-duo" data-reveal data-delay="1">
-          <figure class="proof-card">
-            <img src="screenshots/brim-touchbar.jpg" alt="Brim in Touch Bar mode: a MacBook keyboard with the layout on its Touch Bar, and the widget drawer below" loading="lazy">
-            <figcaption class="proof-cap">
-              <div class="proof-tag">Touch Bar Mode</div>
-              <strong>Dedicated Physical Touch Bar Studio</strong>
-              <span>Choose <strong>Mac with a Touch Bar</strong> on first launch: Brim shows your keyboard with the bar where it really sits. Drag widgets up from the drawer, keep Apple’s Control Strip at the right edge, and keep Apple’s own Touch Bar in the apps you choose.</span>
-            </figcaption>
-          </figure>
-          <figure class="proof-card">
-            <img src="screenshots/brim-studio.jpg" alt="Brim in notch mode: your layouts along the top and a drawer of widgets to drag up to the notch" loading="lazy">
-            <figcaption class="proof-cap">
-              <div class="proof-tag">Notch Mode</div>
-              <strong>Upgrade to a Notch Mac — Keep Every Widget</strong>
-              <span>Move to an M-series MacBook with a Notch anytime and bring your exact Touch Bar layout along — plus unlock File Shelf, Recent Tray, AirDrop, Camera Mirror, and Meeting Mode beside the camera.</span>
-            </figcaption>
-          </figure>
-        </div>
-
-        <div class="cmp-grid">
-          <article class="cmp-card" data-reveal data-delay="1">
-            <div class="cmp-body">
-              <h3>On a Touch Bar Mac today</h3>
-              <p class="cmp-sub">Full native physical Touch Bar support — where Brim started.</p>
-              <ul class="cmp-list">
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-keyboard"/></svg></span><span>Pick <strong>Mac with a Touch Bar</strong> on first launch — notch widgets stay out of the way until you turn on Show notch widgets in Settings</span></li>
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-sparkles"/></svg></span><span>Build per-app Touch Bars, Study/Work sessions, Keep Awake, live CPU/GPU/Temp meters &amp; Window Snap</span></li>
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-layout"/></svg></span><span>Keep Apple’s native Touch Bar in the apps you choose and keep the expandable macOS Control Strip on the right</span></li>
-              </ul>
-            </div>
-          </article>
-          <article class="cmp-card alt" data-reveal data-delay="2">
-            <div class="cmp-body">
-              <h3>Upgrade to a Notch Mac tomorrow</h3>
-              <p class="cmp-sub">Zero rebuild. Keep every widget you already rely on — plus Notch-only power tools.</p>
-              <ul class="cmp-list">
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-laptop"/></svg></span><span>Import your exact Touch Bar layout onto a Notch MacBook — every widget, shortcut, palette &amp; per-app rule stays intact</span></li>
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-tray"/></svg></span><span>Unlock Notch-only extras beside the camera: <strong>File Shelf</strong> (Shrink/EXIF strip, Merge PDFs, Zip, OCR) &amp; <strong>Recent Tray</strong></span></li>
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-mirror"/></svg></span><span>Get <strong>Meeting Mode</strong>, <strong>App Mixer</strong>, <strong>Clipboard</strong> history, and <strong>Camera Mirror</strong></span></li>
-              </ul>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
     <!-- 59 Built-In Widgets + Sessions Interactive Explorer -->
     <section id="widgets" class="std" style="scroll-margin-top: 24px">
       <div class="wrap">
         <div class="sec-head" data-reveal>
           <div class="eyebrow">59 native widgets + Study &amp; Work Sessions</div>
           <h2>Build the bar you actually use.</h2>
-          <p>Click any widget to see how it works. Everyday controls work across both Touch Bar and Notch Macs, while Notch-only widgets sit cleanly beside the camera.</p>
+          <p>Click any widget to see how it works. Most everyday controls also work on a Touch Bar. Notch-only widgets stay in the notch.</p>
           <div class="filter-pills" role="tablist" aria-label="Filter widgets by pack">
             <button type="button" class="fp-btn active" role="tab" aria-selected="true" data-filter="all">All · 59 + 2</button>
             <button type="button" class="fp-btn" role="tab" aria-selected="false" data-filter="notch">Notch &amp; Sessions · 11</button>
@@ -1337,7 +1254,7 @@
           <div class="shot-trio">
             <figure class="shot-card" style="margin:0">
               <img data-pal-shot="studio" src="screenshots/brim-studio.jpg" alt="Brim Studio editor in Tide palette" loading="lazy">
-              <figcaption class="shot-cap"><strong>Brim Studio</strong><span>Layouts along the top, widgets in the drawer. Drag one up to your real notch, or onto the keyboard on a Touch Bar Mac.</span></figcaption>
+              <figcaption class="shot-cap"><strong>Brim Studio</strong><span>Layouts along the top, widgets in the drawer. Drag one up to your real notch.</span></figcaption>
             </figure>
             <figure class="shot-card" style="margin:0">
               <img data-pal-shot="browse" src="screenshots/brim-browse.jpg" alt="Brim Browse starter setups in Tide palette" loading="lazy">
@@ -1374,7 +1291,7 @@
               <p class="cmp-sub">Full customization and no license key.</p>
               <ul class="cmp-list">
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-dollar"/></svg></span><span>100% free &amp; open source (MIT) — never $15–$25 per Mac</span></li>
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-grid"/></svg></span><span>59 customizable widgets + Study/Work Sessions — works on both Notch Macs and Touch Bar Macs</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-grid"/></svg></span><span>59 customizable widgets + Study/Work Sessions</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-arrow-up"/></svg></span><span>Upward-only hover — crossing the menu bar never misfires</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-book"/></svg></span><span>One-tap Study &amp; Work sessions with new macOS Desktops</span></li>
               </ul>
@@ -1393,9 +1310,9 @@
               <h3>Brim vs BetterTouchTool / MTMR</h3>
               <p class="cmp-sub">Modern visual drag-and-drop instead of hand-editing JSON.</p>
               <ul class="cmp-list">
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-sparkles"/></svg></span><span>Visual notch &amp; Touch Bar studio — zero JSON editing required</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-sparkles"/></svg></span><span>Visual notch editor — zero JSON editing required</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-tray"/></svg></span><span>Built-in File Shelf, AirDrop drop zone, Clipboard &amp; Mirror</span></li>
-                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-cpu"/></svg></span><span>Stats and polling pause while the notch is closed</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-cpu"/></svg></span><span>0% idle CPU while the notch is closed</span></li>
                 <li><span class="cmp-badge"><svg class="ic"><use href="#ic-laptop"/></svg></span><span>Works on Notch MacBooks, external displays &amp; Touch Bar Macs</span></li>
               </ul>
             </div>
@@ -1412,13 +1329,13 @@
             </thead>
             <tbody>
               <tr><td>Price &amp; License</td><td>Free forever · MIT Open Source</td><td>$15–$25 license or subscription</td></tr>
-              <tr><td>Customizable Widgets</td><td>59 native widgets + Sessions · live drag to notch or Touch Bar</td><td>Fixed media + 2–3 preset toggles</td></tr>
+              <tr><td>Customizable Widgets</td><td>59 native widgets + Sessions · live drag to your notch</td><td>Fixed media + 2–3 preset toggles</td></tr>
               <tr><td>File Shelf &amp; Smart Actions</td><td>PNG/JPG/HEIC/WebP convert, EXIF strip, Zip peek, inline rename, OCR, Shortcuts &amp; 24h TTL</td><td>Often Pro tier only</td></tr>
               <tr><td>Clipboard &amp; Scratchpad</td><td>Last 100 copies (smart URL/JSON/color actions, ↑↓/↵/⇧↵/⌘1–9 nav, app ignore) + 3-pad checklists</td><td>Rarely included</td></tr>
               <tr><td>Touch Bar → Notch Upgrade</td><td>Keep every Touch Bar widget + unlock Notch extras</td><td>Notch only</td></tr>
               <tr><td>Study &amp; Work Sessions</td><td>Apps + URLs + new Desktop + Focus</td><td>Not included</td></tr>
               <tr><td>Accidental Menu-Bar Hover</td><td>Upward-only entry · zero misfires</td><td>Often triggers on sideways pass</td></tr>
-              <tr><td>Idle Resource Usage</td><td>Polling pauses while closed</td><td>Constant background polling</td></tr>
+              <tr><td>Idle Resource Usage</td><td>0% CPU while closed</td><td>Constant background polling</td></tr>
             </tbody>
           </table>
         </div>
@@ -1429,14 +1346,14 @@
     <section class="std">
       <div class="wrap">
         <div class="sec-head" data-reveal>
-          <div class="eyebrow">Native Swift</div>
+          <div class="eyebrow">Native Swift · 0% idle CPU</div>
           <h2>Private and quiet by default.</h2>
           <p>Built like a native macOS utility — no Electron wrapper, no accounts, no cloud sync you didn't ask for.</p>
         </div>
         <div class="trust-grid">
           <div class="trust-item" data-reveal data-delay="1">
-            <h3>Quiet when it’s closed</h3>
-            <p>Close the notch and Brim stops checking stats in the background. Only live things you started, like a song or a timer, stay beside the camera.</p>
+            <h3>0% idle CPU</h3>
+            <p>Close the notch and it goes back to being just the camera. Nothing stays on your screen, nothing moves, and system stats, music and Dock badges stop checking until you open it.</p>
           </div>
           <div class="trust-item" data-reveal data-delay="2">
             <h3>Zero accounts or telemetry</h3>
@@ -1462,6 +1379,67 @@
       </div>
     </section>
 
+    <!-- Touch Bar (beta): one short section, with the interactive strip -->
+    <section id="touchbar" class="std" style="scroll-margin-top: 24px">
+      <div class="wrap">
+        <div class="sec-head" data-reveal>
+          <div class="eyebrow">Also for MacBook Pros with a Touch Bar</div>
+          <h2>Touch Bar (beta)</h2>
+          <p>Brim started as a Touch Bar app built on MTMR, and you can still use it that way. Beta means it works, but this version hasn’t been tested on a real Touch Bar Mac, so expect rough edges.</p>
+        </div>
+
+        <!-- Interactive Physical OLED Touch Bar Hardware Strip -->
+        <div class="tb-hw-stage" data-reveal data-delay="1">
+          <div class="tb-hw-top">
+            <span><strong>Interactive MacBook Pro Touch Bar preview</strong> · Click keys to try them</span>
+            <span class="tb-hw-status" id="tbHwStatus">Physical Touch Bar + macOS Control Strip</span>
+          </div>
+          <div class="tb-deck" role="region" aria-label="Interactive Touch Bar preview">
+            <div class="tb-oled" id="tbOled">
+              <button type="button" class="tb-key tb-esc" data-tb="Escape key sent">esc</button>
+              <button type="button" class="tb-key" data-tb="Study session: Notes, Safari &amp; Focus launched"><svg class="ic" style="width:14px;height:14px"><use href="#ic-book"/></svg>Study</button>
+              <button type="button" class="tb-key" data-tb="Now Playing: Playing / Paused"><svg class="ic" style="width:14px;height:14px"><use href="#ic-music"/></svg>Midnight City — M83</button>
+              <button type="button" class="tb-key" id="tbMicBtn"><svg class="ic" style="width:14px;height:14px"><use href="#ic-mic"/></svg><span id="tbMicTxt">Mic Live</span></button>
+              <button type="button" class="tb-key" id="tbAwakeBtn"><svg class="ic" style="width:14px;height:14px"><use href="#ic-bolt"/></svg><span id="tbAwakeTxt">Awake</span></button>
+              <button type="button" class="tb-key" data-tb="System Monitor: live CPU, Memory &amp; Temperature"><svg class="ic" style="width:14px;height:14px"><use href="#ic-cpu"/></svg>18% · 46% · 51°C</button>
+              <span class="tb-spacer" aria-hidden="true"></span>
+              <span class="tb-key tb-plain">09:41</span>
+              <div class="tb-strip" aria-label="macOS Control Strip">
+                <button type="button" id="tbStripBtn" title="Toggle Control Strip"><svg class="ic" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+                <button type="button" data-tb="macOS Control Strip: Brightness"><svg class="ic" style="width:14px;height:14px"><use href="#ic-sun"/></svg></button>
+                <button type="button" data-tb="macOS Control Strip: Volume"><svg class="ic" style="width:14px;height:14px"><use href="#ic-vol"/></svg></button>
+                <button type="button" data-tb="macOS Control Strip: Siri"><span class="tb-siri" aria-hidden="true"></span></button>
+              </div>
+            </div>
+            <span class="tb-touchid" title="Touch ID" aria-hidden="true"></span>
+          </div>
+        </div>
+
+        <div class="proof-duo" data-reveal data-delay="1">
+          <figure class="proof-card">
+            <img src="screenshots/brim-touchbar.jpg" alt="Brim in Touch Bar mode: a MacBook keyboard with the layout on its Touch Bar, and the widget drawer below" loading="lazy">
+            <figcaption class="proof-cap">
+              <strong>Edit on a picture of your keyboard</strong>
+              <span>Drag widgets up from the drawer onto the bar, where it really sits, then choose Apply.</span>
+            </figcaption>
+          </figure>
+          <article class="cmp-card">
+            <div class="cmp-body">
+              <h3>Setting it up</h3>
+              <ul class="cmp-list">
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-keyboard"/></svg></span><span>Pick <strong>Mac with a Touch Bar</strong> on first launch or in Settings. Notch-only widgets stay hidden until you turn on <strong>Show notch widgets</strong>.</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-sparkles"/></svg></span><span>Build per-app layouts, Study and Work sessions, Keep Awake, CPU, GPU and temperature readings and Window Snap.</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-layout"/></svg></span><span>Keep Apple’s Control Strip on the right, and keep Apple’s own Touch Bar in the apps you choose.</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-laptop"/></svg></span><span>Moving to a notch Mac? Export a backup in Settings and import it there. Your layouts come with you.</span></li>
+                <li><span class="cmp-badge"><svg class="ic"><use href="#ic-lock"/></svg></span><span>It uses private macOS APIs, so macOS updates can change how it behaves.</span></li>
+              </ul>
+              <p class="cmp-sub" style="margin:16px 0 0"><a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#part-2-using-brim-with-a-touch-bar-beta" style="color:var(--mint);text-decoration:underline;text-underline-offset:3px">Touch Bar setup guide ↗</a></p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <!-- Install & Homebrew -->
     <section id="install" class="std">
       <div class="wrap">
@@ -1470,12 +1448,12 @@
             <div class="eyebrow">Universal DMG · Apple Silicon &amp; Intel</div>
             <h2>Install Brim in ten seconds.</h2>
             <p>Works on any Mac running macOS 13 Ventura or newer. Download the universal disk image or install with Homebrew.</p>
-            <p class="install-ver-line">Free download · v0.23.0 · MIT License · SHA-256 verified</p>
+            <p class="install-ver-line">Free download · v0.24.0 · MIT License · SHA-256 verified</p>
             <div class="install-ctas" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px;">
               <a class="btn-primary" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">
                 <svg class="ic" style="width:14px;height:16px"><use href="#ic-apple"/></svg>
                 <span>Download Brim.dmg</span>
-                <span class="ver">0.23.0</span>
+                <span class="ver">0.24.0</span>
               </a>
               <a class="btn-secondary" href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Setup guide ↗</a>
             </div>
@@ -1520,12 +1498,12 @@
             <div class="faq-ans">No. Brim uses upward-only hover: moving sideways across menu bar icons (even pausing over the camera) or dragging a window titlebar up to snap to full screen leaves Brim completely closed. Dragging actual files to the top edge still opens File Shelf &amp; AirDrop automatically.</div>
           </details>
           <details class="faq-item">
-            <summary>Does Brim work on a Mac with a physical Touch Bar — or without a notch?</summary>
-            <div class="faq-ans">Yes! Brim is a full native Touch Bar app as well as a Notch app. On first launch, choose <strong>Mac with a Touch Bar</strong> and Brim hides Notch-only tools so your workspace stays clean (you can still turn them on anytime in Settings). Keep Apple’s native Touch Bar in the apps you choose, and if you ever upgrade to a Notch MacBook, your exact layouts carry right over while unlocking Notch-only extras. On external displays without a notch, Brim drops cleanly from the top edge or floats above the Dock.</div>
+            <summary>Does Brim work without a notch? What about a Touch Bar?</summary>
+            <div class="faq-ans">Yes. On a display without a notch, Brim drops from the top edge or floats above the Dock. MacBook Pros with a Touch Bar are supported as a beta: see <a href="#touchbar">the Touch Bar section</a>.</div>
           </details>
           <details class="faq-item">
             <summary>How much battery or CPU does Brim use?</summary>
-            <div class="faq-ans">Very little at rest. While the notch is closed Brim stops polling for stats, and only live things you started, like a song or a timer, keep updating beside the camera. Camera Mirror only uses the camera while it’s open.</div>
+            <div class="faq-ans">Next to none while the notch is closed: Activity Monitor shows 0.0% CPU, measured over 10 minutes on an Apple silicon MacBook with 24 widgets. Nothing is shown, and system stats, music and Dock badges stop checking until you open it. The clipboard history still looks for new copies, the weather refreshes now and then, and a timer or Keep Awake session you started carries on. Camera Mirror only uses the camera while it’s open.</div>
           </details>
         </div>
       </div>
@@ -1540,7 +1518,7 @@
           <a class="btn-primary" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">
             <svg class="ic" style="width:14px;height:16px"><use href="#ic-apple"/></svg>
             <span>Download for Mac</span>
-            <span class="ver">0.23.0</span>
+            <span class="ver">0.24.0</span>
           </a>
           <a class="btn-secondary" href="https://github.com/Caylum-Hudson/brim">
             <svg class="ic" style="width:16px;height:16px"><use href="#ic-github"/></svg>
@@ -1551,16 +1529,16 @@
       <div class="foot-cols">
         <div>
           <a class="brand" href="#demo"><img src="assets/studio.svg" alt="" width="24" height="24">Brim</a>
-          <p class="foot-note">MIT-licensed Touch Bar &amp; Notch bar with 59 native widgets for macOS 13+. Built on MTMR Designer and MTMR.</p>
+          <p class="foot-note">MIT-licensed notch bar for Mac with 59 native widgets for macOS 13+. Built on MTMR Designer and MTMR.</p>
         </div>
         <div>
           <h4>Explore</h4>
           <ul>
             <li><a href="#demo">Live demo</a></li>
-            <li><a href="#touchbar">Touch Bar &amp; Notch</a></li>
             <li><a href="#widgets">59 widgets</a></li>
             <li><a href="#palettes">Palettes</a></li>
             <li><a href="#compare">Compare</a></li>
+            <li><a href="#touchbar">Touch Bar (beta)</a></li>
           </ul>
         </div>
         <div>

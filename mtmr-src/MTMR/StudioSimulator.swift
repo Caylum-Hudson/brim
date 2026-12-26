@@ -171,12 +171,6 @@ final class NotchBackdropView: NSView {
     private let glowMaskLayer = CAShapeLayer()
     private let dwellAccentLayer = CALayer()
 
-    /// Set when the notch comes apart into pieces: this layer then only draws the
-    /// strip beside the camera, `wingReach` points out on each side.
-    var drawsWings = false
-    var wingReach: (left: CGFloat, right: CGFloat) = (0, 0)
-    var cameraWidth: CGFloat = 0
-
     var visualStyle: VisualStyle = .bottomBar
     var isNotchExpanded: Bool = true
     private(set) var currentShapeRect: CGRect = .zero
@@ -245,11 +239,10 @@ final class NotchBackdropView: NSView {
         guard targetRect.width > 1, targetRect.height > 1 else { return }
         let shouldAnimateMorph = animated && !styleChanged
 
-        let wing = max(wingReach.left, wingReach.right)
-        let targetPath = Self.makePath(for: targetRect, style: style, expanded: expanded, flare: drawsWings && wing > 0 ? NotchWingsView.flare(wing) : nil)
-        var targetStrokeAlpha: CGFloat
+        let targetPath = Self.makePath(for: targetRect, style: style, expanded: expanded)
+        let targetStrokeAlpha: CGFloat
         let targetShadowOpacity: Float
-        var targetShadowRadius: CGFloat
+        let targetShadowRadius: CGFloat
         let targetGlowOpacity: Float
         let targetFillColor: CGColor
 
@@ -274,11 +267,6 @@ final class NotchBackdropView: NSView {
             targetGlowOpacity = expanded ? 0.92 : 0.0
         }
 
-        let wings = drawsWings && style == .attachedNotch && expanded
-        if wings {
-            targetStrokeAlpha = 0.28
-            targetShadowRadius = 9
-        }
         let currentBounds = bounds
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -297,17 +285,6 @@ final class NotchBackdropView: NSView {
             glowLayer.locations = [0, 0.20, 0.41, 0.59, 0.80, 1]
             glowLayer.startPoint = CGPoint(x: 0, y: 0.5)
             glowLayer.endPoint = CGPoint(x: 1, y: 0.5)
-            if wings, currentBounds.width > 0 {
-                // Color fills each wing and is gone by the time it reaches the camera.
-                let middle = currentBounds.width / 2, half = cameraWidth / 2 + 4
-                let left = palette.pieces.left[0], right = palette.pieces.right.last ?? palette.end
-                let stops: [(CGFloat, NSColor)] = [
-                    (middle - half - max(1, wingReach.left), wingReach.left > 0 ? left : .black), (middle - half, .black),
-                    (middle + half, .black), (middle + half + max(1, wingReach.right), wingReach.right > 0 ? right : .black),
-                ]
-                glowLayer.colors = stops.map(\.1.cgColor)
-                glowLayer.locations = stops.map { NSNumber(value: Double(min(1, max(0, $0.0 / currentBounds.width)))) }
-            }
         }
         backdropGroupLayer.frame = currentBounds
         fillLayer.frame = currentBounds
@@ -417,7 +394,7 @@ final class NotchBackdropView: NSView {
 
     /// Generates an exact 8-point / 4-curve closed path so `CASpringAnimation`
     /// morphs smoothly between collapsed and expanded shapes with zero vertex glitches.
-    static func makePath(for rect: CGRect, style: VisualStyle, expanded: Bool, flare: CGFloat? = nil) -> CGPath {
+    static func makePath(for rect: CGRect, style: VisualStyle, expanded: Bool) -> CGPath {
         switch style {
         case .bottomBar:
             return CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 14, cornerHeight: 14, transform: nil)
@@ -425,7 +402,7 @@ final class NotchBackdropView: NSView {
             let radius = expanded ? min(20, rect.height / 2) : min(rect.height / 2, 10)
             return CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: radius, cornerHeight: radius, transform: nil)
         case .attachedNotch:
-            let ear: CGFloat = flare ?? (expanded ? min(14, rect.width * 0.04) : min(8, rect.width * 0.06))
+            let ear: CGFloat = expanded ? min(14, rect.width * 0.04) : min(8, rect.width * 0.06)
             let bottomRadius: CGFloat = expanded ? min(20, rect.height * 0.36) : min(11, rect.height * 0.4)
             let minX = rect.minX
             let maxX = rect.maxX
@@ -567,6 +544,14 @@ enum NotchApprovalHold {
     }
 }
 
+/// A pop-up's content that closes itself, or what it is showing, on Escape. Only these are
+/// given the key while typing; any other pop-up is closed along with the notch.
+protocol NotchEscapeHandling: NSViewController {}
+extension NotchClipboardPopoverViewController: NotchEscapeHandling {}
+extension NotchScratchpadPopoverViewController: NotchEscapeHandling {}
+extension NotchShelfQuickLookPopoverVC: NotchEscapeHandling {}
+extension WeatherCityViewController: NotchEscapeHandling {}
+
 /// Host the controller's real item views in a panel that cannot steal keyboard focus.
 /// Supports both Bottom Floating Bar mode and 120fps Notch / Dynamic Island Drop-Down mode.
 final class StudioSimulator: NSPanel {
@@ -578,13 +563,7 @@ final class StudioSimulator: NSPanel {
     let pieces = NotchPiecesView()
     private var isShowingPieces = false
     private var wantsTray = false
-    private var peekItem: CustomButtonTouchBarItem?
-    private var peekTimer: Timer?
-    private var peekCloseTimer: Timer?
     private var readoutPending = false
-    private var isCoveredByFullScreen = false
-    private let menuBarRoom = MenuBarRoom()
-    private var menuBarTimer: Timer?
     private var leftWingItems: [NSTouchBarItem] = []
     private var rightWingItems: [NSTouchBarItem] = []
     private var row: NSView?
@@ -614,6 +593,13 @@ final class StudioSimulator: NSPanel {
     private var isShelfDragHighlighted = false
 
     // Notch Drop-Down state, monitors & timers
+    /// The checks stand in their own pointer, and never move the real one.
+    var pointerLocation: () -> NSPoint = { NSEvent.mouseLocation }
+    var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
+    /// A press outside an open File Shelf, which may be the start of dragging a file to it.
+    private var trayPress: (point: NSPoint, dragCount: Int)?
+    private var releaseTimer: Timer?
+    private var isFileTrayOpen: Bool { isNotchOpen && isShowingPieces && pieces.mode == .tray }
     private(set) var isNotchOpen = false
     private(set) var isPinned = false
     private(set) var heldOpenForStudio = false
@@ -639,7 +625,7 @@ final class StudioSimulator: NSPanel {
     private var summonedByHotkey = false
     private var lastHotkeyExpandAt: CFAbsoluteTime = 0
     private var scheduledBasePolicyDelay: TimeInterval?
-    private var scheduledCollapseDeadline: CFAbsoluteTime?
+    private(set) var scheduledCollapseDeadline: CFAbsoluteTime?
     private var minimumCollapseDeadline: CFAbsoluteTime = 0
     private var hoverOpenTimer: Timer?
     private var hoverCloseTimer: Timer?
@@ -771,7 +757,7 @@ final class StudioSimulator: NSPanel {
                     if let target, target == hadPlace {
                         onStudioNotchEvent?(["type": "select", "studioId": drag.studioId])
                     } else if let target {
-                        onStudioNotchEvent?(["type": "move", "studioId": drag.studioId, "target": target.payload])
+                        onStudioNotchEvent?(["type": "move", "studioId": drag.studioId, "target": droppedPayload ?? target.payload])
                     } else {
                         highlightStudioSelection(nil)
                         onStudioNotchEvent?(["type": "remove", "studioId": drag.studioId])
@@ -840,12 +826,7 @@ final class StudioSimulator: NSPanel {
             }
         case .leftMouseDown:
             lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
-            if isShowingPieces, !isNotchOpen, case .peek = pieces.mode,
-               let hit = surface.hitTest(event.locationInWindow), hit === pieces.peek || hit.isDescendant(of: pieces.peek) {
-                super.sendEvent(event)
-                return
-            }
-            if isShowingPieces, isNotchOpen, pieces.mode == .tray, pieces.isStrip(piecesPoint(NSEvent.mouseLocation)) {
+            if isShowingPieces, isNotchOpen, pieces.mode == .tray, pieces.isCamera(piecesPoint(NSEvent.mouseLocation)) {
                 closeShelfTray()
                 return
             }
@@ -933,9 +914,7 @@ final class StudioSimulator: NSPanel {
             guard let self, self.selectionRing != nil else { return }
             self.highlightStudioSelection(self.selectedStudioId)
         }
-        pieces.peek.onOpen = { [weak self] in self?.expandNotch(animated: true) }
         surface.addSubview(pieces)
-        menuBarRoom.onChange = { [weak self] in self?.updateWings(animated: true) }
 
         surface.menu = buildContextMenu()
 
@@ -990,7 +969,7 @@ final class StudioSimulator: NSPanel {
 
     @objc private func handlePopoverRegistryChanged() {
         guard isNotchMode, isNotchOpen else { return }
-        reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+        reevaluateAutoCollapse(for: pointerLocation())
     }
 
     @objc private func handleApprovalHoldChanged(_ notification: Notification) {
@@ -1005,7 +984,6 @@ final class StudioSimulator: NSPanel {
     }
 
     @objc private func workspaceContextChanged() {
-        refreshRestingWings()
         guard isNotchMode, isNotchOpen else { return }
         if AppSettings.simulatorHideInFullScreen,
            !heldOpenForStudio, !isPinned, !hasOpenPopover, !shouldKeepOpenForApproval,
@@ -1014,7 +992,7 @@ final class StudioSimulator: NSPanel {
             return
         }
         if !Self.isSystemApprovalDialogActive() {
-            reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+            reevaluateAutoCollapse(for: pointerLocation())
         }
     }
 
@@ -1211,6 +1189,8 @@ final class StudioSimulator: NSPanel {
             contentContainer.alphaValue = 1
             contentContainer.isHidden = false
             positionPanel()
+            // The bar is always in view, so widgets that stopped with the notch start again.
+            BrimActivityGate.shared.resume()
             return
         }
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
@@ -1316,7 +1296,7 @@ final class StudioSimulator: NSPanel {
     }
 
     private func notchCanvasFrame(for geometry: NotchGeometry, style: NotchBackdropView.VisualStyle) -> NSRect {
-        if usesPieces { return Self.piecesCanvasFrame(for: geometry, preferred: preferredWidth) }
+        if usesPieces { return Self.piecesCanvasFrame(for: geometry, preferred: preferredWidth, attached: style == .attachedNotch) }
         let expanded = Self.notchExpandedFrame(for: geometry, preferred: preferredWidth, style: style)
         let width = expanded.width + Self.canvasSideMargin * 2
         let height = (geometry.screenFrame.maxY - expanded.minY) + Self.canvasBottomMargin
@@ -1342,23 +1322,23 @@ final class StudioSimulator: NSPanel {
     private func installNotchMouseMonitors() {
         if globalMoveMonitor == nil {
             globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
-                self?.handlePointerEvent(event.type, at: NSEvent.mouseLocation)
+                if let self { self.handlePointerEvent(event.type, at: self.pointerLocation()) }
             }
         }
         if localMoveMonitor == nil {
             localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
-                self?.handlePointerEvent(event.type, at: NSEvent.mouseLocation)
+                if let self { self.handlePointerEvent(event.type, at: self.pointerLocation()) }
                 return event
             }
         }
         if globalClickMonitor == nil {
-            globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                self?.handleOutsideOrNotchClick(at: NSEvent.mouseLocation)
+            globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                if let self { self.handleOutsideOrNotchClick(at: self.pointerLocation(), button: event.type) }
             }
         }
         if localClickMonitor == nil {
             localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-                self?.handleOutsideOrNotchClick(at: NSEvent.mouseLocation)
+                if let self { self.handleOutsideOrNotchClick(at: self.pointerLocation(), button: event.type) }
                 return event
             }
         }
@@ -1384,7 +1364,8 @@ final class StudioSimulator: NSPanel {
         if localKeyMonitor == nil {
             localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isNotchMode, self.isNotchOpen else { return event }
-                if event.keyCode == UInt16(kVK_Escape) && !self.heldOpenForStudio && !self.shouldKeepOpenForApproval {
+                if event.keyCode == UInt16(kVK_Escape) && !self.heldOpenForStudio && !self.shouldKeepOpenForApproval
+                    && !Self.popUpTakesEscape(event.window) {
                     self.collapseNotch(animated: true)
                     return nil
                 }
@@ -1393,7 +1374,15 @@ final class StudioSimulator: NSPanel {
         }
     }
 
-    private func removeAllMonitors() {
+    /// Whether a pop-up is being typed in and knows what to do with Escape. This monitor may see
+    /// the key before the pop-up does, so it has to stand aside.
+    private static func popUpTakesEscape(_ window: NSWindow?) -> Bool {
+        // A field hidden after renaming can still hold the keyboard; it has nothing left to close.
+        guard let text = window?.firstResponder as? NSText, text.isEditable, !text.isHiddenOrHasHiddenAncestor else { return false }
+        return sequence(first: text as NSResponder, next: \.nextResponder).contains { $0 is NotchEscapeHandling }
+    }
+
+    func removeAllMonitors() {
         if let m = globalMoveMonitor { NSEvent.removeMonitor(m); globalMoveMonitor = nil }
         if let m = localMoveMonitor { NSEvent.removeMonitor(m); localMoveMonitor = nil }
         if let m = globalClickMonitor { NSEvent.removeMonitor(m); globalClickMonitor = nil }
@@ -1436,8 +1425,9 @@ final class StudioSimulator: NSPanel {
         }
     }
 
-    private func handleOutsideOrNotchClick(at mouse: NSPoint) {
+    func handleOutsideOrNotchClick(at mouse: NSPoint, button: NSEvent.EventType = .leftMouseDown) {
         lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+        trayPress = nil
         guard isNotchMode else { return }
         if isNotchOpen {
             guard !isPinned, !heldOpenForStudio, !shouldKeepOpenForApproval else { return }
@@ -1452,6 +1442,12 @@ final class StudioSimulator: NSPanel {
                 }
                 return
             }
+            // Dragging a file to the File Shelf starts with a press out here, so wait for the release.
+            if isFileTrayOpen && button == .leftMouseDown {
+                trayPress = (mouse, lastObservedDragChangeCount)
+                reevaluateAutoCollapse(for: mouse)
+                return
+            }
             collapseNotch(animated: true)
             return
         }
@@ -1459,7 +1455,7 @@ final class StudioSimulator: NSPanel {
         guard AppSettings.simulatorTrigger != "hotkey",
               let screen = NotchGeometry.activeScreen() else { return }
         let geo = NotchGeometry.current(for: screen)
-        if restingHotzone(for: geo).contains(mouse) {
+        if Self.notchHotzoneFrame(for: geo).contains(mouse) {
             if AppSettings.simulatorHideInFullScreen && !heldOpenForStudio && !isPinned && Self.isFullScreenActive(on: screen) {
                 return
             }
@@ -1471,17 +1467,22 @@ final class StudioSimulator: NSPanel {
     // MARK: Carrying a widget
 
     enum CarryTarget: Equatable {
-        case place(zone: Int, before: String?)
-        /// The strip beside the camera, for the layout's name and the clock.
-        case beside(NotchWingsView.Side)
+        /// `tall` says whether a half-height widget takes a whole place to itself, and `pairs`
+        /// names the widget it shares a place with: before it when it goes on top. `out` is the
+        /// one it takes the top half from, which moves on past `pairs`.
+        case place(zone: Int, before: String?, tall: Bool? = nil, pairs: String? = nil, out: String? = nil)
         case group(String)
         /// Classic only knows how far along its bar something is.
         case classic(zone: String, index: Int, count: Int, fraction: Double)
 
         var payload: [String: Any] {
             switch self {
-            case let .place(zone, before): return ["zone": NotchPiecesView.zoneNames[zone], "beforeId": before ?? NSNull()]
-            case let .beside(side): return ["zone": side == .left ? "leftWing" : "rightWing", "beforeId": NSNull()]
+            case let .place(zone, before, tall, pairs, out):
+                var payload: [String: Any] = ["zone": NotchPiecesView.zoneNames[zone], "beforeId": before ?? NSNull()]
+                if let tall { payload["tall"] = tall }
+                if let pairs { payload["pairId"] = pairs }
+                if let out { payload["outId"] = out }
+                return payload
             case let .group(id): return ["groupId": id]
             case let .classic(zone, index, count, fraction): return ["zone": zone, "index": index, "count": count, "fraction": fraction]
             }
@@ -1500,14 +1501,19 @@ final class StudioSimulator: NSPanel {
         /// The same on the screen, for Classic, which only knows positions.
         let start: NSRect?
         let groups: Set<String>
-        /// The strip this widget can sit on, when that is free.
-        let slot: NotchWingsView.Side?
         var target: CarryTarget?
+        /// Which widgets shared a place when it was picked up. Those pairs stay.
+        var pairs: [[String]] = []
+        /// A new widget that is over the pieces goes wherever it is held, no longer to its own section.
+        var isFree = false
+        /// Where a half-height widget's middle was, and the pointer, when `target` was chosen.
+        var band: Int?
+        var pointer: NSPoint?
         var isLanding = false
         var escape: Any?
         var edgeTimer: Timer?
 
-        init(id: String, ghost: NotchGhost, size: NotchTile.Size, home: CarryTarget?, origin: CarryTarget?, start: NSRect? = nil, groups: Set<String>, slot: NotchWingsView.Side?) {
+        init(id: String, ghost: NotchGhost, size: NotchTile.Size, home: CarryTarget?, origin: CarryTarget?, start: NSRect? = nil, groups: Set<String>) {
             self.id = id
             self.ghost = ghost
             self.size = size
@@ -1515,7 +1521,6 @@ final class StudioSimulator: NSPanel {
             self.origin = origin
             self.start = start
             self.groups = groups
-            self.slot = slot
         }
 
         func stopListening() {
@@ -1555,11 +1560,12 @@ final class StudioSimulator: NSPanel {
             picture = NotchGhost.picture(of: readout, size: nil, scale: scale)
         }
         let zone = (home?["zone"] as? String).flatMap(NotchPiecesView.zoneNames.firstIndex) ?? 1
-        let place = CarryTarget.place(zone: zone, before: home?["beforeId"] as? String)
+        let place = CarryTarget.place(zone: zone, before: home?["beforeId"] as? String, pairs: size.isMini ? home?["pairId"] as? String : nil)
         let ghost = NotchGhost(image: picture?.image, size: picture!.size, from: nil, pointer: mouse, over: self)
-        carry = Carry(id: id, ghost: ghost, size: size, home: place, origin: nil, groups: groups,
-                      slot: made?.item is NotchProfileBarItem && zone == 0 ? .left : made?.item is TimeTouchBarItem && zone == 2 ? .right : nil)
+        carry = Carry(id: id, ghost: ghost, size: size, home: place, origin: nil, groups: groups)
+        carry?.pairs = isShowingPieces ? pieces.pairs : []
         carry?.target = nil
+        startEdgeScroll()
         showCarryTarget()
         moveCarry(to: mouse)
         return true
@@ -1571,11 +1577,13 @@ final class StudioSimulator: NSPanel {
               let picture = NotchGhost.picture(of: view, scale: backingScaleFactor) else { return }
         let frame = convertToScreen(view.convert(view.bounds, to: nil))
         let ghost = NotchGhost(image: picture.image, size: picture.size, from: frame, pointer: drag.startScreenPoint, over: self)
-        let item = firstCustomButtonItem(in: view)
-        let slot: NotchWingsView.Side? = item is NotchProfileBarItem ? .left : item is TimeTouchBarItem ? .right : nil
+        let size = NotchPiecesView.size(of: view, look: NotchLook.current)
         var origin: CarryTarget?
+        let pairs = isShowingPieces ? pieces.pairs : []
         if isShowingPieces {
-            origin = pieces.place(of: drag.studioId).map { .place(zone: $0.zone, before: $0.before) } ?? slot.map { .beside($0) }
+            let full = size.isMini ? pieces.plannedFrame(of: drag.studioId).map { $0.height > NotchTile.miniHeight } : nil
+            let partner = pairs.first { $0.contains(drag.studioId) }?.first { $0 != drag.studioId }
+            origin = pieces.place(of: drag.studioId).map { .place(zone: $0.zone, before: $0.before, tall: full, pairs: partner) }
         } else { origin = .classic(zone: "", index: 0, count: 0, fraction: 0) }
         var groups = TouchBarController.shared.groupStudioIds
         // A group stays on the notch itself.
@@ -1583,8 +1591,8 @@ final class StudioSimulator: NSPanel {
         hideTileLabel()
         selectionRing?.removeFromSuperview()
         selectionRing = nil
-        carry = Carry(id: drag.studioId, ghost: ghost, size: NotchPiecesView.size(of: view, look: NotchLook.current), home: nil, origin: origin, start: frame, groups: groups,
-                      slot: slot.flatMap { side in isShowingPieces && (origin == .beside(side) || !pieces.hasSlot(side)) ? side : nil })
+        carry = Carry(id: drag.studioId, ghost: ghost, size: size, home: nil, origin: origin, start: frame, groups: groups)
+        carry?.pairs = pairs
         carry?.target = origin
         carry?.escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53, self?.isCarrying == true else { return event }
@@ -1593,18 +1601,24 @@ final class StudioSimulator: NSPanel {
             self?.onStudioNotchEvent?(["type": "pick", "studioId": drag.studioId])
             return nil
         }
-        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
-            guard let self, self.isShowingPieces, self.isCarrying else { return }
-            if self.pieces.scrollAlong(self.piecesPoint(NSEvent.mouseLocation)) { self.moveCarry(to: NSEvent.mouseLocation) }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        carry?.edgeTimer = timer
+        startEdgeScroll()
         if isShowingPieces { pieces.liftedID = drag.studioId } else { view.alphaValue = 0.25 }
         showCarryTarget()
     }
 
+    /// Keeps a crowded piece moving while a widget is held near one of its ends.
+    private func startEdgeScroll() {
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+            guard let self, self.isShowingPieces, self.isCarrying, let mouse = self.carry?.pointer else { return }
+            if self.pieces.scrollAlong(self.piecesPoint(mouse)) { self.moveCarry(to: mouse) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        carry?.edgeTimer = timer
+    }
+
     func moveCarry(to mouse: NSPoint) {
         guard let carry, !carry.isLanding else { return }
+        carry.pointer = mouse
         cancelAutoCollapseTimers()
         updatePassThrough(at: mouse)
         let next = isShowingPieces ? piecesTarget(for: carry, at: mouse) : classicTarget(for: carry, at: mouse)
@@ -1614,7 +1628,11 @@ final class StudioSimulator: NSPanel {
             // The same small tap the system gives when something lines up.
             if next != nil { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
         }
-        if let rect = carryRest(carry) { carry.ghost.snap(to: rect) } else { carry.ghost.follow(mouse) }
+        let rest = carryRest(carry)
+        // Held over its spot it lets the outline show through.
+        if case .place = carry.target { carry.ghost.isSeeThrough = rest == nil } else { carry.ghost.isSeeThrough = false }
+        if let rest { carry.ghost.snap(to: rest) } else { carry.ghost.follow(mouse) }
+        if isShowingPieces { pieces.showOutline() }
         if carry.home == nil { (next == nil ? NSCursor.disappearingItem : .closedHand).set() }
     }
 
@@ -1622,8 +1640,8 @@ final class StudioSimulator: NSPanel {
     private func carryRest(_ carry: Carry) -> NSRect? {
         guard isShowingPieces else { return nil }
         switch carry.target {
-        case let .beside(side): return pieces.slotFrame(side).map(screenRect)
-        case .place: return carry.home == nil ? nil : pieces.gapFrame.map(screenRect)
+        // Only a new widget on its way in jumps to its place. Over the pieces it stays in hand.
+        case .place: return carry.home == nil || carry.isFree ? nil : pieces.gapFrame.map(screenRect)
         default: return nil
         }
     }
@@ -1632,42 +1650,72 @@ final class StudioSimulator: NSPanel {
 
     private func piecesTarget(for carry: Carry, at mouse: NSPoint) -> CarryTarget? {
         guard let screen = validActiveScreen() else { return nil }
-        let area = Self.piecesFrame(for: NotchGeometry.current(for: screen), preferred: preferredWidth)
+        let geometry = NotchGeometry.current(for: screen)
+        let area = Self.piecesFrame(for: geometry, preferred: preferredWidth, attached: resolvedNotchVisualStyle(for: geometry) == .attachedNotch)
         // A new widget is drawn in from a little further away than one has to be thrown.
         let pull: CGFloat = carry.home == nil ? 36 : 56
         guard mouse.y >= area.minY - pull, mouse.y <= screen.frame.maxY + 4, mouse.x >= area.minX - 18, mouse.x <= area.maxX + 18 else { return nil }
         let point = piecesPoint(mouse)
         if let group = pieces.group(at: point, among: carry.groups) { return .group(group) }
         if let home = carry.home {
-            if let slot = carry.slot, !pieces.hasSlot(slot), pieces.slotFrame(slot) != nil { return .beside(slot) }
-            return home
+            // Easy to enter and harder to leave, so the edge does not flicker.
+            carry.isFree = pieces.isOver(point, margin: carry.isFree ? 18 : 4)
+            if !carry.isFree {
+                carry.band = nil
+                return home
+            }
         }
-        if let slot = carry.slot, pieces.isStrip(point, margin: 24) { return .beside(slot) }
-        guard let place = pieces.insertion(at: point, splitsStacks: carry.size.isMini) else { return nil }
-        if let slot = carry.slot, place.zone == (slot == .left ? 0 : 2), pieces.slotFrame(slot) != nil { return .beside(slot) }
-        return .place(zone: place.zone, before: place.before)
+        if carry.size.isMini {
+            // The widget's own middle counts, wherever on it the pointer took hold.
+            let band = pieces.band(of: piecesPoint(NSPoint(x: mouse.x, y: mouse.y + carry.ghost.grip.height)).y)
+            // Making room moves the neighbors, so a choice stands while the widget is over its place.
+            if band == carry.band, case .place? = carry.target, pieces.isOverGap(point) { return carry.target }
+            carry.band = band
+            return pieces.shortInsertion(at: point, band: band, keeping: carry.pairs)
+                .map { .place(zone: $0.zone, before: $0.before, tall: band == 0, pairs: $0.partner, out: $0.out) }
+        }
+        return pieces.insertion(at: point).map { .place(zone: $0.zone, before: $0.before) }
+    }
+
+    /// The widgets that keep a whole place if it is dropped where it is now.
+    private func marks(for carry: Carry) -> [String] {
+        if case let .place(zone, before, tall, pairs, out)? = carry.target {
+            return pieces.marks(carrying: carry.id, isShort: carry.size.isMini && tall != true,
+                                to: (zone, before, pairs, out), keeping: carry.pairs)
+        }
+        return pieces.marks(carrying: carry.id, isShort: carry.size.isMini, to: nil, keeping: carry.pairs)
     }
 
     private func showCarryTarget() {
         guard let carry, isShowingPieces else { return }
         var group: String?
+        pieces.outlinesGap = false
         switch carry.target {
-        case let .place(zone, before): pieces.gap = .init(zone: zone, index: pieces.index(before: before, in: zone), size: carry.size)
+        case let .place(zone, before, tall, pairs, out):
+            let marks = marks(for: carry)
+            var size = carry.size
+            if tall == true || marks.contains(carry.id) { size.isMini = false }
+            pieces.keeping = Set(marks)
+            pieces.gap = .init(zone: zone, index: pieces.index(before: before, in: zone), size: size, partner: pairs, out: out)
+            pieces.outlinesGap = true
         // The row holds still over a group, so the group stays under the pointer.
         case let .group(id): group = id
-        default: pieces.gap = nil
+        default:
+            pieces.keeping = Set(marks(for: carry))
+            pieces.gap = nil
         }
         carry.ghost.isSmall = group != nil
         layoutPieces()
-        if carry.home != nil { pieces.revealGap() }
+        if carry.home != nil && !carry.isFree { pieces.revealGap() }
+        pieces.showOutline()
         pieces.outline(group)
         var welcome: Int?
-        if group == nil {
-            if case let .place(zone, _) = carry.target ?? carry.home { welcome = zone }
-            if carry.target != nil, case .beside? = carry.target { welcome = nil }
-        }
+        if group == nil, case let .place(zone, _, _, _, _) = carry.target ?? carry.home { welcome = zone }
         pieces.welcome(welcome)
     }
+
+    /// What the last drop on the notch asks of Studio.
+    private(set) var droppedPayload: [String: Any]?
 
     /// The release belongs to Studio's window even when it happens over the notch.
     func putDown(release: NSEvent) -> CarryTarget? {
@@ -1676,10 +1724,17 @@ final class StudioSimulator: NSPanel {
 
     /// Nil means it was let go somewhere other than the notch.
     func putDown(at mouse: NSPoint) -> CarryTarget? {
-        moveCarry(to: mouse)
+        // Let go without moving, it goes exactly where it is shown.
+        if carry?.pointer != mouse { moveCarry(to: mouse) }
         guard let carry, !carry.isLanding else { return nil }
         carry.stopListening()
         carry.isLanding = true
+        droppedPayload = carry.target?.payload
+        if isShowingPieces, carry.target != nil {
+            droppedPayload?["alone"] = marks(for: carry)
+        }
+        pieces.outlinesGap = false
+        pieces.showOutline()
         dropGlow?.removeFromSuperview()
         dropGlow = nil
         pieces.welcome(nil)
@@ -1688,7 +1743,7 @@ final class StudioSimulator: NSPanel {
         case nil: carry.ghost.leave()
         case let .group(id): carry.ghost.leave(into: isShowingPieces ? pieces.plannedFrame(of: id).map { screenRect($0.insetBy(dx: $0.width * 0.3, dy: $0.height * 0.3)) } : nil)
         case .classic: carry.ghost.leave()
-        case .beside, .place: break
+        case .place: break
         }
         if carry.target == nil && carry.home != nil || carry.target != nil && carry.target == carry.origin {
             finishLanding()
@@ -1720,13 +1775,16 @@ final class StudioSimulator: NSPanel {
         dropGlow = nil
         TouchBarController.shared.itemView(forStudioId: carry.id)?.alphaValue = 1
         pieces.gap = nil
+        pieces.keeping = nil
         pieces.liftedID = nil
+        pieces.outlinesGap = false
+        pieces.showOutline()
         pieces.welcome(nil)
         pieces.outline(nil)
         guard isShowingPieces else { return }
         var lands = false
         switch carry.target {
-        case .place, .beside: lands = true
+        case .place: lands = true
         default: break
         }
         pieces.arrivingID = lands ? carry.id : nil
@@ -1757,6 +1815,11 @@ final class StudioSimulator: NSPanel {
         }
     }
 
+#if STUDIO_SELF_TEST
+    /// The carried widget is in a window of its own, so pictures of a carry add it.
+    func drawCarried(in context: CGContext) { carry?.ghost.draw(in: context, over: self) }
+#endif
+
     /// The middle of a tile, on the screen.
     func tileCenter(_ studioId: String) -> NSPoint? {
         if isShowingPieces { return pieces.plannedFrame(of: studioId).map { screenRect($0) }.map { NSPoint(x: $0.midX, y: $0.midY) } }
@@ -1767,6 +1830,10 @@ final class StudioSimulator: NSPanel {
     /// Classic as a floating bar has no room beside it.
     var hasSides: Bool {
         usesPieces || validActiveScreen().map { resolvedNotchVisualStyle(for: NotchGeometry.current(for: $0)) == .attachedNotch } ?? false
+    }
+    /// What Studio needs to know about the columns. Classic has none.
+    var columns: [String: Any]? {
+        isShowingPieces ? ["tiles": pieces.shortTiles, "pairs": pieces.pairs] : nil
     }
     /// How much wider the widgets are than the notch can show at once.
     var excessWidth: CGFloat { isShowingPieces ? pieces.excess : 0 }
@@ -1828,7 +1895,7 @@ final class StudioSimulator: NSPanel {
         var hovered = Self.editorDestination(point: point,
             left: leftWingContainer.isHidden ? nil : left,
             right: rightWingContainer.isHidden ? nil : right, bar: barRect)
-        if case let .place(home, _)? = carry.home {
+        if case let .place(home, _, _, _, _)? = carry.home {
             hovered = NotchPiecesView.zoneNames[home]
             if home == 0 && leftWingContainer.isHidden || home == 2 && rightWingContainer.isHidden { hovered = "bar" }
         }
@@ -2003,7 +2070,7 @@ final class StudioSimulator: NSPanel {
     func expandedNotchBottomY(for screen: NSScreen) -> CGFloat {
         let geo = NotchGeometry.current(for: screen)
         let style = resolvedNotchVisualStyle(for: geo)
-        if usesPieces { return Self.piecesFrame(for: geo, preferred: preferredWidth).minY }
+        if usesPieces { return Self.piecesFrame(for: geo, preferred: preferredWidth, attached: style == .attachedNotch).minY }
         return Self.notchExpandedFrame(for: geo, preferred: preferredWidth, style: style).minY
     }
 
@@ -2107,7 +2174,7 @@ final class StudioSimulator: NSPanel {
         let dragPB = NSPasteboard(name: .drag)
         let count = dragPB.changeCount
         let hasFileTypes = dragPB.availableType(from: Self.shelfDragTypes) != nil
-        let pressed = NSEvent.pressedMouseButtons
+        let pressed = pressedMouseButtons()
         if let activeCount = activeFileDragChangeCount, activeCount == count, pressed != 0, hasFileTypes {
             return true
         }
@@ -2119,12 +2186,22 @@ final class StudioSimulator: NSPanel {
         )
     }
 
-    private func handleLeftMouseUp() {
+    func handleLeftMouseUp() {
         lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
         activeFileDragChangeCount = nil
         setShelfDragHighlights(false)
+        if let press = trayPress {
+            trayPress = nil
+            let mouse = pointerLocation()
+            // Let go where it was pressed with nothing dragged: a click elsewhere, which puts the File Shelf away.
+            if press.dragCount == lastObservedDragChangeCount, hypot(mouse.x - press.point.x, mouse.y - press.point.y) < 4,
+               isFileTrayOpen, !isPinned, !heldOpenForStudio, !shouldKeepOpenForApproval {
+                collapseNotch(animated: true)
+                return
+            }
+        }
         if isNotchMode && isNotchOpen {
-            reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+            reevaluateAutoCollapse(for: pointerLocation())
         }
     }
 
@@ -2211,14 +2288,13 @@ final class StudioSimulator: NSPanel {
             return
         }
 
-        if isShowingPieces { updatePeek(at: mouse) }
         // Keep sampling after side entry so lingering or moving within the
         // menu bar never arms the dwell timer. Exit below to try again.
         defer { previousPointer = mouse }
         guard AppSettings.simulatorTrigger == "hover",
               let screen = NotchGeometry.activeScreen() else { return }
         let geo = NotchGeometry.current(for: screen)
-        let hotzone = restingHotzone(for: geo)
+        let hotzone = Self.notchHotzoneFrame(for: geo)
         let inHotzone = hotzone.contains(mouse)
 
         if inHotzone && !isMouseInHotzone {
@@ -2245,7 +2321,7 @@ final class StudioSimulator: NSPanel {
                 guard let self, !self.isNotchOpen else { return }
                 let nowMouse = NSEvent.mouseLocation
                 if NSEvent.pressedMouseButtons == 0,
-                   self.restingHotzone(for: geo).contains(nowMouse) {
+                   Self.notchHotzoneFrame(for: geo).contains(nowMouse) {
                     self.expandNotch(animated: true, byHotkey: false)
                 } else {
                     self.isMouseInHotzone = false
@@ -2282,6 +2358,8 @@ final class StudioSimulator: NSPanel {
         approvalRecheckTimer?.invalidate()
         approvalRecheckTimer = nil
         approvalRecheckDeadline = nil
+        releaseTimer?.invalidate()
+        releaseTimer = nil
     }
 
     private func cancelTimers() {
@@ -2302,7 +2380,9 @@ final class StudioSimulator: NSPanel {
             isTrackingControl: trackingButton != nil,
             isExpandedSlider: expanded,
             isActivelyTyping: registry.isActivelyTyping(now: now),
-            isFileDragActive: isCurrentFileDragActive() || isCarrying,
+            // With the File Shelf up, any held button may be a file on its way, whatever app has it.
+            isFileDragActive: isCurrentFileDragActive() || isCarrying || (isFileTrayOpen && pressedMouseButtons() != 0),
+            isFileTrayOpen: isFileTrayOpen,
             activePopoverActivity: registry.longestActiveActivity ?? (hasUnregisteredVisibleChildWindow ? .quickPopover : nil),
             hasRecentFileActivity: registry.hasRecentFileActivity(now: now),
             wasSummonedByHotkeyRecently: recentlySummonedByHotkey,
@@ -2357,6 +2437,17 @@ final class StudioSimulator: NSPanel {
         let now = CFAbsoluteTimeGetCurrent()
         let context = currentCollapseContext(for: mouse)
         let decision = NotchCollapsePolicy.resolveBaseDelay(context)
+
+        releaseTimer?.invalidate()
+        releaseTimer = nil
+        if isFileTrayOpen && pressedMouseButtons() != 0 {
+            // A drag from another app can end without a release reaching Brim, so look again until it has.
+            releaseTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                self.releaseTimer = nil
+                self.reevaluateAutoCollapse(for: self.pointerLocation())
+            }
+        }
 
         let needsApprovalRecheck = !NotchApprovalHold.isActive
             && !Self.isSystemApprovalDialogActive()
@@ -2420,13 +2511,14 @@ final class StudioSimulator: NSPanel {
             self.scheduledBasePolicyDelay = nil
             self.scheduledCollapseDeadline = nil
             guard self.isNotchMode, self.isNotchOpen else { return }
-            let recheck = NotchCollapsePolicy.resolveBaseDelay(self.currentCollapseContext(for: NSEvent.mouseLocation))
+            let mouse = self.pointerLocation()
+            let recheck = NotchCollapsePolicy.resolveBaseDelay(self.currentCollapseContext(for: mouse))
             guard case .collapseAfter(let newBaseDelay) = recheck else {
-                self.reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+                self.reevaluateAutoCollapse(for: mouse)
                 return
             }
             if newBaseDelay > baseDelay + 0.05 || CFAbsoluteTimeGetCurrent() + 0.05 < self.minimumCollapseDeadline {
-                self.reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+                self.reevaluateAutoCollapse(for: mouse)
                 return
             }
             self.collapseNotch(animated: true)
@@ -2586,6 +2678,7 @@ final class StudioSimulator: NSPanel {
 
     func collapseNotch(animated: Bool) {
         guard isNotchMode else { return }
+        trayPress = nil
         activeFileDragChangeCount = nil
         setShelfDragHighlights(false)
         cancelTimers()
@@ -2611,10 +2704,8 @@ final class StudioSimulator: NSPanel {
         resetHoveredButtons(in: usesPieces ? pieces : contentContainer)
         if usesPieces {
             wantsTray = false
-            closePeek(animated: false)
             preparePieces(for: geometry, style: style)
             pieces.setMode(.closed, animated: animated)
-            updateWings(animated: animated)
             return
         }
 
@@ -2737,7 +2828,6 @@ final class StudioSimulator: NSPanel {
     // MARK: - Positioning & Layout
 
     @objc private func screenParametersChanged() {
-        menuBarRoom.forget()
         guard AppSettings.simulatorEnabled, AppSettings.touchBarEnabled, row != nil else { return }
         activeNotchScreen = validActiveScreen()
         positionPanel()
@@ -2769,10 +2859,9 @@ final class StudioSimulator: NSPanel {
             ignoresMouseEvents = true
             if isNotchOpen {
                 pieces.setMode(wantsTray ? .tray : .open, animated: false)
-            } else if case .peek = pieces.mode {} else {
+            } else {
                 pieces.setMode(.closed, animated: false)
             }
-            updateWings(animated: false)
             updatePassThrough(at: NSEvent.mouseLocation)
             return
         }
@@ -2874,39 +2963,24 @@ final class StudioSimulator: NSPanel {
     /// Widgets draw themselves as tiles while this is on.
     var showsTiles: Bool { usesPieces }
 
-    /// Room for the pieces, their shadow and the strip beside the camera.
-    static func piecesFrame(for geometry: NotchGeometry, preferred: CGFloat) -> NSRect {
+    /// Room for the pieces and the camera above them.
+    static func piecesFrame(for geometry: NotchGeometry, preferred: CGFloat, attached: Bool) -> NSRect {
         let screen = geometry.screenFrame
         let width = floor(min(preferred + 24, screen.width - 24) / 2) * 2
         let top = max(24, geometry.notchHeight)
-        let height = top + NotchPieceLayout.topGap + NotchPieceLayout.height
+        let height = top + NotchPieceLayout.topGap(attached: attached) + NotchPieceLayout.height
         return NSRect(x: screen.midX - width / 2, y: screen.maxY - height, width: width, height: height)
     }
 
-    static func piecesCanvasFrame(for geometry: NotchGeometry, preferred: CGFloat) -> NSRect {
-        let frame = piecesFrame(for: geometry, preferred: preferred)
+    static func piecesCanvasFrame(for geometry: NotchGeometry, preferred: CGFloat, attached: Bool) -> NSRect {
+        let frame = piecesFrame(for: geometry, preferred: preferred, attached: attached)
         let extra = NotchPieceLayout.trayHeight - NotchPieceLayout.height + NotchPieceLayout.bottomMargin
         return NSRect(x: frame.minX - NotchPieceLayout.sideMargin, y: frame.minY - extra,
                       width: frame.width + NotchPieceLayout.sideMargin * 2, height: frame.height + extra)
     }
 
-    /// The camera opens everything. Live wings answer for themselves, so the
-    /// camera's own area narrows to make way for them.
-    private func restingHotzone(for geometry: NotchGeometry) -> NSRect {
-        let zone = Self.notchHotzoneFrame(for: geometry)
-        guard isShowingPieces, pieces.wings.live.left != nil || pieces.wings.live.right != nil else { return zone }
-        return zone.insetBy(dx: 18, dy: 0)
-    }
-
     private func piecesPoint(_ screenPoint: NSPoint) -> NSPoint {
         pieces.convert(convertPoint(fromScreen: screenPoint), from: nil)
-    }
-
-    /// Widgets in the order they appear. Read from the views on show, because this
-    /// also runs while the controller is still starting up.
-    private var liveCandidates: [CustomButtonTouchBarItem] {
-        (leftWingItems + rightWingItems).compactMap { $0 as? CustomButtonTouchBarItem }
-            + rowViews.compactMap { (($0 as? CustomHeightButton)?.cell as? CustomButtonCell)?.parentItem }
     }
 
     private var rowViews: [NSView] {
@@ -2919,21 +2993,23 @@ final class StudioSimulator: NSPanel {
     }
 
     private func preparePieces(for geometry: NotchGeometry, style: NotchBackdropView.VisualStyle) {
-        let canvas = Self.piecesCanvasFrame(for: geometry, preferred: preferredWidth)
+        let canvas = Self.piecesCanvasFrame(for: geometry, preferred: preferredWidth, attached: style == .attachedNotch)
         if frame != canvas { setFrame(canvas, display: false) }
         isShowingPieces = true
         contentContainer.isHidden = true
         pieces.isHidden = false
         pieces.frame = surface.bounds
-        surface.drawsWings = true
-        surface.cameraWidth = geometry.notchWidth
         pieces.metrics = .init(cameraWidth: geometry.notchWidth, menuHeight: max(24, geometry.notchHeight),
                                hasCamera: style == .attachedNotch,
                                limit: canvas.width - NotchPieceLayout.sideMargin * 2)
         pieces.emptyPieces = !heldOpenForStudio ? [] : TouchBarController.shared.previewsGroup ? [1] : [0, 1, 2]
         pieces.slides = heldOpenForStudio
         pieces.mount(left: leftWingItems, in: leftWingContainer, right: rightWingItems, in: rightWingContainer, row: row)
-        if style == .attachedNotch { menuBarRoom.update(for: geometry) }
+        // Open or closed, all there is above the pieces is the camera.
+        let camera = localRect(fromScreenRect: Self.notchCollapsedFrame(for: geometry, style: style), in: canvas)
+        if surface.currentShapeRect != camera || surface.visualStyle != style || surface.isNotchExpanded {
+            surface.setShapeRect(camera, style: style, expanded: false, animated: false)
+        }
     }
 
     private func layoutPieces() {
@@ -2941,27 +3017,21 @@ final class StudioSimulator: NSPanel {
         let geometry = NotchGeometry.current(for: screen)
         preparePieces(for: geometry, style: resolvedNotchVisualStyle(for: geometry))
         pieces.layoutPieces()
-        updateWings(animated: false)
     }
 
     /// Classic and the bottom bar take the widgets back.
     private func leavePieces() {
         guard isShowingPieces else { return }
         isShowingPieces = false
-        watchMenuBar(false)
-        closePeek(animated: false)
         pieces.setMode(.closed, animated: false)
         pieces.unmount()
         pieces.isHidden = true
-        surface.drawsWings = false
-        surface.wingReach = (0, 0)
         (row as? StudioPositionedView)?.tileFrames = nil
         for container in [leftWingContainer, rightWingContainer] { contentContainer.addSubview(container) }
         if let row, row.superview == nil || !row.isDescendant(of: contentContainer), host == nil { contentContainer.addSubview(row) }
     }
 
     private func presentPieces(_ geometry: NotchGeometry, style: NotchBackdropView.VisualStyle, animated: Bool, greets: Bool) {
-        closePeek(animated: false, keepsPiece: animated)
         preparePieces(for: geometry, style: style)
         surface.setDwellAccentVisible(false, in: surface.currentShapeRect)
         orderFrontRegardless()
@@ -2969,7 +3039,6 @@ final class StudioSimulator: NSPanel {
         if greets { for case let profile as NotchProfileBarItem in leftWingItems + rightWingItems { profile.greet() } }
         NotificationCenter.default.post(name: Notification.Name("StudioSimulatorDidOpen"), object: self)
         pieces.setMode(wantsTray ? .tray : .open, animated: animated)
-        updateWings(animated: animated)
         updatePassThrough(at: NSEvent.mouseLocation)
     }
 
@@ -2977,219 +3046,41 @@ final class StudioSimulator: NSPanel {
         guard isShowingPieces, isNotchOpen, !heldOpenForStudio else { return }
         wantsTray = true
         pieces.setMode(.tray, animated: true)
-        updateWings(animated: true)
-        reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+        reevaluateAutoCollapse(for: pointerLocation())
     }
 
     private func closeShelfTray() {
         wantsTray = false
         pieces.setMode(.open, animated: true)
-        updateWings(animated: true)
     }
 
     /// Several readouts often change together, so the notch settles once for all of them.
     func readoutDidChange() {
-        guard isShowingPieces, !readoutPending else { return }
+        // A closed notch shows nothing, and opening it lays everything out afresh.
+        guard isShowingPieces, isNotchOpen, !readoutPending else { return }
         readoutPending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.readoutPending = false
-            guard self.isShowingPieces, self.isVisible else { return }
+            guard self.isShowingPieces, self.isNotchOpen, self.isVisible else { return }
             self.pieces.relayoutIfNeeded()
-            self.updateWings(animated: true)
         }
     }
 
     func tileHoverChanged(_ item: CustomButtonTouchBarItem?, on button: NSView) {
         guard isShowingPieces else { return }
-        if let item, !item.isBesideCamera { pieces.showLabel(for: item.notchReadout, under: button) } else { pieces.hideLabel() }
+        if let item { pieces.showLabel(for: item.notchReadout, under: button) } else { pieces.hideLabel() }
     }
     func showTileLabel(for readout: NotchReadout, under view: NSView) {
         if isShowingPieces { pieces.showLabel(for: readout, under: view) }
     }
     func hideTileLabel() { pieces.hideLabel() }
 
-    // MARK: The strip beside the camera
-
-    /// Music sits on the left. The most pressing other thing sits on the right.
-    static func chooseLive(_ readouts: [NotchReadout]) -> (left: Int?, right: Int?) {
-        let live = readouts.indices.filter { readouts[$0].live != .none }
-            .sorted { readouts[$0].live.rawValue == readouts[$1].live.rawValue ? $0 < $1 : readouts[$0].live.rawValue > readouts[$1].live.rawValue }
-        let music = live.first { readouts[$0].live == .music }
-        let others = live.filter { readouts[$0].live != .music }
-        return (music ?? others.dropFirst().first, others.first)
-    }
-
-    /// The same item on both sides means they show it together.
-    private var liveItems: (left: CustomButtonTouchBarItem?, right: CustomButtonTouchBarItem?) {
-        let items = liveCandidates
-        let chosen = Self.chooseLive(items.map(\.notchReadout))
-        let live = (left: chosen.left.map { items[$0] }, right: chosen.right.map { items[$0] })
-        guard let first = live.left ?? live.right else { return live }
-        // Menu bar icons can come right up to the camera. Then only the left has room for anything.
-        if Self.evenReach(menuBarRoom.free) == 0 { return (first, nil) }
-        return live.left == nil || live.right == nil ? (first, first) : live
-    }
-
-    /// Icons come and go without telling anyone, so look again now and then while a wing is out.
-    private func watchMenuBar(_ watches: Bool) {
-        guard watches != (menuBarTimer != nil) else { return }
-        menuBarTimer?.invalidate()
-        menuBarTimer = !watches ? nil : Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            guard let self, self.isShowingPieces, let screen = self.validActiveScreen() else { return }
-            self.menuBarRoom.update(for: NotchGeometry.current(for: screen))
-        }
-        menuBarTimer?.tolerance = 1
-        // Whatever was measured before the wing came out may be old by now.
-        if watches { menuBarTimer?.fire() }
-    }
-
-    private func refreshRestingWings() {
-        guard isShowingPieces else { return }
-        updateFullScreenState()
-        if let screen = validActiveScreen() { menuBarRoom.update(for: NotchGeometry.current(for: screen)) }
-        // Moving between spaces takes a moment to settle.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.updateFullScreenState() }
-    }
-
-    private func updateFullScreenState() {
-        guard isShowingPieces, let screen = validActiveScreen() else { return }
-        let covered = Self.isFullScreenActive(on: screen)
-        guard covered != isCoveredByFullScreen else { return }
-        isCoveredByFullScreen = covered
-        updateWings(animated: true)
-    }
-
-    /// Both sides are as wide as the one with less room, so the notch stays even.
-    static func evenReach(_ free: (left: CGFloat, right: CGFloat), limit: CGFloat = NotchPieceLayout.wingWidth) -> CGFloat {
-        let room = floor(min(free.left, free.right, limit))
-        return room >= NotchWingsView.leastReach ? room : 0
-    }
-
-    /// A wing on its own is as wide as the menu bar allows, or not there at all.
-    static func wingReach(free: CGFloat, least: CGFloat) -> CGFloat {
-        free >= max(least, 44) ? min(NotchPieceLayout.wingWidth, floor(free)) : 0
-    }
-
-    private func updateWings(animated: Bool) {
-        guard isShowingPieces, let screen = validActiveScreen() else { return }
-        let geometry = NotchGeometry.current(for: screen)
-        let style = resolvedNotchVisualStyle(for: geometry)
-        let canvas = notchCanvasFrame(for: geometry, style: style)
-        let camera = localRect(fromScreenRect: Self.notchCollapsedFrame(for: geometry, style: style), in: canvas)
-        guard style == .attachedNotch else {
-            pieces.wings.reach = (0, 0)
-            pieces.wings.live = (nil, nil)
-            if surface.currentShapeRect != camera || surface.visualStyle != style {
-                surface.setShapeRect(camera, style: style, expanded: false, animated: false)
-            }
-            return
-        }
-        let live = liveItems
-        let isShared = live.left != nil && live.left === live.right
-        let even = Self.evenReach(menuBarRoom.free, limit: isShared && !isNotchOpen ? NotchPieceLayout.sharedWingWidth : NotchPieceLayout.wingWidth)
-        let hasRoom = even >= NotchPieceLayout.wingWidth
-        let hidden = isCoveredByFullScreen && !isNotchOpen
-        var reach: (left: CGFloat, right: CGFloat) = (0, 0)
-        if !hidden {
-            if isNotchOpen || even > 0 {
-                if isNotchOpen || live.left != nil { reach = (even, even) }
-            } else if let only = live.left {
-                reach.left = Self.wingReach(free: menuBarRoom.free.left, least: NotchWingsView.leastWidth(for: only.notchReadout))
-            }
-        }
-        if pieces.setRoom(left: hasRoom, right: hasRoom), isNotchOpen { pieces.layoutPieces() }
-        if isNotchOpen {
-            // Everything live has its own tile now. Only a meeting is worth repeating.
-            let next = live.right?.notchReadout
-            pieces.wings.isShared = false
-            pieces.wings.live = (nil, reach.right >= (next.map(NotchWingsView.leastWidth) ?? 0) && reach.right > 0 && !pieces.hasSlot(.right) && next?.live == .meeting ? next : nil)
-        } else {
-            pieces.wings.isShared = isShared && reach.right > 0
-            pieces.wings.live = (reach.left > 0 ? live.left?.notchReadout : nil, reach.right > 0 ? live.right?.notchReadout : nil)
-        }
-        watchMenuBar(MenuBarRoom.isMeasuring && (isNotchOpen || live.left != nil || live.right != nil))
-        if case let .peek(side) = pieces.mode {
-            let item = side == .left ? live.left : live.right
-            if let item, item === peekItem { pieces.updatePeek(item.notchReadout, item: item, side: side) } else { closePeek(animated: animated) }
-        }
-
-        let half = geometry.notchWidth / 2
-        let left = reach.left > 0 ? pieces.bounds.midX - half - reach.left : camera.minX
-        let right = reach.right > 0 ? pieces.bounds.midX + half + reach.right : camera.maxX
-        let target = NSRect(x: left, y: camera.minY, width: right - left, height: camera.height)
-        guard target != surface.currentShapeRect || surface.visualStyle != style || reach != surface.wingReach else { return }
-        surface.wingReach = reach
-        let animates = animated && !Self.reducesMotion && surface.currentShapeRect != .zero
-        if animated && Self.reducesMotion { fadeWithoutMovement() }
-        surface.setShapeRect(target, style: style, expanded: reach.left > 0 || reach.right > 0, animated: animates)
-        pieces.setReach(reach, animated: animates)
-    }
-
-    // MARK: One live piece
-
-    private func updatePeek(at mouse: NSPoint) {
-        guard AppSettings.simulatorTrigger != "hotkey", NSEvent.pressedMouseButtons == 0, isVisible,
-              let screen = NotchGeometry.activeScreen(), screen == validActiveScreen() else { return }
-        updatePassThrough(at: mouse)
-        let point = piecesPoint(mouse)
-        // This runs on every mouse move, so it only looks at what the wings already show.
-        var side = pieces.wingSide(at: point)
-        if side == .left && pieces.wings.live.left == nil || side == .right && pieces.wings.live.right == nil { side = nil }
-        if side != nil, pieces.wings.isShared { side = .left }
-        if case let .peek(current) = pieces.mode, side == nil || side == current {
-            if side == current || pieces.contains(point, margin: 10) {
-                peekCloseTimer?.invalidate()
-                peekCloseTimer = nil
-            } else if peekCloseTimer == nil {
-                peekCloseTimer = Timer.scheduledTimer(withTimeInterval: 0.28, repeats: false) { [weak self] _ in
-                    self?.peekCloseTimer = nil
-                    self?.closePeek(animated: true)
-                }
-            }
-            return
-        }
-        guard let side else {
-            peekTimer?.invalidate()
-            peekTimer = nil
-            return
-        }
-        guard peekTimer == nil else { return }
-        peekTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.peekTimer = nil
-            guard !self.isNotchOpen, self.isShowingPieces,
-                  let now = self.pieces.wingSide(at: self.piecesPoint(NSEvent.mouseLocation)), now == side || self.pieces.wings.isShared else { return }
-            self.showPeek(side)
-        }
-    }
-
-    func showPeek(_ side: NotchWingsView.Side, animated: Bool = true) {
-        let live = liveItems
-        guard isShowingPieces, !isNotchOpen, let item = side == .left ? live.left : live.right else { return }
-        peekCloseTimer?.invalidate()
-        peekCloseTimer = nil
-        peekItem = item
-        pieces.updatePeek(item.notchReadout, item: item, side: side)
-        pieces.setMode(.peek(side), animated: animated)
-    }
-
-    private func closePeek(animated: Bool, keepsPiece: Bool = false) {
-        peekTimer?.invalidate()
-        peekTimer = nil
-        peekCloseTimer?.invalidate()
-        peekCloseTimer = nil
-        peekItem = nil
-        guard case .peek = pieces.mode, !keepsPiece else { return }
-        pieces.setMode(.closed, animated: animated)
-        updatePassThrough(at: NSEvent.mouseLocation)
-    }
-
     // MARK: Clicks between the pieces
 
     private func pointerMovedOverPieces() {
-        guard isShowingPieces else { return }
-        if isNotchOpen { updatePassThrough(at: NSEvent.mouseLocation) } else { updatePeek(at: NSEvent.mouseLocation) }
+        guard isShowingPieces, isNotchOpen else { return }
+        updatePassThrough(at: NSEvent.mouseLocation)
     }
 
     /// The window covers more than the notch. Clicks that miss the notch belong
@@ -3199,12 +3090,8 @@ final class StudioSimulator: NSPanel {
         let takesMouse: Bool
         if trackingButton != nil || directDrag != nil || isCarrying || (isNotchOpen && activeFileDragChangeCount != nil) {
             takesMouse = true
-        } else if isNotchOpen {
-            takesMouse = pieces.contains(piecesPoint(mouse))
-        } else if AppSettings.simulatorTrigger == "hotkey" {
-            takesMouse = false
         } else {
-            takesMouse = pieces.contains(piecesPoint(mouse), includesCamera: false)
+            takesMouse = isNotchOpen && pieces.contains(piecesPoint(mouse))
         }
         if ignoresMouseEvents == takesMouse { ignoresMouseEvents = !takesMouse }
     }
@@ -3509,8 +3396,6 @@ final class StudioSimulator: NSPanel {
             )
         }
         orderOut(nil)
-        watchMenuBar(false)
-        closePeek(animated: false)
         wantsTray = false
         pieces.setMode(.closed, animated: false)
         detachRow()

@@ -13,7 +13,8 @@ import EventKit
 class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
     // Dependencies
     private let scrollView = NSScrollView()
-    private let activity: NSBackgroundActivityScheduler // Update scheduler
+    private var activity: NSBackgroundActivityScheduler? // Update scheduler
+    private let interval: TimeInterval
     private var eventSources: [IUpNextSource] = []
     private var items: [UpNextItem] = []
     private var activeObserver: NSObjectProtocol?
@@ -26,9 +27,10 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
     private var autoResize: Bool = false
 
     private var calendarSource: UpNextCalenderSource?
+    private var reminderSource: UpNextReminderSource?
 
     init(identifier: NSTouchBarItem.Identifier, interval: TimeInterval, from: Double, to: Double, maxToShow: Int, autoResize: Bool) {
-        activity = NSBackgroundActivityScheduler(identifier: "\(identifier.rawValue).updateCheck")
+        self.interval = interval
         pastSearchCutoff = from * 3600
         futureSearchCutoff = to * 3600
         self.maxToShow = max(1, maxToShow)
@@ -40,7 +42,9 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
         let cal = UpNextCalenderSource(updateCallback: refresh)
         self.calendarSource = cal
         self.eventSources.append(cal)
-        self.eventSources.append(UpNextReminderSource(updateCallback: refresh))
+        let reminders = UpNextReminderSource(updateCallback: refresh)
+        self.reminderSource = reminders
+        self.eventSources.append(reminders)
 
         activeObserver = NotificationCenter.default.addObserver(
             forName: BrimActivityGate.didBecomeActiveNotification,
@@ -48,18 +52,35 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
             queue: .main
         ) { [weak self] _ in
             self?.updateView()
+            self?.startUpdates()
         }
+        startUpdates()
+        updateView()
+    }
 
+    /// Runs only while someone can see the events, then starts again when the notch opens.
+    private func startUpdates() {
+        guard activity == nil else { return }
+        let activity = NSBackgroundActivityScheduler(identifier: "\(identifier.rawValue).updateCheck")
         activity.interval = max(15, interval)
         activity.repeats = true
         activity.qualityOfService = .utility
         activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
             if BrimActivityGate.shared.shouldPoll() {
                 self?.updateView()
+            } else {
+                DispatchQueue.main.async { self?.stopUpdates() }
             }
             completion(.finished)
         }
-        updateView()
+        self.activity = activity
+    }
+
+    private func stopUpdates() {
+        // It may have opened again in the meantime.
+        guard !BrimActivityGate.shared.shouldPoll() else { return }
+        activity?.invalidate()
+        activity = nil
     }
 
     required init?(coder _: NSCoder) {
@@ -68,7 +89,7 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
 
     deinit {
         if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
-        activity.invalidate()
+        activity?.invalidate()
         eventSources.removeAll()
         items.removeAll()
     }
@@ -78,30 +99,15 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
             DispatchQueue.main.async { [weak self] in self?.updateView() }
             return
         }
+        // Access can have been turned on or off in System Settings since the last look.
+        calendarSource?.refreshPermission()
+        reminderSource?.refreshPermission()
         let events = getUpcomingEvents().sorted { $0.startDate < $1.startDate }
-        if events.isEmpty, let cal = calendarSource, cal.canRequestPermission {
-            let prompt = CustomButtonTouchBarItem(
-                identifier: NSTouchBarItem.Identifier("\(identifier.rawValue).connectCalendar"),
-                title: " Connect Calendar "
-            )
-            prompt.image = StudioControlStyle.image(
-                "upnext",
-                fallback: NSImage(systemSymbolName: "calendar.badge.plus", accessibilityDescription: "Connect Calendar")
-            )
-            prompt.view.toolTip = "Click to grant Calendar access for Up Next"
-            prompt.actions.append(ItemAction(trigger: .singleTap) { [weak cal] in
-                cal?.requestPermissionOnUserAction()
-            })
-            let stackView = NSStackView(views: [prompt.view])
-            stackView.spacing = 5
-            stackView.orientation = .horizontal
-            items = []
-            connectPromptItem = prompt
-            self.scrollView.documentView = stackView
-            updateSize()
+        if events.isEmpty, let cal = calendarSource {
+            showPrompt(UpNextCalenderSource.emptyState(for: UpNextCalenderSource.authorizationStatus()), for: cal)
             return
         }
-        connectPromptItem = nil
+        promptItem = nil
         items = events.prefix(maxToShow).map { event in
             let item = UpNextItem(event: event)
             item.backgroundColor = getBackgroundColor(event: event)
@@ -114,7 +120,57 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
         updateSize()
     }
 
-    private var connectPromptItem: CustomButtonTouchBarItem?
+    private var promptItem: CustomButtonTouchBarItem?
+
+    /// What stands in for the events: how to get at the calendar, or that nothing is on.
+    private func showPrompt(_ state: UpNextCalenderSource.EmptyState, for cal: UpNextCalenderSource) {
+        let title: String, label: String, tip: String, action: () -> Void
+        switch state {
+        case .notAsked:
+            title = "Connect Calendar"
+            label = title
+            tip = "Click to grant Calendar access for Up Next"
+            action = { [weak cal] in cal?.requestPermissionOnUserAction() }
+        case .accessOff:
+            title = "Turn On Calendar"
+            label = "Calendar access is off. Open Calendar settings"
+            tip = "Calendar access is off. Click to turn it on in System Settings"
+            action = { StudioPermissions.openPrivacySettings("Calendars") }
+        case .noEvents:
+            title = "No upcoming events"
+            label = "No upcoming events. Open Calendar"
+            tip = "Nothing coming up. Click to open Calendar"
+            action = { Self.openApp(UpNextCalenderSource.bundleIdentifier) }
+        }
+        let prompt = CustomButtonTouchBarItem(
+            identifier: NSTouchBarItem.Identifier("\(identifier.rawValue).prompt"),
+            title: " \(title) "
+        )
+        // Without its icon, the empty message fits the widget's usual width.
+        if state != .noEvents {
+            prompt.image = StudioControlStyle.image(
+                "upnext",
+                fallback: NSImage(systemSymbolName: "calendar.badge.plus", accessibilityDescription: label)
+            )
+        }
+        prompt.view.toolTip = tip
+        prompt.view.setAccessibilityLabel(label)
+        prompt.actions.append(ItemAction(trigger: .singleTap, action))
+        let stackView = NSStackView(views: [prompt.view])
+        stackView.spacing = 5
+        stackView.orientation = .horizontal
+        items = []
+        promptItem = prompt
+        scrollView.documentView = stackView
+        updateSize()
+    }
+
+#if STUDIO_SELF_TEST
+    var debugPrompt: CustomButtonTouchBarItem? { promptItem }
+    func debugRefresh() { updateView() }
+    /// Shows a state without giving the widget a real calendar to read.
+    func debugShowPrompt(_ state: UpNextCalenderSource.EmptyState) { calendarSource.map { showPrompt(state, for: $0) } }
+#endif
 
     private func reloadData() {
         let stackView = NSStackView(views: items.compactMap { $0.view })
@@ -168,6 +224,10 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
             bundleIdentifier = UpNextReminderSource.bundleIdentifier
         }
 
+        Self.openApp(bundleIdentifier)
+    }
+
+    private static func openApp(_ bundleIdentifier: String) {
         if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
             NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
         }
@@ -348,21 +408,36 @@ class UpNextCalenderSource: IUpNextSource {
     internal var updateCallback: () -> Void
     private var changeObserver: NSObjectProtocol?
 
+    enum EmptyState { case notAsked, accessOff, noEvents }
+
+    /// Tests stand in for this, so a check reads no real calendar.
+    static var authorizationStatus: () -> EKAuthorizationStatus = { EKEventStore.authorizationStatus(for: .event) }
+
+    /// Reading events needs full access: write-only access, new in macOS 14, isn't enough.
+    static func hasFullAccess(_ status: EKAuthorizationStatus) -> Bool {
+        if #available(macOS 14, *) { return status == .fullAccess }
+        return status == .authorized
+    }
+
+    static func emptyState(for status: EKAuthorizationStatus) -> EmptyState {
+        if status == .notDetermined { return .notAsked }
+        return hasFullAccess(status) ? .noEvents : .accessOff
+    }
+
     required init(updateCallback: @escaping () -> Void = {}) {
         self.updateCallback = updateCallback
-        let status = EKEventStore.authorizationStatus(for: .event)
-        if #available(macOS 14, *) {
-            hasPermission = (status == .fullAccess)
-        } else {
-            hasPermission = (status == .authorized)
-        }
-        if hasPermission {
-            attachStoreIfNeeded()
-        }
+        refreshPermission()
+    }
+
+    func refreshPermission() {
+        let granted = Self.hasFullAccess(Self.authorizationStatus())
+        guard granted != hasPermission else { return }
+        hasPermission = granted
+        if granted { attachStoreIfNeeded() } else { releaseStore() }
     }
 
     var canRequestPermission: Bool {
-        !hasPermission && EKEventStore.authorizationStatus(for: .event) == .notDetermined
+        !hasPermission && Self.authorizationStatus() == .notDetermined
     }
 
     func requestPermissionOnUserAction() {
@@ -446,26 +521,44 @@ final class UpNextReminderSource: IUpNextSource {
     private var cachedReminders: [UpNextEventModel] = []
     private var isFetching = false
 
+    /// Tests stand in for these, so a check reads no real reminders.
+    static var authorizationStatus: () -> EKAuthorizationStatus = { EKEventStore.authorizationStatus(for: .reminder) }
+    static var fetch: (EKEventStore, Date, Date, @escaping ([UpNextEventModel]) -> Void) -> Void =
+        isSelfTestBuild ? { _, _, _, done in done([]) } : { fetchReminders(from: $0, $1, to: $2, done: $3) }
+
     required init(updateCallback: @escaping () -> Void = {}) {
         self.updateCallback = updateCallback
-        let status = EKEventStore.authorizationStatus(for: .reminder)
-        if #available(macOS 14, *) {
-            hasPermission = (status == .fullAccess)
-        } else {
-            hasPermission = (status == .authorized)
-        }
-        guard hasPermission else { return }
+        refreshPermission()
+    }
+
+    /// Only reads the status, so it can never ask for access.
+    func refreshPermission() {
+        let granted = UpNextCalenderSource.hasFullAccess(Self.authorizationStatus())
+        guard granted != hasPermission else { return }
+        hasPermission = granted
+        guard granted else { return releaseStore() }
         let store = EKEventStore()
-        self.eventStore = store
+        eventStore = store
         changeObserver = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
             self?.refreshRemindersCache(dateLowerBounds: Date(timeIntervalSinceNow: -3600), dateUpperBounds: Date(timeIntervalSinceNow: 24 * 3600))
         }
     }
 
-    deinit {
+    private func releaseStore() {
         if let changeObserver {
             NotificationCenter.default.removeObserver(changeObserver)
+            self.changeObserver = nil
         }
+        eventStore = nil
+        cacheLock.lock()
+        cachedReminders = []
+        // A fetch cut off with its store may never answer.
+        isFetching = false
+        cacheLock.unlock()
+    }
+
+    deinit {
+        releaseStore()
     }
 
     func getUpcomingEvents(dateLowerBounds: Date, dateUpperBounds: Date) -> [UpNextEventModel] {
@@ -487,21 +580,8 @@ final class UpNextReminderSource: IUpNextSource {
         isFetching = true
         cacheLock.unlock()
 
-        let calendars = store.calendars(for: .reminder)
-        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: dateLowerBounds, ending: dateUpperBounds, calendars: calendars)
-        store.fetchReminders(matching: predicate) { [weak self] reminders in
+        Self.fetch(store, dateLowerBounds, dateUpperBounds) { [weak self] mapped in
             guard let self else { return }
-            let cal = Calendar.current
-            let mapped: [UpNextEventModel] = (reminders ?? []).compactMap { reminder in
-                guard let components = reminder.dueDateComponents,
-                      let dueDate = cal.date(from: components) else { return nil }
-                let title = (reminder.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                return UpNextEventModel(
-                    title: title.isEmpty ? "Reminder" : title,
-                    startDate: dueDate,
-                    sourceType: .reminders
-                )
-            }
             self.cacheLock.lock()
             let changed = mapped.map(\.title) != self.cachedReminders.map(\.title)
                 || mapped.map(\.startDate) != self.cachedReminders.map(\.startDate)
@@ -513,6 +593,24 @@ final class UpNextReminderSource: IUpNextSource {
                     self?.updateCallback()
                 }
             }
+        }
+    }
+
+    private static func fetchReminders(from store: EKEventStore, _ start: Date, to end: Date, done: @escaping ([UpNextEventModel]) -> Void) {
+        let calendars = store.calendars(for: .reminder)
+        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: start, ending: end, calendars: calendars)
+        store.fetchReminders(matching: predicate) { reminders in
+            let cal = Calendar.current
+            done((reminders ?? []).compactMap { reminder in
+                guard let components = reminder.dueDateComponents,
+                      let dueDate = cal.date(from: components) else { return nil }
+                let title = (reminder.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return UpNextEventModel(
+                    title: title.isEmpty ? "Reminder" : title,
+                    startDate: dueDate,
+                    sourceType: .reminders
+                )
+            })
         }
     }
 }

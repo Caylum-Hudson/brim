@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeSession,normalizeSessionItems,sessionButton,sessionError} from './launchSession.js';
+import {normalizeSession,normalizeSessionItems,sessionButton,sessionError, websiteAddress} from './launchSession.js';
 import {generateJSON,parseJSON,duplicateControl} from './jsonGenerator.js';
 import {workspaceImportError} from './workspaceValidation.js';
 
@@ -159,4 +159,15 @@ test('normalizeSession and normalizeSessionItems tidy whitespace, blank titles a
   assert.equal(child.title,'Session');
   assert.deepEqual(child.actions[0].session,{apps:['com.apple.Safari'],websites:['https://example.org'],shortcut:'Focus'});
   assert.equal(workspaceImportError({version:1,profiles:{default:{items:normalized}}}),null);
+});
+
+test('a website typed without https:// still counts',()=>{
+  for (const [typed,saved] of [['www.apple.com','https://www.apple.com'],[' apple.com/nz?a=1 ','https://apple.com/nz?a=1'],
+    ['docs.example.org:8080','https://docs.example.org:8080'],['http://apple.com','http://apple.com'],['https://apple.com','https://apple.com']]) {
+    assert.equal(websiteAddress(typed),saved);
+    assert.equal(sessionError(normalizeSession({apps:[],websites:[typed],shortcut:''})),null);
+  }
+  for (const typed of ['javascript:alert(1)','file:///tmp/a','user@example.com','user:pass@example.org','apple','not a site.com','']) {
+    assert.equal(websiteAddress(typed),typed);
+  }
 });

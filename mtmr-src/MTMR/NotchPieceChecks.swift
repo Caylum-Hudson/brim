@@ -4,11 +4,7 @@ import Cocoa
 /// Pictures and checks for the notch in pieces, with made-up widget values so
 /// every run looks the same.
 enum NotchPieceChecks {
-    private final class SampleItem: CustomButtonTouchBarItem, NotchTransport {
-        private(set) var presses: [String] = []
-        func previousTrack() { presses.append("previous") }
-        func playPause() { presses.append("play") }
-        func nextTrack() { presses.append("next") }
+    private final class SampleItem: CustomButtonTouchBarItem {
         var sample: NotchReadout { didSet { noteReadoutChanged() } }
         init(_ id: String, _ sample: NotchReadout) {
             self.sample = sample
@@ -18,9 +14,9 @@ enum NotchPieceChecks {
         override var notchReadout: NotchReadout { sample }
     }
 
-    private static func readout(_ type: ItemType, _ kind: NotchReadout.Kind, name: String? = nil, detail: String? = nil, live: NotchReadout.Live = .none) -> NotchReadout {
+    private static func readout(_ type: ItemType, _ kind: NotchReadout.Kind, name: String? = nil, detail: String? = nil) -> NotchReadout {
         let identity = type.notchIdentity
-        return NotchReadout(symbol: identity.symbol, image: nil, name: name ?? identity.name, tint: identity.tint, kind: kind, detail: detail, live: live)
+        return NotchReadout(symbol: identity.symbol, image: nil, name: name ?? identity.name, tint: identity.tint, kind: kind, detail: detail)
     }
 
     private static let artwork = NSImage(size: NSSize(width: 200, height: 200), flipped: false) { rect in
@@ -40,9 +36,9 @@ enum NotchPieceChecks {
 
     private static func music(playing: Bool = true) -> NotchReadout {
         readout(.music(interval: 5, disableMarquee: false), .media(title: "Midnight City", artist: "M83", artwork: artwork, progress: 0.42, isPlaying: playing),
-                detail: "Midnight City · M83", live: playing ? .music : .none)
+                detail: "Midnight City · M83")
     }
-    private static let timer = readout(.pomodoro(workTime: 1500, restTime: 300), .gauge(value: "17:42", progress: 0.71), detail: "Time to focus", live: .timer)
+    private static let timer = readout(.pomodoro(workTime: 1500, restTime: 300), .gauge(value: "17:42", progress: 0.71), detail: "Time to focus")
 
     private struct Scene {
         let left: [NSTouchBarItem]
@@ -62,7 +58,6 @@ enum NotchPieceChecks {
             SampleItem("\(name).pin", readout(.notchPin, .toggle(isOn: false), detail: "Keep the notch open")),
             SampleItem("\(name).mirror", readout(.notchMirror, .action)),
         ]
-        // The slot beside the camera goes by type, so use the real profile widget.
         let profile = NotchProfileBarItem(identifier: .init("pieces.\(name).realProfile"))
         profile.notchIdentity = ItemType.notchProfile.notchIdentity
         left[0] = profile
@@ -77,7 +72,8 @@ enum NotchPieceChecks {
             right = [shelf]
         case "song": add("music", music())
         case "timer": add("timer", timer)
-        case "awake": add("awake", readout(.notchKeepAwake, .toggle(isOn: true), detail: "Until you turn it off", live: .awake))
+        case "awake": add("awake", readout(.notchKeepAwake, .toggle(isOn: true), detail: "Until you turn it off"))
+        case "soon": add("meeting", readout(.notchMeetingMode, .value("in 3 min"), name: "Biology", detail: "Biology seminar, 11:00"))
         case "crowded":
             add("music", music())
             for (index, title) in ["Notion", "Lectures", "Canvas", "Zotero", "Lamp"].enumerated() {
@@ -119,6 +115,56 @@ enum NotchPieceChecks {
             return CGRect(x: x, y: 0, width: view is NSStackView ? 340 : 84, height: 30)
         }
         return Scene(left: left, row: StudioPositionedView(views: views, frames: frames, frameProvider: { _ in frames }), right: right, retained: items)
+    }
+
+    /// What clicking Add gives for fourteen widgets picked in a jumbled order (weather, AirDrop, Mute,
+    /// Battery, Clipboard, Music, Clock, Keep Awake, Pin, System Monitor, File Shelf, Focus Timer,
+    /// App Mixer, Capture area), as notchSnap.js and notchColumns.js arrange them. `true` keeps a whole place.
+    private static let added: [[(String, Bool)]] = [
+        [("notchProfile", false), ("notchPin", false), ("music", false), ("notchAppVolume", false), ("mute", false)],
+        [("notchKeepAwake", false), ("pomodoro", false), ("timeButton", false), ("weather", false), ("captureArea", false), ("systemMonitor", false), ("battery", false)],
+        [("notchFileShelf", false), ("notchAirDrop", false), ("notchClipboard", false)],
+    ]
+
+    private static func addedScene() -> Scene {
+        let samples: [String: NotchReadout] = [
+            "weather": readout(.weather(interval: 600, units: "", api_key: "", icon_type: "", city: ""), .value("19°"), detail: "Partly cloudy"),
+            "mute": NotchReadout(symbol: "speaker.wave.2.fill", image: nil, name: "Mute", tint: .accent, kind: .toggle(isOn: false), detail: nil),
+            "battery": readout(.battery, .gauge(value: "82", progress: 0.82)),
+            "notchClipboard": readout(.notchClipboard, .value("24"), detail: "Last copied: Lecture notes"),
+            "music": music(),
+            "timeButton": readout(.timeButton(formatTemplate: "HH:mm", timeZone: nil, locale: nil), .value("10:24"), detail: "Friday 25 December"),
+            "notchKeepAwake": readout(.notchKeepAwake, .toggle(isOn: false)),
+            "notchPin": readout(.notchPin, .toggle(isOn: false), detail: "Keep the notch open"),
+            "systemMonitor": readout(.systemMonitor(metrics: []), .gauges([.init(symbol: "cpu.fill", name: "CPU", value: "23", progress: 0.23),
+                                                                           .init(symbol: "memorychip.fill", name: "Memory", value: "64", progress: 0.64),
+                                                                           .init(symbol: "display", name: "GPU", value: "12", progress: 0.12)])),
+            "pomodoro": timer,
+            "notchAppVolume": readout(.notchAppVolume, .gauge(value: "45", progress: 0.45)),
+            "captureArea": NotchReadout(symbol: "camera.viewfinder", image: nil, name: "Capture area", tint: .accent, kind: .action, detail: nil),
+        ]
+        var items: [NSTouchBarItem] = []
+        let zones = added.map { zone in
+            zone.map { name, alone -> NSTouchBarItem in
+                let id = NSTouchBarItem.Identifier("pieces.added.\(name)")
+                let item: NSTouchBarItem
+                switch name {
+                case "notchProfile":
+                    let profile = NotchProfileBarItem(identifier: id)
+                    profile.notchIdentity = ItemType.notchProfile.notchIdentity
+                    item = profile
+                case "notchFileShelf": item = NotchFileShelfBarItem(identifier: id)
+                case "notchAirDrop": item = NotchAirDropBarItem(identifier: id)
+                default: item = SampleItem("added.\(name)", samples[name]!)
+                }
+                item.view!.notchKeepsPlace = alone
+                items.append(item)
+                return item
+            }
+        }
+        let views = zones[1].map { $0.view! }
+        let frames = views.indices.map { CGRect(x: CGFloat($0) * 90, y: 0, width: 84, height: 30) }
+        return Scene(left: zones[0], row: StudioPositionedView(views: views, frames: frames, frameProvider: { _ in frames }), right: zones[2], retained: items)
     }
 
     private static func sampleFiles() -> [NotchShelfItem] {
@@ -170,7 +216,6 @@ enum NotchPieceChecks {
 
     private static func withPanel(_ body: (StudioSimulator) -> Void) {
         _ = NSApplication.shared
-        MenuBarRoom.isMeasuring = false
         let defaults = UserDefaults.standard
         let keys = ["nz.caylum.touchbarstudio.notchLook", "nz.caylum.touchbarstudio.simulatorNotchStyle", "nz.caylum.touchbarstudio.simulatorTrigger", "studio.simulatorWidth"]
         let saved = keys.map { defaults.object(forKey: $0) }
@@ -191,7 +236,7 @@ enum NotchPieceChecks {
         body(panel)
     }
 
-    /// Sizes, order, sharing of room, the live strip and clicks.
+    /// Sizes, order, sharing of room, a closed notch that shows nothing, and clicks.
     static func run() {
         let mini = NotchTile.Size(ideal: 80, minimum: 60, isMini: true), full = NotchTile.Size(ideal: 120, minimum: 90)
         precondition(NotchPieceLayout.columns([mini, mini, full, mini, full, mini, mini, mini]) == [[0, 1], [2], [3], [4], [5, 6], [7]],
@@ -205,38 +250,11 @@ enum NotchPieceChecks {
         let packed = NotchPieceLayout.fit([[full], Array(repeating: full, count: 20), [full]], available: 800)
         precondition(packed.widths[0] == 90 && packed.widths[2] == 90 && packed.widths.reduce(0, +) + 46 <= 800, "Only the longest piece scrolls: \(packed)")
 
-        let song = music(), awake = readout(.notchKeepAwake, .toggle(isOn: true), live: .awake), idle = readout(.battery, .gauge(value: "82", progress: 0.82))
-        precondition(StudioSimulator.chooseLive([idle, timer, song, awake]) == (2, 1))
-        precondition(StudioSimulator.chooseLive([awake, idle, timer]) == (0, 2))
-        precondition(StudioSimulator.chooseLive([idle]) == (nil, nil))
-
-        // Menu bar icons always win: a wing narrows down to its reading, then gives way.
-        let least = NotchWingsView.leastWidth(for: timer)
-        precondition(least > 60 && least < 110)
-        precondition(StudioSimulator.wingReach(free: 400, least: least) == NotchPieceLayout.wingWidth)
-        precondition(StudioSimulator.wingReach(free: least + 6.5, least: least) == floor(least + 6.5) && StudioSimulator.wingReach(free: least - 1, least: least) == 0)
-        // Both sides are always the same, however lopsided the room for them is.
-        precondition(StudioSimulator.evenReach((300, 24.5)) == 24 && StudioSimulator.evenReach((24.5, 300)) == 24)
-        precondition(StudioSimulator.evenReach((400, 400)) == NotchPieceLayout.wingWidth && StudioSimulator.evenReach((400, 10)) == 0)
-        precondition(["17:42", "0:45", "1:05:00", "in 12 min", "Keep Awake"].map(NotchWingsView.shortText) == ["17m", "45s", "1h", "12m", nil])
-        let screens = [NSRect(x: 0, y: 0, width: 1512, height: 982), NSRect(x: 1512, y: 0, width: 1920, height: 1080)]
-        precondition(MenuBarRoom.iconsWidth([CGRect(x: 947, y: 0, width: 30, height: 30), CGRect(x: 1400, y: 0, width: 30, height: 30)], screens: screens) == 565)
-        precondition(MenuBarRoom.iconsWidth([CGRect(x: 3000, y: 0, width: 30, height: 30)], screens: screens) == 432, "The same icons, seen on the other screen")
-        precondition(MenuBarRoom.iconsWidth([], screens: screens) == 0)
-        // Menus count too, on either side of the camera and whichever screen reports them.
-        let camera = (left: CGFloat(663), right: CGFloat(849))
-        func beside(_ menus: [(CGFloat, CGFloat)]) -> [CGFloat] {
-            let free = MenuBarRoom.beside(camera, menus: menus.map { CGRect(x: $0.0, y: 0, width: $0.1, height: 30) }, screen: screens[0], screens: screens)
-            return [free.left, free.right]
-        }
-        precondition(beside([(0, 40), (40, 460)]) == [163, .greatestFiniteMagnitude])
-        precondition(beside([(40, 560), (849, 70), (919, 60)]) == [63, 0], "A long menu bar carries on right of the camera")
-        precondition(beside([(1552, 460)]) == [163, .greatestFiniteMagnitude], "The same menus, seen on the other screen")
-        precondition(beside([(1552, 460), (2012, 300)]) == [163, 0])
-        let stacked = MenuBarRoom.fromTop([NSRect(x: 0, y: 0, width: 1512, height: 982), NSRect(x: 0, y: 982, width: 1920, height: 1080)])
-        precondition(stacked[1] == NSRect(x: 0, y: -1080, width: 1920, height: 1080), "A screen above the main one starts above zero")
-        precondition(MenuBarRoom.iconsWidth([CGRect(x: 1400, y: -1080, width: 30, height: 30)], screens: stacked) == 520)
+        checkColumns()
         checkCarrying()
+        checkHeight()
+        checkPlacement()
+        checkShelfStaysOpen()
 
         withPanel { panel in
             for look in [NotchLook.dials, .blocks] {
@@ -271,36 +289,47 @@ enum NotchPieceChecks {
                 precondition(sample.view.accessibilityLabel() == "Music" && (sample.view.accessibilityValue() as? String) == "Midnight City by M83")
 
                 panel.collapseNotch(animated: false)
-                panel.showPeek(.left, animated: false)
                 settle(panel)
-                var buttons: [NSButton] = []
-                func collect(_ view: NSView) {
-                    if let peek = view as? NotchPeekView { buttons = peek.subviews.compactMap { $0 as? NSButton } }
-                    view.subviews.forEach(collect)
-                }
-                collect(panel.contentView!)
-                precondition(!panel.isNotchOpen && buttons.count == 3, "Pointing at the song drops one piece and leaves the rest closed")
-                buttons.forEach { $0.performClick(nil) }
-                precondition(sample.presses == ["previous", "play", "next"])
+                checkClosed(panel, sample: sample)
                 withExtendedLifetime(scene.retained) {}
             }
-            // One live thing is shared by both sides, and the card it drops sits between them.
-            defer { MenuBarRoom.assumed = (.greatestFiniteMagnitude, .greatestFiniteMagnitude) }
-            for right in [CGFloat.greatestFiniteMagnitude, 60, 24.5, 5] {
-                MenuBarRoom.assumed = (300, right)
+            // Whatever is running, nothing is drawn beside the camera and the menu bar there stays clickable.
+            for name in ["song", "timer", "awake", "soon"] {
                 AppSettings.notchLook = NotchLook.dials.rawValue
-                let song = Self.scene("song")
-                panel.setWingItems(left: song.left, right: song.right)
-                panel.show(song.row, keepStrip: false)
+                let scene = Self.scene(name)
+                panel.setWingItems(left: scene.left, right: scene.right)
+                panel.show(scene.row, keepStrip: false)
                 panel.expandNotch(animated: false)
-                let wings = panel.pieces.wings
-                precondition(wings.reach.left == wings.reach.right, "\(wings.reach)")
+                settle(panel)
+                let pieces = panel.pieces
+                let top = pieces.bounds.height - pieces.metrics.menuHeight
+                precondition(pieces.subviews.allSatisfy { $0.isHidden || $0.frame.maxY <= top }, "Everything opens below the menu bar")
+                precondition(scene.left.allSatisfy { $0.view!.isDescendant(of: pieces.left) }, "The layout's name is a tile like any other")
+                let beside = NSPoint(x: pieces.bounds.midX - pieces.metrics.cameraWidth / 2 - 30, y: top + 12)
+                precondition(!pieces.contains(beside) && !pieces.contains(NSPoint(x: pieces.bounds.width - beside.x, y: beside.y)))
+                if pieces.metrics.hasCamera { precondition(pieces.contains(NSPoint(x: pieces.bounds.midX, y: top + 12))) }
                 panel.collapseNotch(animated: false)
-                if right < 20 { precondition(wings.reach.left > 100 && wings.reach.right == 0 && !wings.isShared); continue }
-                precondition(wings.isShared && wings.reach.left == wings.reach.right && wings.reach.right <= right && wings.reach.right > 0, "\(wings.reach)")
-                withExtendedLifetime(song.retained) {}
+                checkClosed(panel, sample: scene.retained[0] as! SampleItem)
+                withExtendedLifetime(scene.retained) {}
             }
-            MenuBarRoom.assumed = (.greatestFiniteMagnitude, .greatestFiniteMagnitude)
+            // Stats stop completely while the notch is closed, and start again with it.
+            if !StudioHardware.hasPhysicalTouchBar {
+                func waits(until isSampling: Bool) -> Bool {
+                    let limit = Date().addingTimeInterval(4)
+                    while SystemMetrics.isSampling != isSampling, Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+                    return SystemMetrics.isSampling == isSampling
+                }
+                _ = BrimActivityGate.shared
+                panel.expandNotch(animated: false)
+                SystemMetrics.startMonitoring(.ram)
+                precondition(waits(until: true))
+                panel.collapseNotch(animated: false)
+                precondition(waits(until: false), "A closed notch must not keep reading stats")
+                panel.expandNotch(animated: false)
+                precondition(waits(until: true), "Opening the notch must start the stats again")
+                SystemMetrics.stopMonitoring(.ram)
+                precondition(waits(until: false))
+            }
             // Going back to Classic must hand every widget back at its own size.
             let scene = Self.scene("classic")
             panel.setWingItems(left: scene.left, right: scene.right)
@@ -316,6 +345,19 @@ enum NotchPieceChecks {
         print("PASS: notch pieces share room, keep tiles apart and below the menu bar, pass clicks through and hand widgets back to Classic.")
     }
 
+    /// Whatever is playing or running, a closed notch shows nothing, lets every click through and has nothing left to do.
+    private static func checkClosed(_ panel: StudioSimulator, sample: SampleItem) {
+        let closed = panel.frame
+        sample.sample.detail = "Changed while the notch is closed"
+        settle(panel)
+        let pieces = panel.pieces
+        precondition(!panel.isNotchOpen && pieces.mode == .closed && pieces.coveredFrames.isEmpty)
+        precondition(pieces.subviews.allSatisfy { $0.isHidden }, "Everything is put away")
+        precondition(panel.ignoresMouseEvents && panel.frame == closed, "A closed notch does no work and takes no clicks")
+        func animations(_ layer: CALayer) -> [String] { (layer.animationKeys() ?? []) + (layer.sublayers ?? []).flatMap(animations) }
+        precondition(animations(panel.contentView!.layer!).isEmpty, "Nothing keeps moving: \(animations(panel.contentView!.layer!))")
+    }
+
     private static func widget(_ type: String, _ id: String, _ zone: String? = nil, _ extra: [String: Any] = [:]) -> [String: Any] {
         var item: [String: Any] = ["type": type, "studioId": id]
         if let zone { item["notchZone"] = zone }
@@ -328,13 +370,11 @@ enum NotchPieceChecks {
         let before = controller.jsonItems
         AppSettings.enableSimulatorForSessionOnly()
         AppSettings.setSimulatorModeForSessionOnly("notch")
-        let measures = MenuBarRoom.isMeasuring
         // Put back exactly, so a setting nobody chose stays unset.
         let keys = ["nz.caylum.touchbarstudio.notchLook", "nz.caylum.touchbarstudio.simulatorNotchStyle"]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
         AppSettings.simulatorNotchStyle = "notch"
         AppSettings.notchLook = look.rawValue
-        MenuBarRoom.isMeasuring = false
         controller.createAndUpdatePreset(newJsonItems: try! JSONSerialization.data(withJSONObject: layout).barItemDefinitions()!)
         let panel = controller.editorNotch!
         panel.alphaValue = 0
@@ -343,7 +383,6 @@ enum NotchPieceChecks {
             controller.endEditorPreview()
             controller.clearSimulatorIfPresent()
             for (key, value) in zip(keys, saved) { if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) } }
-            MenuBarRoom.isMeasuring = measures
             AppSettings.setSimulatorModeForSessionOnly("bottom")
             controller.createAndUpdatePreset(newJsonItems: before)
             controller.clearSimulatorIfPresent()
@@ -378,8 +417,8 @@ enum NotchPieceChecks {
         precondition(order("pin", "battery", "dark", "sleep", "group", "airdrop"),
                      "\(["pin", "battery", "dark", "sleep", "group", "airdrop"].map { ($0, panel.tileCenter($0)) })")
 
-        // New: snaps in beside AirDrop however far along the notch the mouse is.
-        let away = NSPoint(x: center("battery").x, y: panel.frame.minY - 400), near = center("battery")
+        // New: snaps in beside AirDrop however far along the notch the mouse is, until it is over the pieces.
+        let away = NSPoint(x: center("battery").x, y: panel.frame.minY - 400), near = below(panel, x: center("battery").x)
         let airDropBefore = center("airdrop")
         precondition(panel.pickUp(id: "shelf", item: shelf, name: "File Shelf", symbol: "tray", home: ["zone": "rightWing", "beforeId": "airdrop"], groups: ["group"], at: away))
         precondition(pieces.gap == nil && pieces.right.isWelcoming, "Its section lights up before it gets there")
@@ -387,6 +426,11 @@ enum NotchPieceChecks {
         precondition(pieces.gap?.zone == 2 && pieces.gap?.index == 0 && center("airdrop").x > airDropBefore.x, "Its own section opens up for it")
         panel.moveCarry(to: away)
         precondition(pieces.gap == nil, "Moving away closes the gap again")
+        panel.moveCarry(to: center("battery"))
+        precondition(pieces.gap?.zone == 1 && pieces.spotOutline != nil, "Over the pieces it goes where it is held: \(String(describing: pieces.gap))")
+        panel.moveCarry(to: near)
+        precondition(pieces.gap?.zone == 2, "Off them again, its own section takes it back")
+        panel.moveCarry(to: away)
         panel.moveCarry(to: center("group"))
         let groupSpot = center("group")
         precondition(pieces.gap == nil && panel.putDown(at: groupSpot) == .group("group"), "Held over a group, it goes in there instead")
@@ -500,10 +544,33 @@ enum NotchPieceChecks {
         let far = pieces.plannedFrame(of: "far")!
         precondition(far.minX > pieces.middle.frame.maxX && pieces.group(at: NSPoint(x: far.midX, y: far.midY), among: ["far"]) == nil, "A group out of sight takes no drops")
         precondition(panel.pickUp(id: "last", item: widget("sleep", "last"), name: "Sleep", symbol: "moon", home: ["zone": "bar"], groups: ["far"], at: away))
-        panel.moveCarry(to: center("airdrop"))
+        panel.moveCarry(to: below(panel, x: center("airdrop").x))
         wait(0.8)
         precondition(pieces.middle.frame.contains(NSPoint(x: pieces.gapFrame!.midX, y: pieces.gapFrame!.midY)), "The place it will land has scrolled into view: \(pieces.gapFrame!) in \(pieces.middle.frame), scrolled \(pieces.middle.offset) of \(pieces.middle.scrollRoom), \(String(describing: pieces.gap))")
         panel.cancelCarry()
+
+        // Settings holds the notch too, so each look and shape shows at once, with the same widgets.
+        precondition(controller.previewEditorLayout(moved, persistent: true))
+        let screen = NotchGeometry.activeScreen()!
+        var bottoms: [CGFloat] = []
+        for (look, shape) in [(NotchLook.blocks, "notch"), (.classic, "notch"), (.classic, "pill"), (.dials, "pill"), (.dials, "notch")] {
+            let looks = NotchLook.current != look
+            AppSettings.notchLook = look.rawValue
+            AppSettings.simulatorNotchStyle = shape
+            controller.applySimulatorPreferences()
+            if looks { controller.showLook() }
+            wait(0.5)
+            precondition(panel.heldOpenForStudio && panel.isNotchOpen && controller.isPreviewingEditorLayout, "\(look) \(shape) closed the notch")
+            precondition(pieces.isHidden == (look == .classic))
+            let tile = controller.itemView(forStudioId: "dark")!
+            precondition(tile.window === panel && !tile.isHiddenOrHasHiddenAncestor && tile.bounds.width > 20, "\(look) \(shape) lost a widget: \(tile.frame)")
+            if look != .classic {
+                precondition(tile.bounds.height >= NotchTile.miniHeight && pieces.middle.radius == NotchPieceLayout.radius(attached: shape == "notch"))
+                bottoms.append(panel.frame.minY + pieces.middle.frame.minY)
+            }
+            precondition(panel.expandedNotchBottomY(for: screen) < screen.frame.maxY - 60)
+        }
+        precondition(bottoms[1] < bottoms[0] && bottoms[2] == bottoms[0], "A floating pill hangs lower: \(bottoms)")
 
         // Inside a group there is one row and nothing on the sides.
         precondition(controller.previewEditorLayout([widget("sleep", "inner")], persistent: true, isGroup: true))
@@ -511,6 +578,483 @@ enum NotchPieceChecks {
         precondition(controller.previewEditorLayout([], persistent: true, isGroup: true) && panel.isVisible && panel.heldOpenForStudio && pieces.middle.frame.width > 0,
                      "An empty group is still a place to drop things")
         print("PASS: widgets snap into their section, make room, land, go into groups, move along the notch and come off it.")
+    }
+
+    /// Small widgets stack two high. Held in the middle of a place, one takes the whole height there.
+    private static func checkHeight() {
+        func button(_ id: String, _ title: String) -> [String: Any] { widget("staticButton", id, nil, ["title": title]) }
+        let layout = [button("study", "Study"), button("awake", "Awake"), widget("battery", "battery"),
+                      button("note", "Note"), button("convert", "Convert"), button("city", "Set city"), widget("pomodoro", "timer", nil, ["workTime": 1500, "restTime": 300]),
+                      widget("notchPin", "pin", "leftWing"), widget("notchAirDrop", "airdrop", "rightWing")]
+        for look in [NotchLook.dials, .blocks] {
+            withStudio(layout, look: look) { controller, panel in checkHeight(controller, panel, layout: layout) }
+        }
+        precondition(StudioStore.shared.validates([button("a", "A").merging(["notchTall": true]) { $1 }]), "A saved layout keeps the height")
+        precondition(!StudioStore.shared.validates([button("a", "A").merging(["notchTall": "yes"]) { $1 }]))
+        print("PASS: a small widget held in the middle takes a whole place, stacks when held high or low, and drops as shown.")
+    }
+
+    private static func checkHeight(_ controller: TouchBarController, _ panel: StudioSimulator, layout: [[String: Any]]) {
+        var events: [[String: Any]] = []
+        panel.onStudioNotchEvent = { events.append($0) }
+        let pieces = panel.pieces
+        var shownLayout = layout
+        let ids = layout.map { $0["studioId"] as! String }
+        func frame(_ id: String) -> NSRect { pieces.plannedFrame(of: id)! }
+        func isFull(_ rect: NSRect) -> Bool { rect.height == NotchTile.height }
+        func stacked(_ top: String, _ bottom: String) -> Bool {
+            let a = frame(top), b = frame(bottom)
+            return abs(a.minX - b.minX) < 1 && a.minY > b.maxY && !isFull(a) && !isFull(b)
+        }
+        func frames(of gapID: String) -> [String: NSRect] {
+            var all: [String: NSRect] = [:]
+            for id in ids { all[id] = id == gapID ? pieces.gapFrame : pieces.plannedFrame(of: id) }
+            return all
+        }
+        func send(_ type: NSEvent.EventType, _ point: NSPoint) {
+            panel.sendEvent(NSEvent.mouseEvent(with: type, location: panel.convertPoint(fromScreen: point), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+        }
+        /// Picks a widget up, holds it at a point, checks the picture, drops it and checks that nothing changed.
+        @discardableResult
+        func carry(_ id: String, to point: NSPoint, grip: CGFloat = 0, _ preview: () -> Void) -> [String: Any] {
+            events = []
+            let start = panel.tileCenter(id)!
+            let held = NSPoint(x: start.x, y: start.y + grip)
+            let end = NSPoint(x: point.x, y: point.y + grip)
+            send(.leftMouseDown, held)
+            send(.leftMouseDragged, NSPoint(x: held.x + 8, y: held.y))
+            send(.leftMouseDragged, end)
+            wait(0.7)
+            let shown = frames(of: id)
+            precondition(outlined(pieces) == shown[id], "The outline is around the spot: \(String(describing: outlined(pieces))) \(shown[id]!)")
+            preview()
+            for nudge: CGFloat in [0, 2, -2, 0] {
+                send(.leftMouseDragged, NSPoint(x: end.x + nudge, y: end.y))
+                precondition(frames(of: id) == shown, "Holding all but still changes nothing: \(shown) then \(frames(of: id))")
+            }
+            send(.leftMouseUp, end)
+            let target = events.last?["target"] as? [String: Any] ?? [:]
+            precondition(events.last?["type"] as? String == "move", "\(events)")
+            shownLayout = studio(shownLayout, id, target)
+            precondition(controller.previewEditorLayout(shownLayout, persistent: true))
+            wait(1.1)
+            let after = frames(of: "")
+            precondition(after == shown, "The drop is what was shown: \(shown) then \(after)")
+            precondition(isGone(pieces), "Nothing of the outline is left")
+            return target
+        }
+        func reset() {
+            shownLayout = layout
+            precondition(controller.previewEditorLayout(layout, persistent: true))
+            wait(0.8)
+        }
+
+        precondition(stacked("study", "awake") && stacked("note", "convert") && isFull(frame("city")))
+        let note = panel.tileCenter("note")!, convert = panel.tileCenter("convert")!
+        let middle = panel.tileCenter("city")!.y
+
+        // The middle of the stack: the carried one takes the height, and the two it met stay together.
+        var target = carry("city", to: NSPoint(x: note.x - 6, y: middle)) {
+            precondition(isFull(pieces.gapFrame!) && stacked("note", "convert") && pieces.gapFrame!.maxX < frame("note").minX,
+                         "\(String(describing: pieces.gapFrame)) \(frame("note")) \(frame("convert"))")
+        }
+        precondition(target["tall"] as? Bool == true && target["beforeId"] as? String == "note", "\(target)")
+        precondition(isFull(frame("city")) && stacked("note", "convert"))
+        // It keeps the place when the layout is read again, as after Apply or reopening.
+        controller.reloadStandardConfig()
+        precondition(controller.previewEditorLayout(shownLayout, persistent: true))
+        wait(0.3)
+        precondition(isFull(frame("city")) && stacked("note", "convert"))
+        // And across to the other side of them.
+        target = carry("city", to: NSPoint(x: panel.tileCenter("note")!.x + 6, y: middle)) {
+            precondition(isFull(pieces.gapFrame!) && stacked("note", "convert") && pieces.gapFrame!.minX > frame("note").maxX)
+        }
+        precondition(target["tall"] as? Bool == true && target["beforeId"] as? String == "timer", "\(target)")
+
+        // Held high it goes on top of what is there, held low underneath, as before.
+        reset()
+        target = carry("city", to: note) {
+            precondition(!isFull(pieces.gapFrame!) && pieces.gapFrame!.minY > frame("convert").maxY && isFull(frame("note")) && frame("note").minX > pieces.gapFrame!.maxX,
+                         "\(String(describing: pieces.gapFrame)) \(frame("note")) \(frame("convert"))")
+        }
+        precondition(target["tall"] as? Bool == false && target["beforeId"] as? String == "convert" && target["outId"] as? String == "note" && stacked("city", "convert"), "\(target)")
+        reset()
+        target = carry("city", to: convert) {
+            precondition(!isFull(pieces.gapFrame!) && pieces.gapFrame!.maxY < frame("note").minY)
+        }
+        precondition(target["tall"] as? Bool == false && target["beforeId"] as? String == "convert" && stacked("note", "city"), "\(target)")
+
+        // Where on itself it was taken hold of makes no difference.
+        reset()
+        target = carry("city", to: NSPoint(x: note.x - 6, y: middle), grip: -20) { precondition(isFull(pieces.gapFrame!) && stacked("note", "convert")) }
+        precondition(target["tall"] as? Bool == true)
+
+        // Held high over one that has a place to itself, the two share it.
+        target = carry("convert", to: NSPoint(x: panel.tileCenter("city")!.x, y: note.y)) {
+            precondition(!isFull(pieces.gapFrame!) && !isFull(frame("city")))
+        }
+        precondition(target["pairId"] as? String == "city" && stacked("convert", "city") && isFull(frame("note")), "\(target) \(frame("convert")) \(frame("city"))")
+
+        // All along the row at any height: the same spot gives the same picture however often it
+        // is asked, and every widget can be stacked with from above and from below.
+        reset()
+        let middlePiece = panel.convertToScreen(pieces.convert(pieces.middle.frame, to: nil))
+        let held = panel.tileCenter("city")!
+        var met: Set<String> = []
+        send(.leftMouseDown, held)
+        send(.leftMouseDragged, NSPoint(x: held.x - 8, y: held.y))
+        let sweep = Array(stride(from: middlePiece.minX, through: middlePiece.maxX, by: 7))
+        for (name, y) in [("high", note.y), ("middle", middle), ("low", convert.y)] {
+            for x in sweep + sweep.reversed() {
+                let spot = NSPoint(x: x, y: y)
+                send(.leftMouseDragged, spot)
+                let first = frames(of: "city")
+                for _ in 0..<2 {
+                    send(.leftMouseDragged, spot)
+                    precondition(frames(of: "city") == first, "\(name) \(x - middlePiece.minX) flickers: \(first) then \(frames(of: "city"))")
+                }
+                let gap = pieces.gapFrame!
+                precondition(name != "middle" || isFull(gap), "In the middle it always has the whole height: \(gap)")
+                for id in ["study", "awake", "note", "convert"] where !isFull(gap) && abs(frame(id).minX - gap.minX) < 1 {
+                    met.insert("\(name) \(id)")
+                }
+            }
+        }
+        panel.cancelCarry()
+        send(.leftMouseUp, held)
+        // Held high it goes over the bottom one of a pair, held low under the top one.
+        precondition(met.isSuperset(of: ["high awake", "high convert", "low study", "low note"]), "\(met.sorted())")
+
+        // Picked up and put back where it was is still only a click.
+        reset()
+        events = []
+        let home = panel.tileCenter("city")!
+        send(.leftMouseDown, home)
+        send(.leftMouseDragged, NSPoint(x: home.x + 7, y: home.y))
+        send(.leftMouseUp, home)
+        precondition(events.map { $0["type"] as? String } == ["select"], "\(events)")
+    }
+
+    /// Just under the pieces, on the way to them.
+    private static func below(_ panel: StudioSimulator, x: CGFloat) -> NSPoint {
+        let frame = panel.convertToScreen(panel.pieces.convert(panel.pieces.middle.frame, to: nil))
+        return NSPoint(x: x, y: frame.minY - 30)
+    }
+    /// The tile inside the outline.
+    private static func outlined(_ pieces: NotchPiecesView) -> NSRect? { pieces.spotOutline?.frame.insetBy(dx: 2, dy: 2) }
+    private static func isGone(_ pieces: NotchPiecesView) -> Bool {
+        pieces.spotOutline == nil && !pieces.subviews.contains { ($0 as? NotchSelectionRing)?.isSpot == true }
+    }
+
+    /// What Studio does with a drop: the same widgets in the new order, with the heights and marks asked for.
+    private static func studio(_ layout: [[String: Any]], _ id: String, _ target: [String: Any], new: [String: Any]? = nil) -> [[String: Any]] {
+        var next = layout
+        func index(_ name: Any?) -> Int? { (name as? String).flatMap { name in next.firstIndex { $0["studioId"] as? String == name } } }
+        if let pair = index(target["pairId"]) { next[pair]["notchTall"] = nil }
+        var item = new ?? next.remove(at: index(id)!)
+        if new != nil || target["zone"] as? String != "bar" { item["notchZone"] = target["zone"] as? String == "bar" ? nil : target["zone"] }
+        if let tall = target["tall"] as? Bool { item["notchTall"] = tall ? true : nil }
+        if let out = index(target["outId"]) {
+            let moved = next.remove(at: out)
+            next.insert(moved, at: index(target["pairId"])! + 1)
+        }
+        next.insert(item, at: index(target["beforeId"]) ?? next.endIndex)
+        let alone = Set(target["alone"] as? [String] ?? [])
+        for place in next.indices { next[place]["notchAlone"] = alone.contains(next[place]["studioId"] as! String) ? true : nil }
+        return next
+    }
+
+    /// Pairs stay put: the cases Studio's side has too, then hundreds of random edits.
+    private static func checkColumns() {
+        func actual(_ rows: [[String]], short: (String) -> Bool, marks: [String]) -> Set<[String]> {
+            var pairs: Set<[String]> = []
+            for row in rows {
+                let sizes = row.map { NotchTile.Size(ideal: 80, minimum: 60, isMini: short($0) && !marks.contains($0)) }
+                for column in NotchPieceLayout.columns(sizes) where column.count == 2 { pairs.insert(column.map { row[$0] }) }
+            }
+            return pairs
+        }
+        struct Case: Decodable { let name: String, rows: [[String]], short: [String], pairs: [[String]], alone: [String] }
+        let cases = try! JSONDecoder().decode([Case].self, from: Data(contentsOf: URL(fileURLWithPath: "src/utils/notchColumns.cases.json")))
+        for test in cases {
+            let marks = NotchPieceLayout.standAlone(test.rows, pairs: test.pairs) { test.short.contains($0) }
+            precondition(marks == test.alone, "\(test.name): \(marks), not \(test.alone)")
+        }
+
+        var seed: UInt64 = 20261226
+        func random(_ count: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(count))
+        }
+        var rows: [[String]] = [[], [], []], tall: Set<String> = [], full: Set<String> = [], count = 0
+        var pairs: [[String]] = []
+        func isShort(_ name: String) -> Bool { !full.contains(name) && !tall.contains(name) }
+        for step in 0..<600 {
+            let names = rows.flatMap { $0 }
+            let move = names.isEmpty ? 0 : random(4)
+            let name: String
+            if move == 0 { name = "w\(count)"; count += 1; if random(4) == 0 { full.insert(name) } }
+            else { name = names[random(names.count)] }
+            // One of the places a drag offers: before a column, sharing with a lone short one, or high or low on a pair.
+            var spot: NotchPieceLayout.Spot?
+            if move != 3 {
+                let zone = random(3), row = rows[zone].filter { $0 != name }
+                let kept = pairs.filter { !$0.contains(name) }
+                var columns: [[String]] = []
+                for other in row {
+                    if let last = columns.last, last.count == 1, kept.contains([last[0], other]) { columns[columns.count - 1].append(other) }
+                    else { columns.append([other]) }
+                }
+                let at = random(columns.count + 1)
+                spot = (zone, at < columns.count ? columns[at][0] : nil, nil, nil)
+                if !full.contains(name), at < columns.count, columns[at].allSatisfy(isShort), random(2) == 0 {
+                    let top = columns[at][0], high = random(2) == 0
+                    if columns[at].count == 2 {
+                        spot = (zone, columns[at][1], high ? columns[at][1] : top, high ? top : nil)
+                    } else {
+                        let after = at + 1 < columns.count ? columns[at + 1][0] : nil
+                        spot = (zone, high ? top : after, top, nil)
+                    }
+                    tall.remove(top)
+                    tall.remove(name)
+                }
+            }
+            let before = actual(rows, short: isShort, marks: NotchPieceLayout.standAlone(rows, pairs: pairs, isShort: isShort))
+            precondition(before == Set(pairs), "\(step): \(rows) \(pairs)")
+            let touched = [name, spot?.partner].compactMap { $0 }
+            let arranged = NotchPieceLayout.arrange(rows, carrying: name, to: spot, keeping: pairs)
+            (rows, pairs) = (arranged.rows, arranged.pairs)
+            let marks = NotchPieceLayout.standAlone(rows, pairs: pairs, isShort: isShort)
+            let after = actual(rows, short: isShort, marks: marks)
+            precondition(after == Set(pairs), "\(step): \(rows) makes \(after), not \(pairs)")
+            precondition(before.filter { pair in !pair.contains { touched.contains($0) } }.isSubset(of: after), "\(step): an untouched pair came apart")
+            let expected = Set(names).union(move == 0 ? [name] : []).subtracting(spot == nil ? [name] : [])
+            let now = rows.flatMap { $0 }
+            precondition(now.count == expected.count && Set(now) == expected, "\(step): \(move) \(name) lost or doubled a widget: \(rows)")
+        }
+        print("PASS: pairs stay put through \(count) adds and hundreds of moves and removes, as in Studio.")
+
+        // A Dock filter half typed leaves the preview running without it. Saving stays as strict.
+        let typing: [[String: Any]] = [["type": "group", "items": [["type": "dock", "filter": "("]]]]
+        precondition(!StudioStore.shared.validates(typing) && StudioStore.shared.validates(StudioStore.withoutUnusableDockFilters(typing)))
+    }
+
+    /// A new widget goes to its own section on the way in and anywhere once over the pieces, with an
+    /// outline round the spot, and every spot in a full row can be reached without going back and forth.
+    private static func checkPlacement() {
+        func button(_ id: String, _ zone: String? = nil) -> [String: Any] { widget("staticButton", id, zone, ["title": id.capitalized]) }
+        let layout = [widget("notchPin", "pin", "leftWing"), button("lamp", "leftWing"),
+                      button("one"), button("two"), widget("pomodoro", "timer", nil, ["workTime": 1500, "restTime": 300]), button("three"), button("four"), button("five"),
+                      widget("notchAirDrop", "airdrop", "rightWing")]
+        // One look: checkHeight already holds the outline against the drop in both.
+        withStudio(layout, look: .blocks) { controller, panel in checkPlacement(controller, panel, layout: layout) }
+        print("PASS: a new widget can be put anywhere, the outline shows where, and it lands there.")
+    }
+
+    private static func checkPlacement(_ controller: TouchBarController, _ panel: StudioSimulator, layout: [[String: Any]]) {
+        var events: [[String: Any]] = []
+        panel.onStudioNotchEvent = { events.append($0) }
+        let pieces = panel.pieces
+        let new = button("new")
+        let ids = layout.map { $0["studioId"] as! String }
+        func reset() {
+            precondition(controller.previewEditorLayout(layout, persistent: true))
+            wait(0.8)
+        }
+        func button(_ id: String) -> [String: Any] { widget("staticButton", id, nil, ["title": id.capitalized]) }
+        func screen(_ rect: NSRect) -> NSRect { panel.convertToScreen(pieces.convert(rect, to: nil)) }
+        func pickUpNew(at point: NSPoint) {
+            precondition(panel.pickUp(id: "new", item: new, name: "New", symbol: "star", home: ["zone": "rightWing", "beforeId": "airdrop"], groups: [], at: point))
+        }
+        func send(_ type: NSEvent.EventType, _ point: NSPoint) {
+            panel.sendEvent(NSEvent.mouseEvent(with: type, location: panel.convertPoint(fromScreen: point), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+        }
+        let away = NSPoint(x: panel.frame.midX, y: panel.frame.minY - 400)
+        let height = panel.tileCenter("timer")!.y
+
+        // On the way in, wherever along the notch, it shows its own section.
+        pickUpNew(at: away)
+        precondition(isGone(pieces))
+        for id in ["lamp", "one", "airdrop"] {
+            panel.moveCarry(to: below(panel, x: panel.tileCenter(id)!.x))
+            precondition(pieces.gap?.zone == 2 && outlined(pieces) != nil, "\(id): \(String(describing: pieces.gap))")
+        }
+        // Over the pieces it goes where it is held, in all three of them, and lands there.
+        panel.cancelCarry()
+        precondition(pieces.spotOutline == nil)
+        for (zone, over) in [(0, "pin"), (1, "three"), (2, "airdrop")] {
+            reset()
+            pickUpNew(at: away)
+            let spot = NSPoint(x: panel.tileCenter(over)!.x - 20, y: height)
+            panel.moveCarry(to: below(panel, x: spot.x))
+            panel.moveCarry(to: spot)
+            precondition(pieces.gap?.zone == zone, "Over zone \(zone): \(String(describing: pieces.gap))")
+            wait(0.7)
+            var shown: [String: NSRect] = [:]
+            for id in ids { shown[id] = pieces.plannedFrame(of: id) }
+            shown["new"] = pieces.gapFrame
+            precondition(outlined(pieces) == shown["new"])
+            guard case .place(zone, _, _, _, _)? = panel.putDown(at: spot), let target = panel.droppedPayload else { preconditionFailure("It did not take zone \(zone)") }
+            precondition(pieces.spotOutline == nil, "The outline goes at the release")
+            precondition(controller.previewEditorLayout(studio(layout, "new", target, new: new), persistent: true))
+            wait(1.2)
+            for (id, frame) in shown { precondition(pieces.plannedFrame(of: id) == frame, "\(zone) \(id): \(frame) then \(String(describing: pieces.plannedFrame(of: id)))") }
+            precondition(isGone(pieces))
+        }
+        // Let go away from the notch, nothing is left and nothing moved.
+        reset()
+        let before = ids.map { pieces.plannedFrame(of: $0)! }
+        pickUpNew(at: away)
+        panel.moveCarry(to: NSPoint(x: panel.tileCenter("two")!.x, y: height))
+        precondition(pieces.spotOutline != nil)
+        panel.moveCarry(to: away)
+        precondition(pieces.spotOutline == nil && panel.putDown(at: away) == nil)
+        wait(0.7)
+        precondition(isGone(pieces) && ids.map { pieces.plannedFrame(of: $0)! } == before)
+        // The same for one already there, dragged off or sent back with Escape.
+        let home = panel.tileCenter("three")!
+        send(.leftMouseDown, home)
+        send(.leftMouseDragged, NSPoint(x: home.x + 8, y: home.y))
+        precondition(pieces.spotOutline != nil)
+        send(.leftMouseDragged, away)
+        precondition(pieces.spotOutline == nil)
+        send(.leftMouseDragged, NSPoint(x: home.x + 8, y: home.y))
+        precondition(pieces.spotOutline != nil)
+        panel.cancelCarry()
+        send(.leftMouseUp, home)
+        wait(0.7)
+        precondition(isGone(pieces) && ids.map { pieces.plannedFrame(of: $0)! } == before)
+
+        // Every spot, slowly and fast, each way along the row. A spot once left does not come back.
+        let ends = screen(pieces.left.frame).union(screen(pieces.right.frame)).insetBy(dx: -4, dy: 0)
+        let note = panel.tileCenter("one")!.y, low = panel.tileCenter("two")!.y
+        func sweep(_ step: CGFloat, _ y: CGFloat, _ xs: [CGFloat], move: (NSPoint) -> Void) -> [String] {
+            var spots: [String] = []
+            for x in xs {
+                move(NSPoint(x: x, y: y))
+                guard let gap = pieces.gap else { continue }
+                precondition(outlined(pieces) != nil)
+                let spot = "\(gap.zone) \(gap.index) \(gap.partner ?? "-") \(gap.out ?? "-")"
+                if spots.last != spot {
+                    precondition(!spots.contains(spot), "Back and forth at \(x), step \(step): \(spots) then \(spot)")
+                    spots.append(spot)
+                }
+            }
+            return spots
+        }
+        for moving in ["new", "three"] {
+            for y in [note, height, low] {
+                var met: [Set<String>] = []
+                for step: CGFloat in [3, 24] {
+                    var all: Set<String> = []
+                    for backwards in [false, true] {
+                        let xs = Array(stride(from: ends.minX, through: ends.maxX, by: step))
+                        let path = backwards ? xs.reversed() : xs
+                        if moving == "new" {
+                            pickUpNew(at: NSPoint(x: path[0], y: y))
+                            all.formUnion(sweep(step, y, path, move: panel.moveCarry))
+                            panel.cancelCarry()
+                        } else {
+                            let start = panel.tileCenter(moving)!
+                            send(.leftMouseDown, start)
+                            send(.leftMouseDragged, NSPoint(x: start.x + 8, y: start.y))
+                            all.formUnion(sweep(step, y, path) { send(.leftMouseDragged, $0) })
+                            panel.cancelCarry()
+                            send(.leftMouseUp, start)
+                        }
+                    }
+                    met.append(all)
+                }
+                precondition(met[0].isSubset(of: met[1]), "\(moving) at \(y - height): only slowly: \(met[0].subtracting(met[1]).sorted())")
+                if y == height {
+                    // Either end of every piece, and each step along the middle one.
+                    let indexes = met[0].compactMap { spot -> Int? in spot.hasPrefix("1 ") ? Int(spot.split(separator: " ")[1]) : nil }
+                    precondition(Set(indexes).isSuperset(of: moving == "new" ? [0, 2, 3, 5, 6] : [0, 2, 3, 5]), "\(moving): \(met[0].sorted())")
+                    precondition(["0 0 - -", "0 2 - -", "2 0 - -", "2 1 - -"].allSatisfy(met[0].contains), "\(moving): \(met[0].sorted())")
+                } else {
+                    // Sharing with either half of each pair.
+                    let partners = Set(met[0].map { String($0.split(separator: " ")[2]) })
+                    let halves = y == note ? ["two", "four", "lamp"] : ["one", "three", "pin"]
+                    precondition(moving != "new" || partners.isSuperset(of: halves), "\(moving) \(y - height): \(met[0].sorted())")
+                }
+            }
+        }
+        wait(0.7)
+        precondition(isGone(pieces) && ids.map { pieces.plannedFrame(of: $0)! } == before)
+    }
+
+    /// The File Shelf and AirDrop stay long enough to go and fetch a file, and for as long as it is dragged.
+    private static func checkShelfStaysOpen() {
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isFileTrayOpen: true)) == .collapseAfter(6))
+        precondition(NotchCollapsePolicy.resolve(NotchCollapseContext()) == .collapseAfter(0.85), "The notch itself keeps its own timing")
+        withPanel { panel in
+            AppSettings.notchLook = NotchLook.dials.rawValue
+            let scene = Self.scene("shelf")
+            defer { withExtendedLifetime(scene.retained) {} }
+            panel.setWingItems(left: scene.left, right: scene.right)
+            panel.show(scene.row, keepStrip: false)
+            let away = NSPoint(x: panel.frame.midX - 400, y: panel.frame.minY - 300)
+            var pointer = away, buttons = 0
+            panel.pointerLocation = { pointer }
+            panel.pressedMouseButtons = { buttons }
+            func left() -> TimeInterval { (panel.scheduledCollapseDeadline ?? 0) - CFAbsoluteTimeGetCurrent() }
+            func opens() {
+                panel.expandNotch(animated: false)
+                // Only this check moves the pointer or presses it.
+                panel.removeAllMonitors()
+                settle(panel)
+                panel.openShelfTray()
+                precondition(panel.pieces.mode == .tray)
+            }
+            func press() {
+                buttons = 1
+                panel.handleOutsideOrNotchClick(at: pointer)
+            }
+            func release() {
+                buttons = 0
+                panel.handleLeftMouseUp()
+            }
+
+            opens()
+            precondition(left() > 5.5 && left() <= 6, "The File Shelf waits about six seconds: \(left())")
+            wait(4)
+            precondition(panel.isNotchOpen)
+
+            // Pressing on a file elsewhere and dragging it, for longer than any delay.
+            press()
+            precondition(panel.isNotchOpen, "Pressing on a file must not put the File Shelf away")
+            wait(6.5)
+            precondition(panel.isNotchOpen, "A file is still being dragged")
+            pointer.x += 200
+            release()
+            precondition(panel.isNotchOpen && left() > 5.5, "The delay starts again after the drag: \(left())")
+
+            // A drag that ends without Brim hearing of the release.
+            press()
+            pointer.x += 100
+            buttons = 0
+            wait(0.8)
+            precondition(panel.isNotchOpen && left() > 5 && left() <= 6, "\(left())")
+            wait(6)
+            precondition(!panel.isNotchOpen, "Left alone, it closes")
+
+            // A plain click elsewhere still puts it away, as soon as it is let go.
+            opens()
+            press()
+            release()
+            precondition(!panel.isNotchOpen)
+            // The ordinary notch closes on the press, and keeps its own timing.
+            panel.expandNotch(animated: false)
+            panel.removeAllMonitors()
+            panel.handleLeftMouseUp()
+            precondition(left() > 0 && left() <= 0.85, "\(left())")
+            press()
+            precondition(!panel.isNotchOpen && panel.scheduledCollapseDeadline == nil)
+            buttons = 0
+        }
+        print("PASS: the File Shelf stays for six seconds and through a drag, and still closes on a click elsewhere.")
     }
 
     /// Frames of a widget being carried, for looking at the movement without a mouse.
@@ -585,6 +1129,39 @@ enum NotchPieceChecks {
         print("PASS: filmed a widget being carried to \(path)")
     }
 
+    /// Pictures of a widget in the hand over a half spot, a full spot and an empty piece.
+    private static func renderCarrying(to folder: URL) {
+        func button(_ id: String, _ title: String) -> [String: Any] { widget("staticButton", id, nil, ["title": title]) }
+        let layout = [button("study", "Study"), button("awake", "Awake"), button("note", "Note"), widget("battery", "battery"),
+                      widget("notchAirDrop", "airdrop", "rightWing")]
+        let timer = widget("pomodoro", "new", nil, ["workTime": 1500, "restTime": 300])
+        for look in [NotchLook.dials, .blocks] {
+            withStudio(layout, look: look) { _, panel in
+                let note = panel.tileCenter("note")!, battery = panel.tileCenter("battery")!
+                let pieces = panel.pieces
+                for (name, item, point) in [("half", button("new", "Lamp"), NSPoint(x: note.x, y: note.y + 16)),
+                                            ("full", timer, NSPoint(x: battery.x - 30, y: battery.y)),
+                                            ("empty", button("new", "Lamp"), NSPoint(x: 0, y: battery.y))] {
+                    precondition(panel.pickUp(id: "new", item: item, name: "New", symbol: "star", home: ["zone": "bar"], groups: [],
+                                              at: NSPoint(x: point.x, y: panel.frame.minY - 400)))
+                    // The empty left piece is only there while something is carried.
+                    let target = name == "empty" ? NSPoint(x: panel.convertToScreen(pieces.convert(pieces.left.frame, to: nil)).midX, y: point.y) : point
+                    panel.moveCarry(to: target)
+                    wait(0.8)
+                    let bitmap = picture(of: panel, light: false)
+                    NSGraphicsContext.saveGraphicsState()
+                    let context = NSGraphicsContext(bitmapImageRep: bitmap)!
+                    NSGraphicsContext.current = context
+                    panel.drawCarried(in: context.cgContext)
+                    NSGraphicsContext.restoreGraphicsState()
+                    try! bitmap.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("carry-\(look.rawValue)-\(name).png"))
+                    panel.cancelCarry()
+                    wait(0.5)
+                }
+            }
+        }
+    }
+
     static func render(to path: String) {
         let folder = URL(fileURLWithPath: path, isDirectory: true)
         try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -598,7 +1175,7 @@ enum NotchPieceChecks {
                 AppSettings.notchLook = look.rawValue
                 for palette in NotchPalette.all {
                     NotchPalette.current = palette
-                    for name in palette.id == "tide" ? ["everyday", "small", "crowded"] : ["everyday"] {
+                    for name in palette.id == "tide" ? ["everyday", "small", "crowded", "soon"] : ["everyday"] {
                         let scene = Self.scene(name)
                         defer { withExtendedLifetime(scene.retained) {} }
                         panel.setWingItems(left: scene.left, right: scene.right)
@@ -612,35 +1189,31 @@ enum NotchPieceChecks {
                         save("\(look.rawValue)-\(palette.id)-tray", light: palette.id == "daybreak")
                         panel.collapseNotch(animated: false)
                         save("\(look.rawValue)-\(palette.id)-resting", light: palette.id == "daybreak")
-                        panel.showPeek(.left, animated: false)
-                        save("\(look.rawValue)-\(palette.id)-peek", light: palette.id == "daybreak")
-                        panel.showPeek(.right, animated: false)
-                        save("\(look.rawValue)-\(palette.id)-peek-timer", light: palette.id == "daybreak")
                     }
                 }
+                NotchPalette.current = NotchPalette.all[0]
+                AppSettings.simulatorNotchStyle = "pill"
+                let scene = Self.scene("everyday")
+                panel.setWingItems(left: scene.left, right: scene.right)
+                panel.show(scene.row, keepStrip: false)
+                panel.applyConfiguration()
+                panel.refreshPalette()
+                panel.expandNotch(animated: false)
+                save("\(look.rawValue)-pill")
+                panel.collapseNotch(animated: false)
+                AppSettings.simulatorNotchStyle = "notch"
+                panel.applyConfiguration()
+                withExtendedLifetime(scene.retained) {}
+                let filled = Self.addedScene()
+                defer { withExtendedLifetime(filled.retained) {} }
+                panel.setWingItems(left: filled.left, right: filled.right)
+                panel.show(filled.row, keepStrip: false)
+                panel.expandNotch(animated: false)
+                save("added-\(look.rawValue)")
+                panel.collapseNotch(animated: false)
             }
         }
-        withPanel { panel in
-            AppSettings.notchLook = NotchLook.dials.rawValue
-            defer { MenuBarRoom.assumed = (.greatestFiniteMagnitude, .greatestFiniteMagnitude) }
-            for (index, name) in ["song", "timer", "awake", "everyday"].enumerated() {
-                NotchPalette.current = NotchPalette.all[index % NotchPalette.all.count]
-                for room in [CGFloat(24.5), 60, 400] {
-                    MenuBarRoom.assumed = (400, room)
-                    let scene = Self.scene(name)
-                    defer { withExtendedLifetime(scene.retained) {} }
-                    panel.setWingItems(left: scene.left, right: scene.right)
-                    panel.show(scene.row, keepStrip: false)
-                    panel.refreshPalette()
-                    panel.expandNotch(animated: false)
-                    panel.collapseNotch(animated: false)
-                    try! picture(of: panel, light: false).representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("even-\(name)-\(Int(room)).png"))
-                    guard name == "song" else { continue }
-                    panel.showPeek(.left, animated: false)
-                    try! picture(of: panel, light: false).representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("even-\(name)-\(Int(room))-card.png"))
-                }
-            }
-        }
+        renderCarrying(to: folder)
         print("PASS: rendered the notch in pieces to \(path)")
     }
 }

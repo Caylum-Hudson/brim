@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sessionButton} from './launchSession.js';
-import {duplicateControl} from './jsonGenerator.js';
+import {duplicateControl, generateJSON} from './jsonGenerator.js';
 import {contentFitWidth, nextSpacedPosition} from './positionLayout.js';
 import {barOrder, groupLastWidgets, notchBarGuide, notchZones, placeInRow, notchPreviewItems, placeNotchDrop, wingOverflowMessage} from './notchDrop.js';
 import {ActionTypes, appReducer, initialState} from '../context/appReducer.js';
@@ -135,18 +135,37 @@ test('a hand-placed row keeps its positions when there is room and spreads out w
   assert.ok(full.every(item=>item.studioPosition>=0 && item.studioPosition<=1085));
 });
 
-test('the setup name and the clock sit beside the camera, not in a piece', () => {
+test('the setup name and the clock are counted with the rest of their piece', () => {
   const profile = {id: 'p', type: 'notchProfile', notchZone: 'leftWing'};
   const pin = {id: 'pin', type: 'notchPin', notchZone: 'leftWing'};
   const clock = {id: 'c', type: 'timeButton', notchZone: 'rightWing'};
   const shelf = {id: 's', type: 'notchFileShelf', notchZone: 'rightWing'};
   const zones = notchZones([profile, pin, clock, shelf]);
-  assert.deepEqual([zones.beside.left?.id, zones.beside.right?.id], ['p', 'c']);
-  assert.deepEqual(zones.leftWing.map(item => item.id), ['pin']);
-  assert.deepEqual(zones.rightWing.map(item => item.id), ['s']);
+  assert.deepEqual(zones.leftWing.map(item => item.id), ['p', 'pin']);
+  assert.deepEqual(zones.rightWing.map(item => item.id), ['c', 's']);
   // The Mac reports a place among the widgets it draws in the piece.
-  const next = placeNotchDrop([profile, pin, clock, shelf], {id: 'n', type: 'notchMirror'}, {zone: 'leftWing', index: 0, count: 1, fraction: 0});
+  const next = placeNotchDrop([profile, pin, clock, shelf], {id: 'n', type: 'notchMirror'}, {zone: 'leftWing', index: 1, count: 2, fraction: 0});
   assert.deepEqual(next.filter(item => item.notchZone === 'leftWing').map(item => item.id), ['p', 'n', 'pin']);
+});
+
+test('a small widget held in the middle keeps a place to itself until it is stacked again', () => {
+  const [note, convert, city] = ['note', 'convert', 'city'].map(id => ({id, type: 'staticButton', title: id, align: 'center'}));
+  const drop = (root, id, target) => placeNotchDrop(root, root.find(item => item.id === id), {zone: 'bar', ...target});
+  const tall = drop([note, convert, city], 'city', {beforeId: 'note', tall: true});
+  assert.deepEqual(ids(tall), ['city', 'note', 'convert']);
+  assert.equal(tall[0].notchTall, true);
+  // It is what the Mac is sent and what is saved.
+  assert.equal(JSON.parse(generateJSON(tall))[0].notchTall, true);
+  // A move that says nothing about height, as from the keyboard, leaves it alone.
+  assert.equal(drop(tall, 'city', {beforeId: 'convert'})[1].notchTall, true);
+  assert.equal(drop(tall, 'city', {beforeId: 'note', tall: false}).some(item => 'notchTall' in item), false);
+  // Stacking another widget onto it gives up its place.
+  const paired = drop(tall, 'convert', {beforeId: 'city', tall: false, pairId: 'city'});
+  assert.deepEqual(ids(paired), ['convert', 'city', 'note']);
+  assert.equal(paired.some(item => 'notchTall' in item), false);
+  assert.equal(tall[0].notchTall, true);
+  const side = placeNotchDrop(tall, tall[0], {zone: 'leftWing', beforeId: null, tall: true});
+  assert.equal(side.find(item => item.id === 'city').notchTall, true);
 });
 
 test('a crowded row tucks its last widgets into one group and keeps the clock out', () => {

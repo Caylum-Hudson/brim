@@ -43,7 +43,7 @@ export default function BrowsePage({deviceMode, showNotchFeatures, look, trialId
       {previews.map(({id, name, tagline, touchBarTagline, preview}) => <button type="button" key={id} className="glass starter-card" aria-pressed={trialId === id}
         onClick={() => trialId === id ? onKeep() : onTry(id)}>
         {onNotch
-          ? <NotchScene look={look} left={symbols(preview.leftWing).filter(key => key !== 'notchProfile')} main={symbols(preview.mainRow)} right={symbols(preview.rightWing)}/>
+          ? <NotchScene look={look} left={symbols(preview.leftWing)} main={symbols(preview.mainRow)} right={symbols(preview.rightWing)}/>
           : <KeyboardScene main={symbols(preview.mainRow)}/>}
         <strong>{name}</strong><span>{onNotch ? tagline : touchBarTagline}</span>
       </button>)}

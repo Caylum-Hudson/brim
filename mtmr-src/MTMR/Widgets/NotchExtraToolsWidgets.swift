@@ -444,12 +444,13 @@ final class ColorPickerPopoverViewController: NSViewController {
     private var formatButtons: [String: FirstMouseButton] = [:]
     private let swatchesContainer = NSStackView()
     private let contrastDivider = NotchPopoverStyle.makeDivider()
-    private let contrastToggleButton = FirstMouseButton(title: "Contrast Check", target: nil, action: nil)
+    private var showMore: NotchShowMore!
+    private let historyScrollView = NSScrollView()
+    private var historyHeightConstraint: NSLayoutConstraint!
     private let contrastCard = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.groupRadius)
     private let contrastStack = NSStackView()
     private var clearButton: FirstMouseButton!
     private let emptyContainer = NSStackView()
-    private var isContrastExpanded = false
     private var statusResetWorkItem: DispatchWorkItem?
 
     init(
@@ -582,8 +583,28 @@ final class ColorPickerPopoverViewController: NSViewController {
         swatchesContainer.alignment = .leading
         swatchesContainer.spacing = 5
         swatchesContainer.translatesAutoresizingMaskIntoConstraints = false
-        bodyStack.addArrangedSubview(swatchesContainer)
-        swatchesContainer.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        // Ten colors in RGB or HSL run long, so they scroll.
+        historyScrollView.drawsBackground = false
+        historyScrollView.hasVerticalScroller = true
+        historyScrollView.autohidesScrollers = true
+        historyScrollView.scrollerStyle = .overlay
+        historyScrollView.borderType = .noBorder
+        historyScrollView.translatesAutoresizingMaskIntoConstraints = false
+        let historyDocument = NotchFlippedView()
+        historyDocument.translatesAutoresizingMaskIntoConstraints = false
+        historyDocument.addSubview(swatchesContainer)
+        historyScrollView.documentView = historyDocument
+        historyHeightConstraint = historyScrollView.heightAnchor.constraint(equalToConstant: 0)
+        bodyStack.addArrangedSubview(historyScrollView)
+        NSLayoutConstraint.activate([
+            historyHeightConstraint,
+            historyScrollView.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
+            historyDocument.widthAnchor.constraint(equalTo: historyScrollView.contentView.widthAnchor),
+            swatchesContainer.topAnchor.constraint(equalTo: historyDocument.topAnchor),
+            swatchesContainer.leadingAnchor.constraint(equalTo: historyDocument.leadingAnchor),
+            swatchesContainer.trailingAnchor.constraint(equalTo: historyDocument.trailingAnchor),
+            swatchesContainer.bottomAnchor.constraint(equalTo: historyDocument.bottomAnchor),
+        ])
 
         // Empty state when no colors sampled
         emptyContainer.orientation = .vertical
@@ -599,34 +620,25 @@ final class ColorPickerPopoverViewController: NSViewController {
         bodyStack.addArrangedSubview(emptyContainer)
         emptyContainer.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
-        // Expandable WCAG Contrast disclosure (collapsed by default)
+        // WCAG contrast check, under Show More
         bodyStack.addArrangedSubview(contrastDivider)
         contrastDivider.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
-
-        contrastToggleButton.isBordered = false
-        contrastToggleButton.alignment = .left
-        contrastToggleButton.target = self
-        contrastToggleButton.action = #selector(toggleContrastDisclosure)
-        contrastToggleButton.translatesAutoresizingMaskIntoConstraints = false
-        contrastToggleButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
-        updateContrastToggleTitle()
-        bodyStack.addArrangedSubview(contrastToggleButton)
-        contrastToggleButton.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
         contrastStack.orientation = .vertical
         contrastStack.alignment = .leading
         contrastStack.spacing = 5
         contrastStack.translatesAutoresizingMaskIntoConstraints = false
         contrastCard.addSubview(contrastStack)
-        contrastCard.isHidden = true
         NSLayoutConstraint.activate([
             contrastStack.topAnchor.constraint(equalTo: contrastCard.topAnchor, constant: 8),
             contrastStack.leadingAnchor.constraint(equalTo: contrastCard.leadingAnchor, constant: 10),
             contrastStack.trailingAnchor.constraint(equalTo: contrastCard.trailingAnchor, constant: -10),
             contrastStack.bottomAnchor.constraint(equalTo: contrastCard.bottomAnchor, constant: -8),
         ])
-        bodyStack.addArrangedSubview(contrastCard)
-        contrastCard.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        showMore = NotchShowMore(key: "colorPicker", content: contrastCard) { "Contrast Check" }
+        showMore.onToggle = { [weak self] in self?.updatePreferredSize() }
+        bodyStack.addArrangedSubview(showMore)
+        showMore.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
         NSLayoutConstraint.activate([
             root.widthAnchor.constraint(equalToConstant: width),
@@ -667,14 +679,13 @@ final class ColorPickerPopoverViewController: NSViewController {
         } else {
             let swatchRows = selectedFormat == "HEX" ? (historyHex.count + 1) / 2 : historyHex.count
             let swatchesHeight = CGFloat(swatchRows) * 26 + CGFloat(max(0, swatchRows - 1)) * 5
-            bodyHeight += section + 36 + section + 24 + section + swatchesHeight
+            let around = NotchPopoverStyle.headerHeight + inset * 2 + pickHeight + section + 36 + section + 24
+                + section + section + NotchPopoverStyle.separatorHeight + section + showMore.height
+            // Five rows and the top of a sixth, so it is plain that there is more.
+            historyHeightConstraint.constant = min(swatchesHeight, NotchPopoverStyle.listHeightLimit(168, chrome: around))
+            bodyHeight += section + 36 + section + 24 + section + historyHeightConstraint.constant
                 + section + NotchPopoverStyle.separatorHeight
-                + section + NotchPopoverStyle.compactButtonHeight
-            if isContrastExpanded {
-                let contrastRows = historyHex.count >= 2 ? 3 : 2
-                let contrastContent = CGFloat(contrastRows) * 20 + CGFloat(max(0, contrastRows - 1)) * 5 + 16
-                bodyHeight += section + contrastContent
-            }
+                + section + showMore.height
         }
 
         let totalHeight = NotchPopoverStyle.headerHeight + inset + bodyHeight + inset
@@ -683,23 +694,6 @@ final class ColorPickerPopoverViewController: NSViewController {
             popover: hostPopover,
             width: NotchPopoverStyle.compactWidth,
             height: ceil(totalHeight)
-        )
-    }
-
-    private func updateContrastToggleTitle() {
-        let state = isContrastExpanded ? "chevron.down" : "chevron.right"
-        contrastToggleButton.image = NSImage(systemSymbolName: state, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
-        contrastToggleButton.contentTintColor = NotchPopoverStyle.secondaryText
-        contrastToggleButton.imagePosition = .imageLeading
-        contrastToggleButton.imageHugsTitle = true
-        contrastToggleButton.setAccessibilityExpanded(isContrastExpanded)
-        contrastToggleButton.attributedTitle = NSAttributedString(
-            string: "Contrast Check",
-            attributes: [
-                .foregroundColor: NotchPopoverStyle.secondaryText,
-                .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-            ]
         )
     }
 
@@ -731,10 +725,9 @@ final class ColorPickerPopoverViewController: NSViewController {
         currentValueCard.isHidden = !hasHistory
         formatStack.isHidden = !hasHistory
         emptyContainer.isHidden = hasHistory
-        swatchesContainer.isHidden = !hasHistory
+        historyScrollView.isHidden = !hasHistory
         contrastDivider.isHidden = !hasHistory
-        contrastToggleButton.isHidden = !hasHistory
-        contrastCard.isHidden = !hasHistory || !isContrastExpanded
+        showMore.isHidden = !hasHistory
 
         guard hasHistory else {
             updatePreferredSize()
@@ -916,13 +909,6 @@ final class ColorPickerPopoverViewController: NSViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: item)
     }
 
-    @objc private func toggleContrastDisclosure() {
-        isContrastExpanded.toggle()
-        updateContrastToggleTitle()
-        contrastCard.isHidden = !isContrastExpanded || historyHex.isEmpty
-        updatePreferredSize()
-    }
-
     @objc private func handlePick() {
         onPickColor()
     }
@@ -956,8 +942,6 @@ final class ColorPickerPopoverViewController: NSViewController {
     @objc private func handleClear() {
         historyHex = []
         selectedHex = nil
-        isContrastExpanded = false
-        updateContrastToggleTitle()
         onClearHistory()
         rebuildSwatches()
     }

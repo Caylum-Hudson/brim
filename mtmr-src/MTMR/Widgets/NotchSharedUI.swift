@@ -13,7 +13,7 @@ import ObjectiveC
 
 /// Buttons inside popovers attached to StudioSimulator (.nonactivatingPanel) must accept first mouse
 /// so clicking them works immediately on the first click even when another app is frontmost.
-final class FirstMouseButton: NSButton {
+class FirstMouseButton: NSButton {
     var restingBackgroundColor: NSColor? { didSet { updateInteractionAppearance() } }
     var hoverBackgroundColor: NSColor? { didSet { updateInteractionAppearance() } }
     var pressedBackgroundColor: NSColor? { didSet { updateInteractionAppearance() } }
@@ -171,9 +171,7 @@ final class BrimActivityGate {
             self._hasObservedNotchLifecycle = true
             self._isNotchOpen = true
             self.lock.unlock()
-            DispatchQueue.main.async {
-                NotificationCenter.default.post(name: Self.didBecomeActiveNotification, object: self)
-            }
+            self.resume()
         })
 
         tokens.append(nc.addObserver(forName: Notification.Name("StudioSimulatorDidClose"), object: nil, queue: nil) { [weak self] _ in
@@ -210,10 +208,13 @@ final class BrimActivityGate {
         let wasAwake = _isScreenAwake
         _isScreenAwake = awake
         lock.unlock()
-        if awake && !wasAwake {
-            DispatchQueue.main.async {
-                NotificationCenter.default.post(name: Self.didBecomeActiveNotification, object: self)
-            }
+        if awake && !wasAwake { resume() }
+    }
+
+    /// Widgets stop their timers while they can't be seen, and start them again on this.
+    func resume() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: Self.didBecomeActiveNotification, object: self)
         }
     }
 
@@ -298,6 +299,37 @@ enum NotchPopoverStyle {
     static let compactButtonHeight: CGFloat = 24
     static let separatorHeight: CGFloat = 0.5
     static let maxScrollableListHeight: CGFloat = 320
+
+    // MARK: Fitting on screen
+    /// How far below the top of the screen a notch pop-up starts.
+    static let notchDropHeight: CGFloat = 110
+    /// The popover's arrow and a little air above the Dock.
+    static let popoverChrome: CGFloat = 22
+
+#if STUDIO_SELF_TEST
+    static var checksScreen: (frame: NSRect, visible: NSRect)?
+#endif
+
+    /// The tallest a pop-up can be and still hang below the notch, above the Dock.
+    static var maxPopoverHeight: CGFloat {
+#if STUDIO_SELF_TEST
+        if let screen = checksScreen { return maxPopoverHeight(screenFrame: screen.frame, visibleFrame: screen.visible) }
+#endif
+        // A pop-up opens from a click, so the pointer is on its screen.
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main else { return 560 }
+        return maxPopoverHeight(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+    }
+
+    static func maxPopoverHeight(screenFrame: NSRect, visibleFrame: NSRect) -> CGFloat {
+        max(240, screenFrame.maxY - notchDropHeight - visibleFrame.minY - popoverChrome)
+    }
+
+    /// A scrolling list gives up height before the rest of its pop-up goes off screen.
+    /// `chrome` is everything in the pop-up that isn't the list.
+    static func listHeightLimit(_ preferred: CGFloat, chrome: CGFloat) -> CGFloat {
+        max(96, min(preferred, maxPopoverHeight - chrome))
+    }
 
     // Notch Strip / Wing Metrics
     static let wingHeight: CGFloat = 28
@@ -874,15 +906,167 @@ enum NotchPopoverStyle {
         width: CGFloat,
         height: CGFloat,
         minHeight: CGFloat = 120,
-        maxHeight: CGFloat = 480
+        maxHeight: CGFloat? = nil
     ) {
-        let clamped = min(maxHeight, max(minHeight, ceil(height)))
-        let size = NSSize(width: width, height: clamped)
-        viewController.preferredContentSize = size
-        if let popover, popover.contentSize != size {
-            popover.contentSize = size
-        }
+        let clamped = min(maxHeight ?? maxPopoverHeight, max(minHeight, ceil(height)))
+        resize(viewController, popover: popover, to: NSSize(width: width, height: clamped))
     }
+
+    /// Resizes an open pop-up, without movement when Reduce Motion is on.
+    static func resize(_ viewController: NSViewController, popover: NSPopover?, to size: NSSize) {
+        let animates = popover?.animates ?? false
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { popover?.animates = false }
+        if viewController.preferredContentSize != size { viewController.preferredContentSize = size }
+        if let popover, popover.contentSize != size { popover.contentSize = size }
+        popover?.animates = animates
+    }
+}
+
+// MARK: - Show More
+
+/// The one row at the bottom of a pop-up that hides what most people rarely need.
+final class NotchShowMoreButton: FirstMouseButton {
+    override var acceptsFirstResponder: Bool { isEnabled }
+    override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+
+    override func keyDown(with event: NSEvent) {
+        // Space, Return and Enter.
+        if [49, 36, 76].contains(Int(event.keyCode)) { return performClick(nil) }
+        super.keyDown(with: event)
+    }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: NotchPopoverStyle.controlRadius, yRadius: NotchPopoverStyle.controlRadius).fill()
+    }
+}
+
+private final class NotchShowMoreLabels: NSView {
+    override func hitTest(_: NSPoint) -> NSView? { nil }
+}
+
+final class NotchShowMore: NSStackView {
+    static let rowHeight: CGFloat = 28
+    private static let gap: CGFloat = 6
+    /// Open or closed, for as long as Brim runs.
+    private static var choices: [String: Bool] = [:]
+
+    let button = NotchShowMoreButton(title: "", target: nil, action: nil)
+    let content: NSView
+    private let key: String
+    private let summary: () -> String
+    private let chevron = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let summaryLabel = NSTextField(labelWithString: "")
+    private(set) var isExpanded: Bool
+    /// The pop-up resizes itself here.
+    var onToggle: () -> Void = {}
+
+    /// `needsAttention` opens it whatever was last chosen: something hidden is running or wrong.
+    /// `summary` names what is switched on inside, so closing never hides that.
+    init(key: String, content: NSView, needsAttention: Bool = false, summary: @escaping () -> String = { "" }) {
+        self.key = key
+        self.content = content
+        self.summary = summary
+        isExpanded = needsAttention || (Self.choices[key] ?? false)
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = Self.gap
+        translatesAutoresizingMaskIntoConstraints = false
+        setHuggingPriority(.defaultHigh, for: .vertical)
+
+        button.isBordered = false
+        button.wantsLayer = true
+        button.layer?.cornerRadius = NotchPopoverStyle.controlRadius
+        button.layer?.cornerCurve = .continuous
+        button.restingBackgroundColor = .clear
+        button.hoverBackgroundColor = NotchPopoverStyle.surfaceHoverFill
+        button.pressedBackgroundColor = NSColor(white: 1.0, alpha: 0.16)
+        button.focusRingType = .exterior
+        button.target = self
+        button.action = #selector(toggle)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setAccessibilityRole(.disclosureTriangle)
+
+        let labels = NotchShowMoreLabels()
+        chevron.contentTintColor = NotchPopoverStyle.secondaryText
+        chevron.setAccessibilityElement(false)
+        titleLabel.font = NotchPopoverStyle.bodyMediumFont
+        titleLabel.textColor = NotchPopoverStyle.secondaryText
+        summaryLabel.font = NotchPopoverStyle.secondaryFont
+        summaryLabel.textColor = NotchPopoverStyle.mutedHintText
+        summaryLabel.alignment = .right
+        summaryLabel.lineBreakMode = .byTruncatingTail
+        summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for view in [labels, chevron, titleLabel, summaryLabel] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false }
+        button.addSubview(labels)
+        [chevron, titleLabel, summaryLabel].forEach { labels.addSubview($0) }
+        addArrangedSubview(button)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addArrangedSubview(content)
+
+        NSLayoutConstraint.activate([
+            button.heightAnchor.constraint(equalToConstant: Self.rowHeight),
+            button.widthAnchor.constraint(equalTo: widthAnchor),
+            content.widthAnchor.constraint(equalTo: widthAnchor),
+            labels.leadingAnchor.constraint(equalTo: button.leadingAnchor),
+            labels.trailingAnchor.constraint(equalTo: button.trailingAnchor),
+            labels.topAnchor.constraint(equalTo: button.topAnchor),
+            labels.bottomAnchor.constraint(equalTo: button.bottomAnchor),
+            chevron.leadingAnchor.constraint(equalTo: labels.leadingAnchor, constant: 6),
+            chevron.centerYAnchor.constraint(equalTo: labels.centerYAnchor),
+            chevron.widthAnchor.constraint(equalToConstant: 12),
+            chevron.heightAnchor.constraint(equalToConstant: 12),
+            titleLabel.leadingAnchor.constraint(equalTo: chevron.trailingAnchor, constant: 6),
+            titleLabel.centerYAnchor.constraint(equalTo: labels.centerYAnchor),
+            summaryLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 8),
+            summaryLabel.trailingAnchor.constraint(equalTo: labels.trailingAnchor, constant: -8),
+            summaryLabel.centerYAnchor.constraint(equalTo: labels.centerYAnchor),
+        ])
+        refresh()
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// The row, plus what it hides when open.
+    var height: CGFloat {
+        Self.rowHeight + (isExpanded ? Self.gap + content.fittingSize.height : 0)
+    }
+
+    /// Call when something inside has been switched on or off.
+    func refresh() {
+        let title = isExpanded ? "Show Less" : "Show More"
+        let detail = summary()
+        content.isHidden = !isExpanded
+        titleLabel.stringValue = title
+        summaryLabel.stringValue = detail
+        chevron.image = NSImage(systemSymbolName: isExpanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+        button.setAccessibilityLabel(detail.isEmpty ? title : "\(title), \(detail)")
+        button.setAccessibilityExpanded(isExpanded)
+    }
+
+    @objc private func toggle() {
+        isExpanded.toggle()
+        Self.choices[key] = isExpanded
+        refresh()
+        onToggle()
+        NSAccessibility.post(element: button, notification: .layoutChanged)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Tab reaches the row and whatever it reveals.
+        window?.autorecalculatesKeyViewLoop = true
+    }
+
+#if STUDIO_SELF_TEST
+    static func checksForgetChoices() { choices = [:] }
+#endif
 }
 
 final class NotchFlippedView: NSView {

@@ -1,5 +1,6 @@
 import Cocoa
 import ApplicationServices
+import EventKit
 import ImageIO
 import PDFKit
 import WebKit
@@ -195,6 +196,11 @@ enum StudioControlChecks {
             }
         }
         precondition(ready, "Bundled editor or read-only Studio bridge did not load")
+        let savedLook = UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.notchLook")
+        defer {
+            if let savedLook { UserDefaults.standard.set(savedLook, forKey: "nz.caylum.touchbarstudio.notchLook") }
+            else { UserDefaults.standard.removeObject(forKey: "nz.caylum.touchbarstudio.notchLook") }
+        }
         // Exercise React's real controls in the isolated editor without starting a session.
         var sessionResult: Bool?
         web.callAsyncJavaScript("""
@@ -276,6 +282,40 @@ enum StudioControlChecks {
         precondition(dropCheck.paletteRequests == ["tide", "iris", "daybreak"], "Palette preview requests did not match the editor")
         print("PASS: WebKit selects all three palettes and sends the matching notch preview requests.")
         precondition(sessionResult == true, "Could not configure a Study session")
+        // The look picker, clicked for real: the choice must hold after the Mac answers and after a reload.
+        func script(_ source: String) -> Bool {
+            var answer: Bool?
+            web.callAsyncJavaScript("""
+                const wait = (ms = 80) => new Promise(resolve => setTimeout(resolve, ms));
+                const until = async check => { for (let i = 0; i < 60; i++) { if (check()) return true; await wait(); } return false; };
+                const tab = async () => { document.querySelectorAll('.studio-header nav button')[3].click(); return until(() => document.querySelector('[aria-label="Look"]')); };
+                const look = name => Array.from(document.querySelectorAll('[aria-label="Look"] button')).find(button => button.textContent.includes(name));
+                const pressed = name => look(name)?.getAttribute('aria-pressed') === 'true';
+                if (!await until(() => document.querySelector('.studio-header nav button')) || !await tab()) return false;
+                """ + source, arguments: [:], in: nil, in: .page) { result in
+                answer = (try? result.get() as? Bool) == true
+                if case let .failure(error) = result { print(error.localizedDescription) }
+            }
+            let limit = Date().addingTimeInterval(20)
+            while answer == nil && Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+            return answer == true
+        }
+        precondition(script("""
+            for (const [name, id] of [['Color Blocks', 'blocks'], ['Dials', 'dials'], ['Classic', 'classic']]) {
+                if (!await until(() => look(name) && !look(name).disabled)) return false;
+                look(name).click();
+                await wait(900);
+                const status = await (await fetch('/api/studio?statusOnly=1')).json();
+                window.dispatchEvent(new Event('focus'));
+                await wait(400);
+                if (!pressed(name) || status.notchLook !== id) return false;
+            }
+            return true;
+            """), "A clicked look must stay chosen")
+        web.reload()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        precondition(script("return await until(() => pressed('Classic'));"), "The chosen look must survive a reload")
+        print("PASS: clicking Color Blocks, Dials and Classic in Settings keeps each chosen, after the Mac answers and after a reload.")
         precondition(dropCheck.validPreview, "Dropped Study key must produce a valid native preview")
         print("PASS: WebKit hands Study to a simulated notch, which snaps it into the middle, validates the native preview, opens settings and edits its links.")
         print("PASS: bundled editor renders in WebKit, status fetch succeeds, removed routes return 404.")
@@ -318,6 +358,535 @@ enum StudioControlChecks {
         precondition(SystemMetrics.monitorSubscriberCount == baselineSubscribers.values.reduce(0,+) && SystemMetrics.isSampling == baselineSampling,
                      "An empty selection remains an icon without changing shared sampling")
         print("PASS: 20 read-only widget lifecycle cycles release timers, audio listeners, battery callback contexts, and owned network monitors.")
+    }
+
+    /// A click either works or says why not. Stand-ins take the place of every prompt, alert, launch and switch.
+    static func runClickFeedbackChecks() {
+        _ = NSApplication.shared
+        var alerts: [ProblemAlert] = [], opened: [String] = []
+        let presenter = ProblemAlert.presenter, openURL = StudioPermissions.openURL
+        ProblemAlert.presenter = { alerts.append($0) }
+        StudioPermissions.openURL = { opened.append($0.absoluteString) }
+        defer { ProblemAlert.presenter = presenter; StudioPermissions.openURL = openURL }
+
+        checkScreenshotFolderOpening()
+        checkBlockedKeyPresses()
+        checkUpNextWithoutEvents()
+        checkRemindersAccess()
+        checkMusicPausing()
+        checkSafeModeDesktop()
+        precondition(alerts.isEmpty && opened.isEmpty, "Meeting Mode and Up Next never put up an alert or open anything")
+
+        func tap(_ item: CustomButtonTouchBarItem) { item.actions.first { $0.trigger == .singleTap }?.closure?() }
+        func titles(_ alert: ProblemAlert) -> [String] { alert.buttons.map(\.title) }
+
+        // App button.
+        let openApplication = AppLauncherTouchBarItem.openApplication
+        defer { AppLauncherTouchBarItem.openApplication = openApplication }
+        var launches = 0
+        AppLauncherTouchBarItem.openApplication = { _, completion in
+            launches += 1
+            DispatchQueue.global().async { completion(CocoaError(.fileNoSuchFile)) }
+        }
+        tap(AppLauncherTouchBarItem(identifier: .init("check.app.none"), bundleIdentifier: "", showLabel: false))
+        tap(AppLauncherTouchBarItem(identifier: .init("check.app.missing"), bundleIdentifier: "nz.caylum.brim.not-installed", showLabel: false))
+        precondition(alerts.map(\.title) == ["No App Chosen", "App Not Found"] && launches == 0, "An App button with no app must say so")
+        precondition(alerts.allSatisfy { $0.message.contains("Brim’s settings") && titles($0) == ["Open Brim Studio", "OK"] })
+        alerts = []
+        tap(AppLauncherTouchBarItem(identifier: .init("check.app.broken"), bundleIdentifier: "com.apple.finder", showLabel: false))
+        spin { !alerts.isEmpty }
+        precondition(launches == 1 && alerts.map(\.title) == ["Couldn’t Open App"], "A failed launch must be reported")
+
+        // Dock widget and App Block.
+        let pins = AppSettings.dockPersistentAppIds, openFile = AppScrubberTouchBarItem.openFile
+        defer { AppSettings.dockPersistentAppIds = pins; AppScrubberTouchBarItem.openFile = openFile }
+        let gone = "nz.caylum.brim.not-installed"
+        AppSettings.dockPersistentAppIds = [gone]
+        let dock = AppScrubberTouchBarItem(identifier: .init("check.dock"))
+        let block = AppScrubberTouchBarItem(identifier: .init("check.dock.block"), explicitApps: [gone])
+        func click(_ widget: AppScrubberTouchBarItem, _ app: String) {
+            alerts = []
+            tap(widget.createAppButton(for: DockItem(bundleIdentifier: app, icon: NSImage())))
+        }
+        click(dock, gone)
+        precondition(alerts.map(\.title) == ["App Not Found"] && launches == 1, "A removed app in the Dock widget must say so")
+        precondition(alerts[0].message.contains("Press and hold") && titles(alerts[0]) == ["OK"], "A pinned icon can be removed there")
+        click(dock, gone + ".unpinned")
+        precondition(alerts[0].title == "App Not Found" && !alerts[0].message.contains("Press and hold"), "Pressing an unpinned icon would pin it")
+        click(block, gone)
+        precondition(alerts[0].title == "App Not Found" && alerts[0].message.contains("App Block") && titles(alerts[0]) == ["Open Brim Studio", "OK"])
+        precondition(!alerts[0].message.contains("Choose an app"), "This icon can't be given another app")
+        click(dock, "com.apple.finder")
+        spin { !alerts.isEmpty }
+        precondition(launches == 2 && alerts[0].title == "Couldn’t Open App" && titles(alerts[0]) == ["OK"], "A failed Dock launch must be reported")
+        AppLauncherTouchBarItem.openApplication = { _, completion in launches += 1; completion(nil) }
+        click(dock, "com.apple.finder")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        precondition(launches == 3 && alerts.isEmpty, "A launch that works says nothing")
+
+        let files = temporaryDirectory("dockfile")
+        defer { try? FileManager.default.removeItem(at: files) }
+        let note = files.appendingPathComponent("note.txt")
+        try! "check".write(to: note, atomically: true, encoding: .utf8)
+        var openedFiles: [URL] = [], opens = false
+        AppScrubberTouchBarItem.openFile = { openedFiles.append($0); return opens }
+        click(dock, files.appendingPathComponent("moved.txt").absoluteString)
+        precondition(alerts.map(\.title) == ["File Not Found"] && openedFiles.isEmpty, "A missing file must be reported")
+        precondition(alerts[0].message.contains("moved.txt"))
+        click(dock, note.absoluteString)
+        precondition(alerts.map(\.title) == ["Couldn’t Open File"] && openedFiles.count == 1, "A file that won't open must be reported")
+        opens = true
+        click(dock, note.absoluteString)
+        precondition(alerts.isEmpty && openedFiles.count == 2)
+        alerts = []
+
+        // Dark Mode.
+        let switchAppearance = DarkModeBarItem.switchAppearance
+        defer { DarkModeBarItem.switchAppearance = switchAppearance }
+        let darkMode = DarkModeBarItem(identifier: .init("check.darkmode.click"))
+        for (error, buttons) in [(-1743, ["Open Settings", "Cancel"]), (-600, ["OK"])] {
+            alerts = []
+            DarkModeBarItem.switchAppearance = { _ in error }
+            tap(darkMode)
+            spin { !alerts.isEmpty }
+            precondition(titles(alerts[0]) == buttons, "A blocked and a failed switch need different buttons")
+            alerts[0].buttons[0].action?()
+        }
+        precondition(opened == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"])
+        alerts = []; opened = []
+        var switched = false
+        DarkModeBarItem.switchAppearance = { _ in DispatchQueue.main.async { switched = true }; return nil }
+        tap(darkMode)
+        spin { switched }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        precondition(alerts.isEmpty, "A switch that works says nothing")
+
+        // Shortcut.
+        let tool = QuickShortcutBarItem.shortcutsTool
+        let approval = QuickShortcutBarItem.approvalKey(for: "Brim check")
+        UserDefaults.standard.set(true, forKey: approval)
+        defer { QuickShortcutBarItem.shortcutsTool = tool; UserDefaults.standard.removeObject(forKey: approval) }
+        tap(QuickShortcutBarItem(identifier: .init("check.shortcut.empty"), shortcut: ""))
+        precondition(alerts.count == 1 && alerts[0].message.contains("Choose a shortcut") && titles(alerts[0]) == ["OK"])
+        for path in ["/usr/bin/false", "/nonexistent/shortcuts"] {
+            alerts = []; opened = []
+            QuickShortcutBarItem.shortcutsTool = URL(fileURLWithPath: path)
+            tap(QuickShortcutBarItem(identifier: .init("check.shortcut.fails"), shortcut: "Brim check"))
+            spin { !alerts.isEmpty }
+            precondition(titles(alerts[0]) == ["Open Shortcuts", "OK"], "A failed run offers Shortcuts")
+            alerts[0].buttons[0].action?()
+            precondition(opened == ["shortcuts://"])
+        }
+
+        // Meeting Mode.
+        opened = []
+        let meeting = NotchMeetingModeBarItem.auditPopover() as! MeetingModePopoverViewController
+        _ = meeting.view
+        let settings = meeting.view.subviews.compactMap { $0 as? NotchShowMoreButton }.first { $0.title == "Open Settings" }!
+        precondition(settings.isHidden, "The button shows only with the hint")
+        meeting.view.layoutSubtreeIfNeeded()
+        let before = meeting.preferredContentSize.height
+        meeting.showCalendarDeniedHint()
+        meeting.view.setFrameSize(meeting.preferredContentSize)
+        meeting.view.layoutSubtreeIfNeeded()
+        precondition(!settings.isHidden && settings.canBecomeKeyView && settings.accessibilityLabel()?.isEmpty == false)
+        precondition(meeting.preferredContentSize.height >= before + NotchPopoverStyle.compactButtonHeight
+                     && settings.frame.height == NotchPopoverStyle.compactButtonHeight, "The pop-up must grow for the button")
+        settings.performClick(nil)
+        precondition(opened == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"])
+        meeting.update(hardware: .init(isMicRunning: false, isMicMuted: false, isCameraRunning: false), safeMode: false,
+                       calendarAuthorized: true, meetings: [], autoPauseMedia: false, micHotkeyEnabled: false)
+        precondition(settings.isHidden, "Access granted hides the button with the hint")
+
+        // The music hint and the Safe Mode problem, alone and together.
+        let music = NotchPopoverChecks.descendants(meeting.view).compactMap { $0 as? NotchShowMoreButton }
+            .first { $0.accessibilityLabel() == "Open Automation privacy settings" }!
+        func meetingHeight(autoPause: Bool = true, blocked: [String] = [], problem: String? = nil) -> CGFloat {
+            meeting.update(hardware: .init(isMicRunning: false, isMicMuted: false, isCameraRunning: false), safeMode: false,
+                           calendarAuthorized: true, meetings: [], autoPauseMedia: autoPause, micHotkeyEnabled: false,
+                           safeModeProblem: problem, blockedApps: blocked)
+            meeting.view.setFrameSize(meeting.preferredContentSize)
+            meeting.view.layoutSubtreeIfNeeded()
+            return meeting.preferredContentSize.height
+        }
+        func words() -> [String] {
+            NotchPopoverChecks.descendants(meeting.view).compactMap { ($0 as? NSTextField)?.isHiddenOrHasHiddenAncestor == false ? ($0 as? NSTextField)?.stringValue : nil }
+        }
+        let plain = meetingHeight()
+        precondition(music.isHiddenOrHasHiddenAncestor)
+        let hinted = meetingHeight(blocked: ["Spotify", "Music"])
+        precondition(!music.isHidden && music.canBecomeKeyView && hinted > plain + NotchPopoverStyle.compactButtonHeight)
+        precondition(words().contains { $0.hasPrefix("Brim isn’t allowed to pause Spotify or Music.") })
+        opened = []
+        music.performClick(nil)
+        precondition(opened == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"])
+        opened = []
+        precondition(meetingHeight(autoPause: false, blocked: ["Spotify"]) == plain && music.isHidden, "No hint with auto-pause off")
+        precondition(meetingHeight(problem: ScreenShareSafeModeController.hideProblem) == plain
+                     && words().contains(ScreenShareSafeModeController.hideProblem), "One line fits the card")
+        let failed = meetingHeight(problem: ScreenShareSafeModeController.restoreProblem)
+        precondition(failed > plain && words().contains(ScreenShareSafeModeController.restoreProblem), "The pop-up must grow for two lines")
+        precondition(meetingHeight(blocked: ["Spotify", "Music"], problem: ScreenShareSafeModeController.restoreProblem) == hinted + failed - plain)
+        precondition(meetingHeight() == plain && !words().contains(ScreenShareSafeModeController.restoreProblem))
+
+        // Dock filter: the same patterns as src/utils/appFilter.test.js, and an Apply message that names it.
+        for pattern in ["Safari|Music", "(?i)safari", "(Photo)?shop", "[]a]", "a]", "a*?"] {
+            precondition(StudioStore.safeRegex(pattern) != nil, pattern)
+        }
+        for pattern in ["(", "a)", "[a", "*Safari", "a**", "a{", "a}", "[z-a]", "(?<=a+)b", "(a+)+", "(?:Safari)?"] {
+            precondition(StudioStore.safeRegex(pattern) == nil, pattern)
+        }
+        let directory = temporaryDirectory("dockfilter")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        do {
+            try StudioStore(directory: directory).save(["version": 1, "profiles": ["default": ["items": [
+                ["type": "group", "title": "G", "items": [["type": "dock", "filter": "("]]]]]]])
+            preconditionFailure("A Dock filter the Mac can't use must not be saved")
+        } catch {
+            precondition(error.localizedDescription.contains("Dock widget’s app filter"), error.localizedDescription)
+        }
+        print("PASS: blocked keys ask once; the App, Dock, Dark Mode, Shortcut, Up Next, Meeting and Dock filter problems all say what to do.")
+    }
+
+    private static func spin(_ done: () -> Bool) {
+        let limit = Date().addingTimeInterval(5)
+        while !done() && Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        precondition(done(), "Timed out")
+    }
+
+    private static func checkScreenshotFolderOpening() {
+        let folder = temporaryDirectory("screenshots")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try! Data("old".utf8).write(to: folder.appendingPathComponent("old.png"))
+        // Stands in for macOS holding the open until its Desktop question is answered.
+        let answer = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var opens = 0, descriptors: [Int32] = []
+        var denied = false
+        func makeShelf() -> NotchFileShelfView {
+            let shelf = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30))
+            shelf.screenshotFolder = { folder }
+            shelf.openScreenshotFolder = { path in
+                lock.lock(); opens += 1; lock.unlock()
+                answer.wait()
+                if denied { return -1 }
+                let real = open(path, O_EVTONLY)
+                let descriptor = fcntl(real, F_DUPFD, 200) // Out of reach, so "closed" can be read back.
+                close(real)
+                lock.lock(); descriptors.append(descriptor); lock.unlock()
+                return descriptor
+            }
+            return shelf
+        }
+        func closed(_ index: Int) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return descriptors.count > index && fcntl(descriptors[index], F_GETFD) == -1
+        }
+        let shelf = makeShelf()
+        shelf.startScreenshotWatcher()
+        shelf.startScreenshotWatcher()
+        let free = DispatchSemaphore(value: 0)
+        shelf.debugRecentScanQueue.async { free.signal() }
+        precondition(free.wait(timeout: .now() + 2) == .success, "Waiting for the folder must not hold up Recent Files")
+        shelf.stopScreenshotWatcher()
+        answer.signal()
+        spin { closed(0) }
+        precondition(opens == 1 && !shelf.debugIsWatchingScreenshots, "An unwanted folder is closed, not watched")
+
+        shelf.startScreenshotWatcher()
+        shelf.stopScreenshotWatcher()
+        shelf.startScreenshotWatcher()
+        answer.signal()
+        spin { shelf.debugIsWatchingScreenshots }
+        precondition(opens == 2, "Starting again while the folder is opening must not open it twice")
+        precondition(shelf.debugKnownScreenshotNames == ["old.png"] && shelf.items.isEmpty, "Files already there are never added")
+        shelf.stopScreenshotWatcher()
+        spin { closed(1) }
+
+        autoreleasepool {
+            let temporary = makeShelf()
+            temporary.startScreenshotWatcher()
+        }
+        answer.signal()
+        spin { closed(2) }
+
+        denied = true
+        shelf.startScreenshotWatcher()
+        answer.signal()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        precondition(opens == 4 && !shelf.debugIsWatchingScreenshots, "Without access Brim carries on quietly")
+    }
+
+    private static func checkBlockedKeyPresses() {
+        let trusted = StudioPermissions.isAccessibilityTrusted, request = StudioPermissions.requestAccessibility
+        let uptime = StudioPermissions.uptime
+        defer {
+            StudioPermissions.isAccessibilityTrusted = trusted
+            StudioPermissions.requestAccessibility = request
+            StudioPermissions.uptime = uptime
+        }
+        var allowed = false, now: TimeInterval = 100, asks = 0, sent = 0
+        var finish: () -> Void = {}
+        StudioPermissions.isAccessibilityTrusted = { allowed }
+        StudioPermissions.uptime = { now }
+        StudioPermissions.requestAccessibility = { done in asks += 1; finish = done }
+        func press() { StudioPermissions.sendUserKey { sent += 1 } }
+        // Nothing is posted: the stand-in says Brim isn't allowed.
+        HIDPostAuxKey(NX_KEYTYPE_SOUND_UP)
+        precondition(asks == 1, "A blocked media button must ask for access")
+        GenericKeyPress(keyCode: 0).send()
+        for _ in 0..<20 { press() }
+        now = 115
+        press()
+        precondition(asks == 1 && sent == 0, "Presses must not stack requests while one is being made")
+        finish()
+        press()
+        finish()
+        now = 120
+        press()
+        precondition(asks == 2, "Ask at most once every ten seconds")
+        now = 126
+        press()
+        finish()
+        precondition(asks == 3)
+        allowed = true
+        now = 200
+        press()
+        precondition(sent == 1 && asks == 3, "An allowed press goes straight through")
+    }
+
+    private static func checkUpNextWithoutEvents() {
+        precondition(UpNextCalenderSource.emptyState(for: .notDetermined) == .notAsked)
+        precondition(UpNextCalenderSource.emptyState(for: .denied) == .accessOff)
+        precondition(UpNextCalenderSource.emptyState(for: .restricted) == .accessOff)
+        if #available(macOS 14, *) {
+            precondition(UpNextCalenderSource.emptyState(for: .fullAccess) == .noEvents)
+            precondition(UpNextCalenderSource.emptyState(for: .writeOnly) == .accessOff, "Write-only access can't read events")
+        }
+        let real = UpNextCalenderSource.authorizationStatus
+        defer { UpNextCalenderSource.authorizationStatus = real }
+        var status = EKAuthorizationStatus.notDetermined
+        UpNextCalenderSource.authorizationStatus = { status }
+        let item = UpNextScrubberTouchBarItem(identifier: .init("check.upnext"), interval: 60, from: 0, to: 12, maxToShow: 3, autoResize: false)
+        func shown(_ title: String) -> Bool {
+            guard let prompt = item.debugPrompt else { return false }
+            // The default width, which the notch and the Touch Bar both use.
+            precondition(prompt.view.fittingSize.width <= 175, "\(title) is too wide: \(prompt.view.fittingSize.width)")
+            return prompt.title == " \(title) "
+        }
+        precondition(shown("Connect Calendar"))
+        status = .denied
+        item.debugRefresh()
+        precondition(shown("Turn On Calendar"), "A refresh must notice the change")
+        var opened: [String] = []
+        let openURL = StudioPermissions.openURL
+        StudioPermissions.openURL = { opened.append($0.absoluteString) }
+        item.debugPrompt?.actions.first?.closure?()
+        StudioPermissions.openURL = openURL
+        precondition(opened == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"])
+        item.debugShowPrompt(.noEvents)
+        precondition(shown("No upcoming events"))
+    }
+
+    private static func checkRemindersAccess() {
+        let status = UpNextReminderSource.authorizationStatus, fetch = UpNextReminderSource.fetch
+        let calendarStatus = UpNextCalenderSource.authorizationStatus
+        defer {
+            UpNextReminderSource.authorizationStatus = status
+            UpNextReminderSource.fetch = fetch
+            UpNextCalenderSource.authorizationStatus = calendarStatus
+        }
+        var granted = EKAuthorizationStatus.authorized
+        if #available(macOS 14, *) { granted = .fullAccess }
+        var access = EKAuthorizationStatus.notDetermined, fetches = 0
+        UpNextCalenderSource.authorizationStatus = { .denied }
+        UpNextReminderSource.authorizationStatus = { access }
+        UpNextReminderSource.fetch = { _, _, _, done in
+            fetches += 1
+            done([UpNextEventModel(title: "Check task", startDate: Date().addingTimeInterval(600), sourceType: .reminders)])
+        }
+        let source = UpNextReminderSource()
+        func count() -> Int { source.getUpcomingEvents(dateLowerBounds: Date(), dateUpperBounds: Date().addingTimeInterval(3600)).count }
+        let item = UpNextScrubberTouchBarItem(identifier: .init("check.reminders"), interval: 60, from: 0, to: 12, maxToShow: 3, autoResize: false)
+        func refresh() {
+            source.refreshPermission()
+            item.debugRefresh()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        for refused in [EKAuthorizationStatus.notDetermined, .denied, .restricted] {
+            access = refused
+            refresh()
+            precondition(!source.hasPermission && count() == 0 && fetches == 0 && item.debugPrompt != nil, "No access, no reminders")
+        }
+        access = granted
+        refresh()
+        precondition(source.hasPermission && count() == 1 && item.debugPrompt == nil, "A refresh must notice access turned on")
+        access = .denied
+        let read = fetches
+        refresh()
+        precondition(!source.hasPermission && count() == 0 && fetches == read && item.debugPrompt != nil, "A refresh must notice access turned off")
+        access = granted
+        refresh()
+        precondition(count() == 1 && item.debugPrompt == nil)
+        print("PASS: Up Next notices Reminders access being turned on and off at its next refresh.")
+    }
+
+    private static func checkMusicPausing() {
+        let pauser = MeetingMediaPauser.shared
+        let running = MeetingMediaPauser.runningBundleIDs, script = MeetingMediaPauser.runScript, enabled = pauser.isEnabled
+        defer {
+            pauser.isEnabled = false
+            pauser.isEnabled = enabled
+            MeetingMediaPauser.runningBundleIDs = running
+            MeetingMediaPauser.runScript = script
+        }
+        var players: Set<String> = ["com.spotify.client", "com.apple.Music"]
+        var error: Int?, playing = false, scripts = 0
+        MeetingMediaPauser.runningBundleIDs = { players }
+        MeetingMediaPauser.runScript = { _ in
+            DispatchQueue.main.async { scripts += 1 }
+            return (playing && error == nil, error)
+        }
+        func wait(_ count: Int, _ action: () -> Void) {
+            let target = scripts + count
+            action()
+            spin { scripts >= target }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        func pause(_ answer: Int?) { error = answer; wait(players.count) { pauser.pausePlayingMediaIfEnabled() } }
+        pauser.isEnabled = false
+        pauser.isEnabled = true
+        pause(-600)
+        precondition(pauser.blockedApps.isEmpty, "Other errors stay quiet")
+        pause(-1743)
+        precondition(pauser.blockedApps == ["Spotify", "Music"], "A refused player must be remembered")
+        pause(-600)
+        precondition(pauser.blockedApps == ["Spotify", "Music"], "Another error doesn't mean pausing works")
+        players = ["com.spotify.client"]
+        pause(nil)
+        precondition(pauser.blockedApps == ["Music"], "Working again clears the hint for that app")
+        pauser.isEnabled = false
+        precondition(pauser.blockedApps.isEmpty, "Turning auto-pause off clears the hint")
+        pauser.isEnabled = true
+        playing = true
+        pause(nil)
+        error = -1743
+        wait(1) { pauser.resumePausedMediaIfNeeded() }
+        precondition(pauser.blockedApps == ["Spotify"], "A refused resume counts too")
+        print("PASS: Meeting Mode remembers which player macOS blocks, and forgets once pausing works or auto-pause is off.")
+    }
+
+    private static func checkSafeModeDesktop() {
+        let safe = ScreenShareSafeModeController.shared
+        let run = ScreenShareSafeModeController.runTool, read = ScreenShareSafeModeController.isFinderDesktopVisible
+        let defaults = UserDefaults.standard
+        let keys = [ScreenShareSafeModeController.safeModeActiveKey, ScreenShareSafeModeController.savedCreateDesktopKey]
+        defer {
+            keys.forEach { defaults.removeObject(forKey: $0) }
+            ScreenShareSafeModeController.runTool = run
+            ScreenShareSafeModeController.isFinderDesktopVisible = read
+        }
+        // A pretend Finder: how many more writes and restarts work, and what its setting says.
+        var visible = true, writes = 100, restartFailures = 0, commands = 0
+        ScreenShareSafeModeController.isFinderDesktopVisible = { visible }
+        ScreenShareSafeModeController.runTool = { tool, arguments in
+            commands += 1
+            if tool == "/usr/bin/defaults" {
+                guard writes > 0 else { return false }
+                writes -= 1
+                visible = arguments.last == "true"
+                return true
+            }
+            precondition(tool == "/usr/bin/killall" && arguments == ["Finder"])
+            guard restartFailures > 0 else { return true }
+            restartFailures -= 1
+            return false
+        }
+        func reset() { visible = true; writes = 100; restartFailures = 0; commands = 0; keys.forEach { defaults.removeObject(forKey: $0) } }
+        func saved() -> Bool? { defaults.object(forKey: keys[1]) as? Bool }
+        func active() -> Bool { defaults.bool(forKey: keys[0]) }
+        @discardableResult func toggle() -> Bool {
+            var answer: Bool?
+            safe.toggle { answer = $0 }
+            spin { answer != nil }
+            return answer!
+        }
+        if safe.isActive { toggle() }
+
+        reset()
+        precondition(toggle() && safe.isActive && safe.problem == nil && !visible && saved() == true && active())
+        precondition(!toggle() && !safe.isActive && safe.problem == nil && visible && saved() == nil && !active())
+
+        // Turning on fails: off again, with everything put back.
+        reset()
+        restartFailures = 1
+        precondition(!toggle() && !safe.isActive && safe.problem == ScreenShareSafeModeController.hideProblem)
+        precondition(visible && saved() == nil && !active(), "What was there must be restored")
+        for failing in [{ writes = 0 }, { restartFailures = 2 }] {
+            reset()
+            failing()
+            precondition(!toggle() && !safe.isActive && safe.problem == ScreenShareSafeModeController.hideProblem)
+            precondition(visible && saved() == nil && !active(), "Icons that still show leave nothing to restore later")
+        }
+        // Stuck hidden: it stays on, so that Turn Off can try again.
+        reset()
+        writes = 1
+        restartFailures = 1
+        precondition(toggle() && safe.isActive && safe.problem == ScreenShareSafeModeController.restoreProblem && !visible && saved() == true)
+        writes = 100
+        precondition(!toggle() && safe.problem == nil && visible && saved() == nil)
+
+        // Turning off fails: say so and keep the saved value.
+        reset()
+        toggle()
+        restartFailures = 1
+        precondition(toggle() && safe.isActive && safe.problem == ScreenShareSafeModeController.restoreProblem)
+        precondition(saved() == true && active(), "The saved value must survive for another try")
+        precondition(!toggle() && safe.problem == nil && visible && saved() == nil && !active())
+
+        // A value left over from a failed restore isn't replaced by what Finder shows now.
+        reset()
+        defaults.set(true, forKey: keys[1])
+        visible = false
+        precondition(toggle() && saved() == true)
+        precondition(!toggle() && visible)
+
+        // Icons the user had already hidden are left alone.
+        reset()
+        visible = false
+        precondition(toggle() && !toggle() && !visible && commands == 0 && saved() == nil)
+
+        // Off again before the first change has finished.
+        reset()
+        var answers = 0
+        safe.activate { _ in answers += 1 }
+        safe.deactivate { _ in answers += 1 }
+        spin { answers == 2 }
+        precondition(!safe.isActive && safe.problem == nil && visible && saved() == nil && !active())
+
+        // Quit and crash restore.
+        reset()
+        toggle()
+        safe.restoreSynchronouslyIfNeeded()
+        precondition(!safe.isActive && visible && saved() == nil && !active(), "Quitting must restore")
+        reset()
+        toggle()
+        restartFailures = 2
+        toggle()
+        safe.restoreSynchronouslyIfNeeded()
+        precondition(saved() == true && active(), "A restore that fails on quit is tried again at launch")
+        ScreenShareSafeModeController.restoreCrashedSafeModeIfNeeded()
+        spin { !active() }
+        precondition(!safe.isActive && safe.problem == nil && visible && saved() == nil)
+        reset()
+        visible = false
+        keys.forEach { defaults.set(true, forKey: $0) }
+        restartFailures = 1
+        ScreenShareSafeModeController.restoreCrashedSafeModeIfNeeded()
+        spin { safe.problem != nil }
+        precondition(safe.isActive && safe.problem == ScreenShareSafeModeController.restoreProblem && saved() == true && active())
+        precondition(!toggle() && visible && saved() == nil && !active())
+        print("PASS: Safe Mode reports icons it couldn't hide or bring back, and keeps the saved setting until a restore works.")
     }
 
     private static func runPomodoroCoordinatorChecks() {
@@ -373,6 +942,7 @@ enum StudioControlChecks {
     }
 
     static func runStudioPolicyChecks() {
+        LaunchSession.runDesktopChecks()
         precondition(StudioWorkspaceResponsePolicy.includesWorkspace(method:"GET",statusOnly:false))
         precondition(!StudioWorkspaceResponsePolicy.includesWorkspace(method:"GET",statusOnly:true))
         precondition(StudioWorkspaceResponsePolicy.includesWorkspace(method:"POST",statusOnly:true))
@@ -727,6 +1297,648 @@ enum StudioControlChecks {
         print("PASS: status-only polling omits workspace data; Pomodoro deadline math tolerates delayed timer ticks; cluster min-width/OOB clamping and mixer scene duck-restore pass.")
         runResolveColorAndJogPolicyChecks()
         runResolveNumericPolicyChecks()
+        runSimulatorRequestChecks()
+        runWeatherCityChecks()
+        runNotchEscapeChecks()
+    }
+
+    /// One request as the editor's web view makes it, answered before this returns.
+    private final class SchemeTask: NSObject, WKURLSchemeTask {
+        let request: URLRequest
+        var status = 0
+        var body = Data()
+        init(_ route: String, _ post: [String: Any]?) {
+            var request = URLRequest(url: URL(string: "mtmr-app://app/api/" + route)!)
+            if let post {
+                request.httpMethod = "POST"
+                request.httpBody = try! JSONSerialization.data(withJSONObject: post)
+            }
+            self.request = request
+        }
+        func didReceive(_ response: URLResponse) { status = (response as? HTTPURLResponse)?.statusCode ?? 0 }
+        func didReceive(_ data: Data) { body.append(data) }
+        func didFinish() {}
+        func didFailWithError(_ error: Error) { fatalError(error.localizedDescription) }
+        var json: [String: Any] { (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:] }
+    }
+
+    private static func send(_ handler: AppSchemeHandler, _ route: String, _ post: [String: Any]? = nil) -> (status: Int, json: [String: Any]) {
+        let task = SchemeTask(route, post)
+        handler.webView(WKWebView(), start: task)
+        return (task.status, task.json)
+    }
+
+    private static func temporaryDirectory(_ name: String) -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Brim-\(name)-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    /// Every option the editor can send goes through the real request handler.
+    static func runSimulatorRequestChecks() {
+        let directory = temporaryDirectory("simulator-selftest")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let handler = AppSchemeHandler(webRoot: directory, store: StudioStore(directory: directory))
+        let defaults = UserDefaults.standard
+        let prefix = "nz.caylum.touchbarstudio."
+        let keys = ["simulatorMode", "simulatorNotchStyle", "notchLook", "simulatorTrigger", "simulatorHotkey",
+                    "simulatorHideAfterTap", "simulatorHideInFullScreen"].map { prefix + $0 }
+        let saved = keys.map { defaults.object(forKey: $0) }
+        let controller = TouchBarController.shared
+        AppSettings.enableSimulatorForSessionOnly()
+        AppSettings.setSimulatorModeForSessionOnly("notch")
+        defer {
+            controller.clearSimulatorIfPresent()
+            for (key, value) in zip(keys, saved) { if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) } }
+            AppSettings.clearSessionOverrides()
+        }
+        // The last value of each is the quiet one.
+        let values: [String: [Any]] = [
+            "enabled": [true],
+            "mode": ["bottom", "notch"],
+            "notchStyle": ["pill", "auto", "notch"],
+            "notchLook": ["blocks", "classic", "dials"],
+            "trigger": ["hover", "hotkey", "click"],
+            "hotkey": ["optionShiftT", "optionSpace", "controlSpace", "commandShiftB", "off"],
+            "hideAfterTap": [true, false],
+            "hideInFullScreen": [true, false],
+        ]
+        for key in values.keys.sorted() {
+            for value in values[key]! {
+                let reply = send(handler, "simulator", [key: value])
+                precondition(reply.status == 200 && reply.json["success"] as? Bool == true,
+                             "The Mac rejected \(key) = \(value): \(reply.json["error"] ?? reply.status)")
+            }
+        }
+        precondition(Set(values.keys) == AppSchemeHandler.simulatorKeys, "Give every simulator option a value to send here")
+        precondition(send(handler, "simulator", ["notchColour": "red"]).status == 400, "An unknown option is still refused")
+
+        controller.createAndUpdatePreset(newJsonItems: Data(#"[{"type":"darkMode"},{"type":"timeButton"}]"#.utf8).barItemDefinitions()!)
+        for look in [NotchLook.blocks, .classic, .dials] {
+            let reply = send(handler, "simulator", ["notchLook": look.rawValue])
+            precondition(reply.status == 200 && reply.json["notchLook"] as? String == look.rawValue, "The reply keeps \(look)")
+            precondition(NotchLook.current == look)
+            let stored = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier!)?[prefix + "notchLook"] as? String
+            precondition(stored == look.rawValue, "\(look) is written to preferences, so it survives a relaunch")
+            precondition(send(handler, "studio?statusOnly=1").json["notchLook"] as? String == look.rawValue, "A reload reads \(look) back")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            guard let panel = controller.editorNotch else { preconditionFailure("No notch to draw \(look)") }
+            panel.alphaValue = 0
+            let views = controller.items.values.compactMap(\.view)
+            precondition(panel.isNotchOpen && panel.showsTiles == look.isPieces && !views.isEmpty && views.allSatisfy { $0.window === panel },
+                         "The notch opens and draws \(look)")
+        }
+        print("PASS: /api/simulator accepts all \(values.count) options the editor sends; Dials, Color Blocks and Classic each apply, redraw, persist and read back.")
+    }
+
+    /// Escape, sent as a real key through the open notch's own monitor. The pop-ups stand in
+    /// invisible windows far off screen, in the order the app has them: notch first.
+    static func runNotchEscapeChecks() {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let padKey = "brim.checks.scratchpad.escape"
+        let keys = ["nz.caylum.touchbarstudio.simulatorNotchStyle", "nz.caylum.touchbarstudio.simulatorTrigger",
+                    NotchScratchpadBarItem.activePadDefaultsKey, padKey]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        let originalEnvironment = OpenMeteoWeatherBarItem.environment
+        let directory = temporaryDirectory("escape-selftest")
+        let file = directory.appendingPathComponent("Notes.txt")
+        try! Data("Sample".utf8).write(to: file)
+        let panel = StudioSimulator()
+        defer {
+            panel.collapseNotch(animated: false)
+            panel.removeAllMonitors()
+            panel.clear()
+            panel.close()
+            OpenMeteoWeatherBarItem.environment = originalEnvironment
+            for (key, value) in zip(keys, saved) { if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) } }
+            AppSettings.clearSessionOverrides()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        AppSettings.enableSimulatorForSessionOnly()
+        AppSettings.setSimulatorModeForSessionOnly("notch")
+        AppSettings.simulatorNotchStyle = "notch"
+        AppSettings.simulatorTrigger = "click"
+
+        func openNotch() {
+            panel.collapseNotch(animated: false)
+            // A notch left by an earlier check would take the key first.
+            for other in NSApp.windows.compactMap({ $0 as? StudioSimulator }) where other !== panel { other.removeAllMonitors() }
+            panel.expandNotch(animated: false)
+            precondition(panel.isNotchOpen)
+        }
+        func window() -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 400, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            return window
+        }
+        func host(_ controller: NSViewController) -> NSWindow {
+            let host = window()
+            host.contentViewController = controller
+            host.orderFront(nil)
+            // A pop-up's content sets up its keys and focus as it appears, which a hidden
+            // window doesn't get to on its own here.
+            controller.viewWillAppear()
+            controller.viewDidAppear()
+            return host
+        }
+        /// Every monitor sees the key, in whatever order AppKit holds them. These windows can't
+        /// take the keyboard, so a field's own handling gets the key by hand, unless the notch
+        /// took it and closed.
+        func escape(_ window: NSWindow, typing: Bool = false) {
+            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                                       charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+            NSApp.sendEvent(key)
+            if typing && panel.isNotchOpen { window.sendEvent(key) }
+        }
+        func find<T: NSView>(_ type: T.Type, in view: NSView, where match: (T) -> Bool = { _ in true }) -> T? {
+            if let found = view as? T, match(found) { return found }
+            for child in view.subviews { if let found = find(type, in: child, where: match) { return found } }
+            return nil
+        }
+        func finish(_ window: NSWindow) {
+            window.orderOut(nil)
+            window.contentViewController = nil
+        }
+
+        // Weather: the list, then the pop-up, then the notch.
+        do {
+            let store = StudioStore(directory: directory)
+            var stub = WeatherEnvironment()
+            var replies: [(Data?) -> Void] = []
+            var pauses: [() -> Void] = []
+            var popUp: NSWindow?
+            weak var subject: OpenMeteoWeatherBarItem?
+            stub.load = { _, done in replies.append(done); return {} }
+            stub.after = { _, work in pauses.append(work); return {} }
+            stub.access = { _ in .denied }
+            stub.canType = { _ in true }
+            stub.takeKeyboard = { _ in }
+            stub.present = { popover, _ in popUp = host(popover.contentViewController!) }
+            stub.dismiss = { popover in
+                finish(popUp!)
+                subject?.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover))
+            }
+            OpenMeteoWeatherBarItem.environment = stub
+            openNotch()
+            let item = OpenMeteoWeatherBarItem(identifier: .init("check.weather.escape"), store: store)
+            subject = item
+            let anchor = window()
+            anchor.contentView!.addSubview(item.view)
+            item.callActions(for: .singleTap)
+            let content = item.cityView!
+            content.field.stringValue = "Ham"
+            content.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: content.field))
+            pauses.last!()
+            replies.last!(Data(#"{"results":[{"name":"Hamilton","latitude":1,"longitude":2}]}"#.utf8))
+            precondition(content.places.count == 1 && !NotchApprovalHold.isActive)
+            escape(popUp!, typing: true)
+            precondition(content.places.isEmpty && item.popover != nil && panel.isNotchOpen, "First Escape closes only the list")
+            escape(popUp!, typing: true)
+            precondition(item.popover == nil && panel.isNotchOpen, "Then the pop-up")
+            escape(panel)
+            precondition(!panel.isNotchOpen, "Then the notch")
+        }
+
+        // Clipboard closes itself once its search field is being typed in.
+        do {
+            openNotch()
+            var closes = 0
+            let clipboard = NotchClipboardPopoverViewController(
+                entries: [], plainTextMode: false, isPaused: false, persistPinned: false, ignoredBundleIDsProvider: { [] },
+                onSelect: { _, _ in }, onCopyString: { _ in }, onTogglePin: { _ in }, onTogglePlainText: { _ in },
+                onTogglePause: { _ in }, onTogglePersistPinned: { _ in }, onToggleIgnoredBundleID: { _ in },
+                onClearUnpinned: {}, onClearAll: {}, onRequestClose: { closes += 1 })
+            let popUp = host(clipboard)
+            precondition(popUp.makeFirstResponder(find(NSSearchField.self, in: clipboard.view)!))
+            escape(popUp)
+            precondition(closes == 1 && panel.isNotchOpen, "\(closes) \(panel.isNotchOpen)")
+            // Without its own monitor, what's left is the notch's decision when nothing is being typed in.
+            clipboard.viewWillDisappear()
+            popUp.makeFirstResponder(nil)
+            escape(popUp)
+            precondition(!panel.isNotchOpen, "Not typing: the notch still takes Escape")
+            finish(popUp)
+        }
+
+        // Scratchpad.
+        do {
+            final class Spy: NSPopover {
+                var closes = 0
+                override func performClose(_: Any?) { closes += 1 }
+            }
+            openNotch()
+            let spy = Spy()
+            defaults.set(0, forKey: NotchScratchpadBarItem.activePadDefaultsKey)
+            let scratchpad = NotchScratchpadPopoverViewController(defaultsKey: padKey)
+            scratchpad.hostPopover = spy
+            let popUp = host(scratchpad)
+            precondition(popUp.makeFirstResponder(find(NSTextView.self, in: scratchpad.view, where: \.isEditable)!))
+            escape(popUp)
+            precondition(spy.closes == 1 && panel.isNotchOpen)
+            finish(popUp)
+        }
+
+        // Renaming on the shelf: Escape gives up the new name, and the next one is never stuck.
+        do {
+            openNotch()
+            let shelf = NotchShelfQuickLookPopoverVC(item: .file(id: UUID(), url: file, icon: NSImage(named: NSImage.applicationIconName)!, displayName: "Notes.txt"),
+                                                     initialMode: .rename, onCopy: {}, onAirDrop: {}, onRemove: {}, onDismiss: {})
+            let popUp = host(shelf)
+            let field = find(FirstMouseTextField.self, in: shelf.view) { !$0.isHidden }
+                ?? { preconditionFailure("The shelf did not start renaming") }()
+            precondition(popUp.makeFirstResponder(field))
+            escape(popUp, typing: true)
+            precondition(field.isHidden && panel.isNotchOpen, "First Escape ends the rename")
+            escape(popUp)
+            precondition(!panel.isNotchOpen, "The next one is not swallowed by the hidden field")
+            finish(popUp)
+        }
+
+        // Quick Convert has no Escape of its own in the notch, so it closes with the notch as before.
+        do {
+            openNotch()
+            let convert = QuickConvertPopoverViewController()
+            let popUp = host(convert)
+            precondition(popUp.makeFirstResponder(find(NSSearchField.self, in: convert.view)!))
+            escape(popUp)
+            precondition(!panel.isNotchOpen)
+            finish(popUp)
+        }
+        print("PASS: Escape closes the city list, the weather pop-up, then the notch; Clipboard, Scratchpad and shelf renaming take it while typing; Quick Convert behaves as before.")
+    }
+
+    static func runWeatherCityChecks() {
+        _ = NSApplication.shared
+        let directory = temporaryDirectory("weather-selftest")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = OpenMeteoWeatherBarItem.environment
+        defer { OpenMeteoWeatherBarItem.environment = original }
+
+        var access = WeatherLocationAccess.notAsked
+        var permissionAsked = 0, located = 0, settingsOpened = 0, brimOpened = 0
+        var requested: [URL] = []
+        var canType = true
+        weak var subject: OpenMeteoWeatherBarItem?
+        func asked(_ url: URL, _ name: String) -> String {
+            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value ?? ""
+        }
+        func found(_ places: [(String, String, String, Double)]) -> Data {
+            let results = places.map { ["name": $0.0, "admin1": $0.1, "country": $0.2, "latitude": $0.3, "longitude": 10.0] as [String: Any] }
+            return try! JSONSerialization.data(withJSONObject: ["results": results])
+        }
+        // Canada comes first, as it does from the real service.
+        let hamiltons = [("Hamilton", "Ontario", "Canada", 43.25), ("Hamilton", "Waikato Region", "New Zealand", -37.78),
+                         ("Hamilton", "Ohio", "United States", 39.4), ("Hamilton", "Alabama", "United States", 34.14),
+                         ("Hamilton", "Montana", "United States", 46.25)]
+        /// Suggestion requests wait here until a check answers them.
+        var waiting: [(url: URL, answer: (Data?) -> Void)] = []
+        var cancelled: [URL] = []
+        var stub = WeatherEnvironment()
+        stub.load = { url, done in
+            requested.append(url)
+            let text = asked(url, "name")
+            if url.host != "geocoding-api.open-meteo.com" { done(Data(#"{"current":{"temperature_2m":18.2,"weather_code":1}}"#.utf8)) }
+            else if asked(url, "count") == "5" { waiting.append((url, done)) }
+            else if text == "Offline" { done(nil) }
+            else if text == "Nowhere" { done(Data("{}".utf8)) }
+            else if text.lowercased() == "hamilton" { done(found(hamiltons)) }
+            else if text == "Hamilton, New Zealand" { done(found([hamiltons[1]])) }
+            else { done(found([("Auckland", "Auckland", "New Zealand", -36.8)])) }
+            return { cancelled.append(url) }
+        }
+        final class Pause {
+            let delay: TimeInterval
+            let work: () -> Void
+            var cancelled = false
+            init(_ delay: TimeInterval, _ work: @escaping () -> Void) { self.delay = delay; self.work = work }
+        }
+        var pauses: [Pause] = []
+        stub.after = { delay, work in
+            let pause = Pause(delay, work)
+            pauses.append(pause)
+            return { pause.cancelled = true }
+        }
+        stub.access = { _ in access }
+        stub.askForAccess = { _ in permissionAsked += 1 }
+        stub.locate = { _ in located += 1 }
+        stub.openLocationSettings = { settingsOpened += 1 }
+        stub.openBrim = { brimOpened += 1 }
+        stub.canType = { _ in canType }
+        stub.takeKeyboard = { _ in }
+        // No popover window is ever put on screen.
+        stub.present = { _, _ in }
+        stub.dismiss = { popover in subject?.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover)) }
+        OpenMeteoWeatherBarItem.environment = stub
+
+        let store = StudioStore(directory: directory)
+        let layout: [[String: Any]] = [["type": "weather"], ["type": "group", "title": "Away", "items": [["type": "weather", "city": "Nelson"]]]]
+        let workspace: [String: Any] = ["version": 1, "profiles": ["default": ["id": "default", "name": "Default", "items": layout]]]
+        try! JSONSerialization.data(withJSONObject: workspace).write(to: store.file)
+        func reopened() -> StudioStore { StudioStore(directory: directory) }
+        func cities(_ items: [[String: Any]]) -> [String] {
+            items.flatMap { $0["type"] as? String == "weather" ? [$0["city"] as? String ?? ""] : cities($0["items"] as? [[String: Any]] ?? []) }
+        }
+        func savedCities() -> [String] { cities((reopened().workspace["profiles"] as! [String: [String: Any]])["default"]!["items"] as! [[String: Any]]) }
+
+        let live = StudioStore(directory: directory)
+        let definitions = live.selectedItems(bundle: nil)!
+        precondition(definitions[0].studioId == "weather:default:0", "A weather widget knows which saved entry it is")
+        guard case let .group(children) = definitions[1].type else { preconditionFailure("Group") }
+        precondition(children[0].studioId == "weather:default:1")
+
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 200, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        func make(city: String? = nil, slot: String = "weather:default:0") -> OpenMeteoWeatherBarItem {
+            let item = OpenMeteoWeatherBarItem(identifier: .init("check.weather.\(UUID().uuidString)"), city: city, slot: slot, store: live)
+            window.contentView!.addSubview(item.view)
+            subject = item
+            return item
+        }
+        func pressReturn(_ item: OpenMeteoWeatherBarItem, _ city: String) {
+            let content = item.cityView!
+            content.field.stringValue = city
+            precondition(content.control(content.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        }
+        func render(_ item: OpenMeteoWeatherBarItem, _ name: String) {
+            guard let path = ProcessInfo.processInfo.environment["BRIM_WEATHER_RENDER"], let view = item.cityView?.view else { return }
+            let size = item.cityView!.preferredContentSize
+            let back = NSView(frame: NSRect(origin: .zero, size: size))
+            back.appearance = NSAppearance(named: .darkAqua)
+            back.wantsLayer = true
+            back.layer?.backgroundColor = NSColor(white: 0.13, alpha: 1).cgColor
+            view.frame = back.bounds
+            back.addSubview(view)
+            let host = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            host.contentView = back
+            back.layoutSubtreeIfNeeded()
+            let bitmap = back.bitmapImageRepForCachingDisplay(in: back.bounds)!
+            back.cacheDisplay(in: back.bounds, to: bitmap)
+            try! FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+            try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("weather-\(name).png"))
+            view.removeFromSuperview()
+        }
+
+        // No city and nothing allowed yet: a click opens the field, and nothing asks for the location by itself.
+        do {
+            let item = make()
+            precondition(item.title == "Set city" && permissionAsked == 0 && located == 0 && requested.isEmpty)
+            item.callActions(for: .singleTap)
+            precondition(item.popover != nil && item.cityView!.field.stringValue.isEmpty && item.cityView!.locationButton.title == "Use My Location")
+            precondition(OpenMeteoWeatherBarItem.isEnteringCity, "The layout stays put while typing")
+            precondition(item.cityView!.field.accessibilityLabel() == "City")
+            render(item, "popover")
+            pressReturn(item, "Nowhere")
+            precondition(item.cityView?.status.stringValue.contains("Couldn’t find “Nowhere”") == true && savedCities() == ["", "Nelson"])
+            render(item, "not-found")
+            pressReturn(item, "Offline")
+            precondition(item.cityView?.status.stringValue.contains("Couldn’t reach") == true && savedCities() == ["", "Nelson"])
+            pressReturn(item, "   ")
+            precondition(item.cityView?.status.stringValue == "Type a city name.")
+            pressReturn(item, " Auckland ")
+            precondition(savedCities() == ["Auckland", "Nelson"], "Only that widget's city is saved: \(savedCities())")
+            precondition(item.title == "18°C" && item.popover == nil && !OpenMeteoWeatherBarItem.isEnteringCity, "Shows the weather and closes")
+            precondition(requested.allSatisfy { ["geocoding-api.open-meteo.com", "api.open-meteo.com"].contains($0.host) })
+            item.callActions(for: .singleTap)
+            precondition(item.cityView?.field.stringValue == "Auckland", "A click changes it later")
+            item.callActions(for: .singleTap)
+        }
+
+        // A rebuilt bar with an older definition, and the next launch, both use the saved city.
+        precondition(make(city: nil).cityQuery == "Auckland")
+        precondition(make(city: "Nelson", slot: "weather:default:1").cityQuery == "Nelson")
+        precondition(make(city: "Draft", slot: "editor-1").cityQuery == "Draft", "Studio's preview shows its own draft")
+        guard case let .weather(interval: _, units: _, api_key: _, icon_type: _, city: relaunched) = reopened().selectedItems(bundle: nil)![0].type else { preconditionFailure("Weather") }
+        precondition(relaunched == "Auckland")
+
+        // Studio still holds the layout from before. Saving it must not undo the city.
+        do {
+            let stale = workspace
+            func firstCity(_ data: [String: Any]) -> String { cities((data["profiles"] as! [String: [String: Any]])["default"]!["items"] as! [[String: Any]])[0] }
+            precondition(firstCity(live.keepingWeatherCities(in: stale, seen: 0)) == "Auckland")
+            precondition(firstCity(live.keepingWeatherCities(in: stale, seen: 1)) == "", "An editor that has seen it may clear it")
+            var typed = stale
+            typed["profiles"] = ["default": ["items": [["type": "weather", "city": "Dunedin"]]]]
+            precondition(firstCity(live.keepingWeatherCities(in: typed, seen: 0)) == "Dunedin", "A city typed in Studio wins")
+            let handler = AppSchemeHandler(webRoot: directory, store: live)
+            let status = send(handler, "studio?statusOnly=1").json
+            precondition(status["nativeRevision"] as? Int == 1 && (status["weatherCities"] as? [[String: Any]])?.first?["city"] as? String == "Auckland",
+                         "An open editor is told about it")
+            precondition(send(handler, "studio", ["workspace": stale, "nativeRevision": 0]).status == 200)
+            precondition(savedCities() == ["Auckland", ""] || savedCities() == ["Auckland", "Nelson"], "\(savedCities())")
+        }
+
+        // Suggestions while typing.
+        do {
+            func type(_ item: OpenMeteoWeatherBarItem, _ text: String) {
+                let content = item.cityView!
+                content.field.stringValue = text
+                content.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: content.field))
+            }
+            /// The pause in typing ends.
+            func pauseEnds() { for pause in pauses where !pause.cancelled { pause.cancelled = true; pause.work() } }
+            func press(_ item: OpenMeteoWeatherBarItem, _ command: Selector) -> Bool {
+                item.cityView!.control(item.cityView!.field, textView: NSTextView(), doCommandBy: command)
+            }
+            func latitude() -> String { asked(requested.last { $0.host == "api.open-meteo.com" }!, "latitude") }
+            let down = #selector(NSResponder.moveDown(_:)), up = #selector(NSResponder.moveUp(_:))
+            let enter = #selector(NSResponder.insertNewline(_:)), escape = #selector(NSResponder.cancelOperation(_:))
+            let newZealand = "Hamilton, Waikato Region, New Zealand"
+            func open() -> OpenMeteoWeatherBarItem {
+                try! live.setWeatherCity("", slot: "weather:default:0")
+                let item = make()
+                item.callActions(for: .singleTap)
+                return item
+            }
+            waiting = []; pauses = []
+
+            let item = open()
+            let content = item.cityView!
+            let empty = content.preferredContentSize.height
+            type(item, "H")
+            precondition(pauses.isEmpty && waiting.isEmpty, "One letter isn't searched for")
+            type(item, "Ha")
+            type(item, "Ham")
+            precondition(pauses.count == 2 && pauses[0].cancelled && !pauses[1].cancelled && pauses[1].delay == 0.25 && waiting.isEmpty,
+                         "Nothing is sent until typing pauses")
+            pauseEnds()
+            precondition(waiting.count == 1 && asked(waiting[0].url, "name") == "Ham" && asked(waiting[0].url, "count") == "5"
+                         && asked(waiting[0].url, "language") == "en")
+            precondition(content.places.isEmpty && content.preferredContentSize.height == empty, "A slow reply moves nothing")
+
+            // An older reply arriving late.
+            type(item, "Hami")
+            pauseEnds()
+            precondition(cancelled.contains(waiting[0].url), "The older request is cancelled")
+            waiting[0].answer(found([("Hammond", "Indiana", "United States", 41.6)]))
+            precondition(content.places.isEmpty, "An old reply is not listed")
+            waiting[1].answer(found(hamiltons + [hamiltons[1]]))
+            waiting[0].answer(found([("Hammond", "Indiana", "United States", 41.6)]))
+            precondition(content.rows.map(\.title) == ["Hamilton, Ontario, Canada", newZealand, "Hamilton, Ohio, United States",
+                                                      "Hamilton, Alabama, United States", "Hamilton, Montana, United States"],
+                         "\(content.rows.map(\.title))")
+            precondition(content.rows.allSatisfy { $0.acceptsFirstMouse(for: nil) && $0.accessibilityLabel() == $0.title })
+            let full = content.preferredContentSize.height
+            precondition(full >= empty + 140, "The pop-up grows with the list: \(empty) to \(full)")
+            precondition(!NotchApprovalHold.isActive, "Suggestions leave the notch's own timing alone")
+            _ = press(item, down)
+            _ = press(item, down)
+            render(item, "suggestions")
+
+            // The list shrinking, and a message coming and going.
+            type(item, "Hamil")
+            precondition(content.places.count == 5 && content.highlighted == nil, "The list stays while the next is on its way")
+            pauseEnds()
+            waiting[2].answer(found(Array(hamiltons.prefix(2))))
+            precondition(content.preferredContentSize.height < full && content.rows.count == 2, "The pop-up shrinks with the list")
+            type(item, "H")
+            precondition(content.places.isEmpty && content.preferredContentSize.height == empty && !NotchApprovalHold.isActive,
+                         "The pop-up returns to its first size: \(content.preferredContentSize.height) of \(empty)")
+            content.show("Couldn’t find “Somewhere with a long name”. Check the spelling.")
+            precondition(content.preferredContentSize.height > empty)
+            content.show("")
+            precondition(content.preferredContentSize.height == empty, "A cleared message leaves no gap")
+
+            // Offline and no matches say nothing.
+            for reply in [nil, Data("{}".utf8)] {
+                type(item, "Hamilton")
+                pauseEnds()
+                waiting.last!.answer(found(hamiltons))
+                type(item, "Hamiltonx")
+                pauseEnds()
+                waiting.last!.answer(reply)
+                precondition(content.places.isEmpty && content.status.isHidden && content.preferredContentSize.height == empty)
+            }
+
+            // A long name is cut in the middle and keeps the pop-up's width.
+            type(item, "Santa Cruz")
+            pauseEnds()
+            waiting.last!.answer(found([("Santa Cruz de la Sierra de los Caballeros", "Santa Cruz Department", "Bolivia", -17.8),
+                                        ("Santa Cruz", "California", "United States", 36.9)]))
+            content.view.layoutSubtreeIfNeeded()
+            precondition(content.preferredContentSize.width == NotchPopoverStyle.compactWidth
+                         && content.rows.allSatisfy { $0.frame.width <= NotchPopoverStyle.compactWidth - NotchPopoverStyle.contentInset * 2 },
+                         "\(content.rows.map(\.frame.width))")
+            render(item, "suggestions-long")
+            content.closeSuggestions()
+
+            // A short screen lists fewer.
+            let screen = NotchPopoverStyle.checksScreen
+            NotchPopoverStyle.checksScreen = (NSRect(x: 0, y: 0, width: 800, height: 360), NSRect(x: 0, y: 40, width: 800, height: 300))
+            type(item, "Hamilton")
+            pauseEnds()
+            waiting.last!.answer(found(hamiltons))
+            precondition((1..<5).contains(content.rows.count) && content.preferredContentSize.height <= NotchPopoverStyle.maxPopoverHeight,
+                         "\(content.rows.count) rows, \(content.preferredContentSize.height) points")
+            NotchPopoverStyle.checksScreen = screen
+            content.closeSuggestions()
+
+            // Escape closes the list, then the pop-up.
+            type(item, "Hamilton")
+            pauseEnds()
+            waiting.last!.answer(found(hamiltons))
+            precondition(press(item, escape) && item.popover != nil && content.places.isEmpty && !NotchApprovalHold.isActive)
+            type(item, "Hamilton")
+            precondition(press(item, escape) && item.popover == nil, "With no list, Escape closes")
+            pauseEnds()
+            precondition(!NotchApprovalHold.isActive)
+
+            // The arrow keys and Return.
+            let keyed = open()
+            precondition(!press(keyed, down) && !press(keyed, up), "With no list the arrows move the cursor")
+            type(keyed, "Hamilton")
+            pauseEnds()
+            waiting.last!.answer(found(hamiltons))
+            precondition(press(keyed, down) && keyed.cityView!.highlighted == 0)
+            _ = press(keyed, down)
+            _ = press(keyed, down)
+            precondition(press(keyed, up) && keyed.cityView!.highlighted == 1)
+            precondition(press(keyed, enter) && keyed.popover == nil && keyed.title == "18°C")
+            precondition(savedCities()[0] == newZealand && latitude() == "-37.78", "\(savedCities()) \(latitude())")
+            precondition(!NotchApprovalHold.isActive)
+
+            // The next launch finds that Hamilton, not the first one.
+            guard case let .weather(interval: _, units: _, api_key: _, icon_type: _, city: saved) = reopened().selectedItems(bundle: nil)![0].type else { preconditionFailure("Weather") }
+            precondition(saved == newZealand)
+            _ = OpenMeteoWeatherBarItem(identifier: .init("check.weather.relaunch"), city: saved, store: reopened())
+            precondition(latitude() == "-37.78", "Relaunched at \(latitude())")
+            _ = make(city: "Hamilton", slot: "editor-plain")
+            precondition(latitude() == "43.25", "A plain name is still the service's first answer")
+            _ = make(city: "Hamilton, New Zealand", slot: "editor-typed")
+            precondition(latitude() == "-37.78", "A city typed with its country still works")
+            _ = make(city: "hamilton, ohio, united states", slot: "editor-case")
+            precondition(latitude() == "39.4")
+
+            // A click picks; Return with nothing highlighted looks up what was typed.
+            let clicked = open()
+            type(clicked, "Ham")
+            pauseEnds()
+            waiting.last!.answer(found(hamiltons))
+            clicked.cityView!.rows[2].performClick(nil)
+            precondition(clicked.popover == nil && savedCities()[0] == "Hamilton, Ohio, United States" && latitude() == "39.4")
+            let typed = open()
+            type(typed, "Hamilton")
+            pauseEnds()
+            waiting.last!.answer(found(hamiltons))
+            precondition(press(typed, enter) && savedCities()[0] == "Hamilton" && latitude() == "43.25" && typed.popover == nil)
+            precondition(!NotchApprovalHold.isActive)
+            try! live.setWeatherCity("Auckland", slot: "weather:default:0")
+        }
+
+        // Location refused: the button goes to System Settings.
+        do {
+            access = .denied
+            let item = make(slot: "editor-denied")
+            item.callActions(for: .singleTap)
+            precondition(item.cityView!.locationButton.title == "Open Location Settings")
+            render(item, "denied")
+            item.cityView!.locationButton.performClick(nil)
+            precondition(settingsOpened == 1 && item.popover == nil && permissionAsked == 0)
+        }
+
+        // Not asked yet: ask, hold the notch open, then drop the typed city and follow the Mac.
+        do {
+            access = .notAsked
+            let item = make(slot: "weather:default:0")
+            item.callActions(for: .singleTap)
+            item.cityView!.locationButton.performClick(nil)
+            precondition(permissionAsked == 1 && NotchApprovalHold.isActive && item.cityView?.status.stringValue == "Waiting for permission…")
+            access = .allowed
+            item.authorizationChanged()
+            precondition(!NotchApprovalHold.isActive && item.cityQuery == nil && located == 1 && savedCities()[0] == "")
+            item.useLocation(latitude: -36.8, longitude: 174.7)
+            precondition(item.title == "18°C" && item.popover == nil)
+        }
+
+        // The Touch Bar has no text field.
+        do {
+            canType = false
+            access = .notAsked
+            make(slot: "editor-bar").callActions(for: .singleTap)
+            precondition(permissionAsked == 2)
+            access = .denied
+            make(slot: "editor-bar").callActions(for: .singleTap)
+            precondition(settingsOpened == 2)
+            make(city: "Auckland", slot: "editor-bar").callActions(for: .singleTap)
+            precondition(brimOpened == 1)
+            canType = true
+        }
+
+        // A widget given another job keeps it on click; holding it still changes the city.
+        do {
+            let item = make(city: "Auckland", slot: "editor-job")
+            var ran = 0
+            item.actions.append(ItemAction(trigger: .singleTap) { ran += 1 })
+            item.callActions(for: .singleTap)
+            precondition(ran == 1 && item.popover == nil)
+            item.callActions(for: .longTap)
+            precondition(item.popover != nil)
+            item.callActions(for: .longTap)
+            precondition(item.popover == nil)
+        }
+        print("PASS: the weather popover sets a city, reports failures, saves only that widget, survives rebuild, relaunch and an open editor's save, and handles each location state.")
     }
 
     private static func runResolveNumericPolicyChecks() {
@@ -1888,12 +3100,13 @@ enum StudioControlChecks {
         let timerJSON: [[String: Any]] = [["type": "pomodoro", "workTime": 600, "restTime": 300]]
         controller.createAndUpdatePreset(newJsonItems: try! JSONSerialization.data(withJSONObject: timerJSON).barItemDefinitions()!)
         let running = controller.items.values.first as! PomodoroBarItem
-        precondition(running.notchReadout.live == .none)
+        func isRunning(_ item: PomodoroBarItem) -> Bool { item.notchReadout.detail != "Click to start" }
+        precondition(!isRunning(running))
         running.actions.first { $0.trigger == .singleTap }.map { _ in running.callActions(for: .singleTap) }
-        precondition(running.notchReadout.live != .none, "The timer should be running")
+        precondition(isRunning(running), "The timer should be running")
         precondition(controller.previewEditorLayout([timerJSON[0].merging(["studioId": "editor-id"]) { $1 }]))
         let previewed = controller.items.values.first as! PomodoroBarItem
-        precondition(previewed !== running && previewed.notchReadout.live != .none, "A preview must show the timer that is already running")
+        precondition(previewed !== running && isRunning(previewed), "A preview must show the timer that is already running")
         // One inside a group counts on its own, in the group and in Studio's look inside it.
         let nested: [[String: Any]] = timerJSON + [["type": "group", "title": "More", "items": timerJSON]]
         let saved = try! JSONSerialization.data(withJSONObject: nested).barItemDefinitions()!
@@ -1901,20 +3114,20 @@ enum StudioControlChecks {
         func timer() -> PomodoroBarItem { controller.items.values.compactMap { $0 as? PomodoroBarItem }.first! }
         let openGroup = controller.items.values.first { controller.itemDefinitions[$0.identifier]?.studioId == nil && !($0 is PomodoroBarItem) } as! CustomButtonTouchBarItem
         openGroup.callActions(for: .singleTap)
-        precondition(controller.jsonItems.count == 2 && timer().notchReadout.live == .none, "A timer in a group must not share the one outside it")
+        precondition(controller.jsonItems.count == 2 && !isRunning(timer()), "A timer in a group must not share the one outside it")
         timer().callActions(for: .singleTap)
-        precondition(timer().notchReadout.live != .none)
+        precondition(isRunning(timer()))
         controller.leaveSubmenu()
         timer().callActions(for: .singleTap)
-        precondition(timer().notchReadout.live == .none, "The one outside still answers to itself")
+        precondition(!isRunning(timer()), "The one outside still answers to itself")
         precondition(controller.previewEditorLayout(timerJSON, isGroup: true, groupPlace: [0]))
-        precondition(timer().notchReadout.live != .none, "Studio shows the group's own timer")
+        precondition(isRunning(timer()), "Studio shows the group's own timer")
         timer().callActions(for: .singleTap)
         controller.createAndUpdatePreset(newJsonItems: saved)
         timer().callActions(for: .singleTap)
-        precondition(controller.previewEditorLayout([timerJSON[0].merging(["studioId": "editor-id"]) { $1 }]) && timer().notchReadout.live != .none, "Looking inside a group must not change which timer is which")
+        precondition(controller.previewEditorLayout([timerJSON[0].merging(["studioId": "editor-id"]) { $1 }]) && isRunning(timer()), "Looking inside a group must not change which timer is which")
         precondition(controller.previewEditorLayout([["type": "sleep"], timerJSON[0].merging(["studioId": "editor-id", "notchZone": "rightWing"]) { $1 }]))
-        precondition((controller.items.values.first { $0 is PomodoroBarItem } as! PomodoroBarItem).notchReadout.live != .none, "It is still running once it has been moved")
+        precondition(isRunning((controller.items.values.first { $0 is PomodoroBarItem } as! PomodoroBarItem)), "It is still running once it has been moved")
         previewed.callActions(for: .singleTap)
         controller.endEditorPreview()
         print("PASS: VoiceOver never runs a previewed widget, and a preview keeps a running timer.")
@@ -2232,6 +3445,17 @@ enum StudioControlChecks {
                      moved.minY >= dstDisplay.minY && moved.maxY <= dstDisplay.maxY &&
                      abs(moved.width - 1280) <= 1,
                      "nextDisplay must move and proportionally scale window inside destination visible frame: \(moved)")
+        // Moves a window of another app when one is given, because an app cannot do this to itself.
+        if let app = ProcessInfo.processInfo.environment["BRIM_SNAP_PID"].flatMap(pid_t.init) {
+            for action in [WindowSnapBarItem.SnapAction.leftHalf, .rightThird, .center] {
+                var result: Bool?
+                WindowSnapBarItem.checkSnap(of: app, action: action) { result = $0 }
+                let limit = Date().addingTimeInterval(5)
+                while result == nil, Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+                precondition(result == true, "Snapping must move the window: \(action)")
+            }
+            print("PASS: Window Snap moved another app's window.")
+        }
 
         print("PASS: simulator placement, width presets (1004/861), strip clamping, expanded slider, submenu isolation, pending click cancellation, approval hold ref-counting, collapse policy engine, popover registry, widget unit checks (WCAG, CSS convert, URL strip, CPU guard, WindowSnap), and new Space detection.")
     }

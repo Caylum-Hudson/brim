@@ -74,6 +74,7 @@ class BatteryBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentViewController = vc
+        vc.hostPopover = pop
         popover = pop
         pop.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
         NotchPopoverRegistry.shared.register(pop, activity: .quickPopover)
@@ -247,10 +248,12 @@ enum BatteryInspectorReader {
     }
 }
 
-private final class BatteryInspectorPopoverViewController: NSViewController {
+final class BatteryInspectorPopoverViewController: NSViewController {
     private var snapshot: BatteryInspectorSnapshot
     private let onRefresh: () -> BatteryInspectorSnapshot
     private let stack = NSStackView()
+    private var showMore: NotchShowMore?
+    weak var hostPopover: NSPopover?
 
     init(snapshot: BatteryInspectorSnapshot, onRefresh: @escaping () -> BatteryInspectorSnapshot) {
         self.snapshot = snapshot
@@ -287,12 +290,6 @@ private final class BatteryInspectorPopoverViewController: NSViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
 
-        let footer = NSTextField(labelWithString: "On-demand IOKit read · 0% idle CPU")
-        footer.font = NSFont.systemFont(ofSize: 9.5, weight: .regular)
-        footer.textColor = NSColor(white: 1.0, alpha: 0.40)
-        footer.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(footer)
-
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
@@ -304,9 +301,7 @@ private final class BatteryInspectorPopoverViewController: NSViewController {
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
 
-            footer.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 8),
-            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -8),
+            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -8),
         ])
 
         view = root
@@ -315,14 +310,19 @@ private final class BatteryInspectorPopoverViewController: NSViewController {
 
     private func rebuildRows() {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        showMore = nil
+
+        let footer = NSTextField(labelWithString: "On-demand IOKit read · 0% idle CPU")
+        footer.font = NSFont.systemFont(ofSize: 9.5, weight: .regular)
+        footer.textColor = NSColor(white: 1.0, alpha: 0.40)
 
         guard snapshot.hasBattery else {
             let empty = NSTextField(labelWithString: "No internal battery detected")
             empty.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
             empty.textColor = NSColor(white: 1.0, alpha: 0.65)
             stack.addArrangedSubview(empty)
-            view.layoutSubtreeIfNeeded()
-            preferredContentSize = NSSize(width: 268, height: ceil(view.fittingSize.height))
+            stack.addArrangedSubview(footer)
+            fit()
             return
         }
 
@@ -357,6 +357,13 @@ private final class BatteryInspectorPopoverViewController: NSViewController {
             addRow(label: "Adapter", value: "\(adapterWatts) W connected", valueColor: accent)
         }
 
+        // Wear, cycles and temperature, unless one of them is worth a warning.
+        let details = NSStackView()
+        details.orientation = .vertical
+        details.alignment = .leading
+        details.spacing = 6
+        let needsAttention = (snapshot.healthPercent ?? 100) < 70 || (snapshot.temperatureCelsius ?? 0) >= 42
+
         if let health = snapshot.healthPercent {
             let healthText: String
             if let maxMah = snapshot.maxCapacityMah, let desMah = snapshot.designCapacityMah {
@@ -365,25 +372,38 @@ private final class BatteryInspectorPopoverViewController: NSViewController {
                 healthText = String(format: "%.0f%%", health)
             }
             let healthColor: NSColor = health >= 85 ? NSColor.systemGreen : (health >= 70 ? NSColor.systemYellow : NSColor.systemOrange)
-            addRow(label: "Health", value: healthText, valueColor: healthColor)
+            addRow(label: "Health", value: healthText, valueColor: healthColor, to: details)
         } else {
-            addRow(label: "Health", value: "Unavailable", valueColor: NSColor(white: 1.0, alpha: 0.5))
+            addRow(label: "Health", value: "Unavailable", valueColor: NSColor(white: 1.0, alpha: 0.5), to: details)
         }
 
         if let cycles = snapshot.cycleCount {
-            addRow(label: "Cycles", value: "\(cycles)", valueColor: NSColor(white: 1.0, alpha: 0.9))
+            addRow(label: "Cycles", value: "\(cycles)", valueColor: NSColor(white: 1.0, alpha: 0.9), to: details)
         }
 
         if let tempC = snapshot.temperatureCelsius {
             let tempColor: NSColor = tempC >= 42 ? NSColor.systemOrange : NSColor(white: 1.0, alpha: 0.9)
-            addRow(label: "Temp", value: String(format: "%.1f °C", tempC), valueColor: tempColor)
+            addRow(label: "Temp", value: String(format: "%.1f °C", tempC), valueColor: tempColor, to: details)
         }
 
-        view.layoutSubtreeIfNeeded()
-        preferredContentSize = NSSize(width: 268, height: ceil(view.fittingSize.height))
+        details.addArrangedSubview(footer)
+        let showMore = NotchShowMore(key: "battery", content: details, needsAttention: needsAttention)
+        showMore.onToggle = { [weak self] in self?.fit() }
+        stack.addArrangedSubview(showMore)
+        showMore.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        self.showMore = showMore
+        fit()
     }
 
-    private func addRow(label: String, value: String, valueColor: NSColor) {
+    private func fit() {
+        view.layoutSubtreeIfNeeded()
+        // The rows alone: once a size is set, the root view's fitting size no longer shrinks.
+        let header = view.subviews.compactMap { $0 as? NSTextField }.first?.fittingSize.height ?? 15
+        let height = 10 + header + 10 + stack.fittingSize.height + 8
+        NotchPopoverStyle.resize(self, popover: hostPopover, to: NSSize(width: 268, height: ceil(height)))
+    }
+
+    private func addRow(label: String, value: String, valueColor: NSColor, to list: NSStackView? = nil) {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
         row.wantsLayer = true
@@ -413,8 +433,9 @@ private final class BatteryInspectorPopoverViewController: NSViewController {
             valLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
         ])
 
-        stack.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        let list = list ?? stack
+        list.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
     }
 
     @objc private func handleRefresh() {

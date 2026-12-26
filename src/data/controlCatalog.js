@@ -106,7 +106,7 @@ export const controlCatalog = [
     ['delete', 'Forward Delete', 'Delete the next character.', keyPress],
     ['exitTouchbar', 'Dismiss Bar', 'Dismiss the custom Touch Bar.'],
   ]),
-  pack('notch', 'Notch & Shelf', 'Keep files, notes and copied items within reach, right beside the camera.', 'notchFileShelf', 'violet', [
+  pack('notch', 'Notch & Shelf', 'Keep files, notes and copied items within reach, right under the camera.', 'notchFileShelf', 'violet', [
     ['notchProfile', 'Profile', 'See which layout is in use and switch to another.'],
     ['notchPin', 'Pin Notch', 'Keep the notch open while you work.'],
     ['notchFileShelf', 'File Shelf', 'Hold files while you work, then shrink images, merge PDFs, zip files or copy the text in a picture.'],

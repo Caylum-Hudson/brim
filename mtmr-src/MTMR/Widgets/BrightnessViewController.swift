@@ -29,11 +29,13 @@ class BrightnessViewController: NSCustomTouchBarItem {
     private(set) var sliderItem: CustomSlider!
     private(set) var lastBrightnessStatus = "Brightness has not been read yet"
     private var timer: Timer?
+    private let refreshInterval: Double
     private var observers: [NSObjectProtocol] = []
     private var lowPowerSkipTick = false
     var currentBrightness: Float? { readBrightness() }
 
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: Double, image: NSImage? = nil) {
+        self.refreshInterval = refreshInterval
         super.init(identifier: identifier)
 
         sliderItem = image.map(CustomSlider.init(knob:)) ?? CustomSlider()
@@ -48,15 +50,27 @@ class BrightnessViewController: NSCustomTouchBarItem {
         sliderItem.setAccessibilityHelp(sliderItem.toolTip)
         view = sliderItem
 
-        let safeInterval = refreshInterval.isFinite ? max(0.5, refreshInterval) : 1.0
         observers.append(NotificationCenter.default.addObserver(forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.updateBrightnessSlider()
+            self?.startTimer()
         })
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.updateBrightnessSlider()
         })
+        startTimer()
+    }
+
+    /// Runs only while someone can see the slider, then starts again when the notch opens.
+    private func startTimer() {
+        guard timer == nil else { return }
+        let safeInterval = refreshInterval.isFinite ? max(0.5, refreshInterval) : 1.0
         timer = Timer.scheduledTimer(withTimeInterval: safeInterval, repeats: true) { [weak self] _ in
-            guard let self, BrimActivityGate.shared.shouldPoll() else { return }
+            guard let self else { return }
+            guard BrimActivityGate.shared.shouldPoll() else {
+                self.timer?.invalidate()
+                self.timer = nil
+                return
+            }
             if BrimActivityGate.shared.isLowPowerMode {
                 self.lowPowerSkipTick.toggle()
                 if self.lowPowerSkipTick { return }

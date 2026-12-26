@@ -74,7 +74,7 @@ final class NotchGhost {
     private var goal = Goal.pointer
     private var pointer: NSPoint
     /// Where on the tile it was picked up, so it does not jump to the pointer.
-    private let grip: NSSize
+    let grip: NSSize
     /// What is left of the last jump between goals. Springs to nothing.
     private var slack = NSSize.zero
     private var speed = NSSize.zero
@@ -86,6 +86,8 @@ final class NotchGhost {
     private var onLanded: (() -> Void)?
     private var ticker: NotchTicker!
     var isSmall = false
+    /// Held over the outline of its spot, it is drawn thinly enough to see that through it.
+    var isSeeThrough = false
     private var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     init(image: CGImage?, size: NSSize, from start: NSRect?, pointer: NSPoint, over notch: NSWindow) {
@@ -143,7 +145,7 @@ final class NotchGhost {
         case let .place(rect): return NSPoint(x: rect.midX, y: rect.midY)
         }
     }
-    /// A crowded piece, or the strip beside the camera, has less room than the widget would like.
+    /// A crowded piece has less room than the widget would like.
     private var placedScale: CGFloat? {
         guard case let .place(rect) = goal else { return nil }
         return max(0.4, min(1, rect.width / size.width, rect.height / size.height))
@@ -174,6 +176,7 @@ final class NotchGhost {
 
     /// Flies to a place, then hands over to the real tile.
     func land(on rect: NSRect, then: @escaping () -> Void) {
+        isSeeThrough = false
         snap(to: rect)
         onLanded = then
     }
@@ -210,7 +213,7 @@ final class NotchGhost {
         }
         func ease(_ value: inout CGFloat, to target: CGFloat, _ rate: CGFloat) { value += (target - value) * (1 - exp(-rate * CGFloat(time))) }
         ease(&lift, to: isPlaced || isLeaving ? 0 : 1, 16)
-        ease(&alpha, to: isLeaving || isFading ? 0 : 1, 24)
+        ease(&alpha, to: isLeaving || isFading ? 0 : isSeeThrough ? 0.66 : 1, 24)
         if reducesMotion {
             // No movement and no growing or shrinking, only a fade.
             speed = .zero
@@ -235,12 +238,27 @@ final class NotchGhost {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         host.layer?.opacity = Float(alpha)
-        plate.opacity = Float(lift)
+        // Over its spot the outline is the only rim, so the two are not mistaken for each other.
+        plate.opacity = Float(lift) * (isSeeThrough ? 0.4 : 1)
+        plate.borderWidth = isSeeThrough ? 0 : 1.5
         let transform = CATransform3DMakeScale(scale, scale, 1)
         plate.transform = transform
         tile.transform = transform
         CATransaction.commit()
     }
+
+#if STUDIO_SELF_TEST
+    /// For pictures of a carry, which is in a window of its own.
+    func draw(in context: CGContext, over window: NSWindow) {
+        context.saveGState()
+        context.translateBy(x: panel.frame.minX - window.frame.minX, y: panel.frame.minY - window.frame.minY)
+        context.setAlpha(alpha)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        host.layer?.render(in: context)
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+#endif
 
     // MARK: What it looks like
 
@@ -277,7 +295,7 @@ final class NotchGhost {
     static func picture(of readout: NotchReadout, size: NSSize?, scale: CGFloat) -> (image: CGImage?, size: NSSize) {
         let ideal = NotchTile.size(of: readout, look: look)
         let size = size ?? NSSize(width: ideal.ideal, height: ideal.isMini ? NotchTile.miniHeight : NotchTile.height)
-        return (image(size: size, scale: scale) { NotchTile.draw(readout, in: $0, look: look, state: .init(plain: size.height < 40 && size.height > NotchTile.miniHeight)) }, size)
+        return (image(size: size, scale: scale) { NotchTile.draw(readout, in: $0, look: look, state: .init()) }, size)
     }
     /// Classic has no tiles of its own, so what it carries looks like a dial.
     private static var look: NotchLook { NotchLook.current.isPieces ? .current : .dials }

@@ -6,7 +6,201 @@
 import Cocoa
 import CoreLocation
 
-final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
+/// What macOS allows the weather to know about where this Mac is.
+enum WeatherLocationAccess { case off, denied, notAsked, allowed }
+
+/// Everything the weather widget reaches outside Brim for. The self-test replaces it,
+/// so a check never goes online, asks for the location or takes the keyboard.
+struct WeatherEnvironment {
+    /// Calls back with nil when the service can't be reached. Returns how to cancel.
+    var load: (URL, @escaping (Data?) -> Void) -> (() -> Void) = { url, done in
+        let task = URLSession.shared.dataTask(with: url) { data, response, error in
+            let ok = error == nil && (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } == true
+            DispatchQueue.main.async { done(ok ? data : nil) }
+        }
+        task.resume()
+        return { task.cancel() }
+    }
+    var access: (CLLocationManager) -> WeatherLocationAccess = { manager in
+        guard CLLocationManager.locationServicesEnabled() else { return .off }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorized: return .allowed
+        case .notDetermined: return .notAsked
+        default: return .denied
+        }
+    }
+    var askForAccess: (CLLocationManager) -> Void = { $0.requestWhenInUseAuthorization(); $0.requestLocation() }
+    var locate: (CLLocationManager) -> Void = { $0.requestLocation() }
+    var openLocationSettings: () -> Void = {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    var openBrim: () -> Void = { DesignerWindowController.shared.showWindow() }
+    /// The notch has room for a popover with a text field. The Touch Bar doesn't.
+    var canType: (NSView) -> Bool = { $0.window is StudioSimulator }
+    var takeKeyboard: (NSWindow?) -> Void = { window in
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKey()
+    }
+    var present: (NSPopover, NSView) -> Void = { $0.show(relativeTo: $1.bounds, of: $1, preferredEdge: .minY) }
+    var dismiss: (NSPopover) -> Void = { $0.performClose(nil) }
+    /// Runs something after a pause. Returns how to cancel it.
+    var after: (TimeInterval, @escaping () -> Void) -> (() -> Void) = { delay, work in
+        let pending = DispatchWorkItem(block: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: pending)
+        return { pending.cancel() }
+    }
+}
+
+/// A place the city search knows.
+struct WeatherPlace {
+    /// The most a widget's saved city can hold.
+    static let maxSavedLength = 80
+
+    let name: String
+    let region: String
+    let country: String
+    let latitude: Double
+    let longitude: Double
+
+    init?(_ result: [String: Any]) {
+        func text(_ key: String) -> String {
+            (result[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+        guard let latitude = result["latitude"] as? Double, let longitude = result["longitude"] as? Double else { return nil }
+        name = text("name")
+        region = text("admin1")
+        country = text("country")
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+
+    /// "City, Region, Country", leaving out what is missing or would be said twice.
+    var title: String {
+        [name, region, country].reduce(into: [String]()) { parts, part in
+            if !part.isEmpty, part != parts.last { parts.append(part) }
+        }.joined(separator: ", ")
+    }
+
+    /// What the widget saves as its city. It finds this place again.
+    var savedName: String {
+        let choices = [title, [name, country].filter { !$0.isEmpty }.joined(separator: ", ")]
+        return choices.first { $0.count <= Self.maxSavedLength } ?? String(name.prefix(Self.maxSavedLength))
+    }
+
+    var canBeSaved: Bool { !name.isEmpty && !LaunchSession.containsForbiddenTextCharacters(savedName) }
+
+    func isNamed(_ city: String) -> Bool {
+        savedName.compare(city, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+    }
+}
+
+/// A city saved from the notch, kept so an open editor's older copy can't undo it.
+struct WeatherCityEdit {
+    let revision: Int
+    let profile: String
+    /// Which weather widget of that profile, counting in reading order.
+    let index: Int
+    let previous: String
+    let city: String
+    var json: [String: Any] { ["revision": revision, "profile": profile, "index": index, "previous": previous, "city": city] }
+}
+
+extension StudioStore {
+    private static func savedCity(_ item: [String: Any]) -> String {
+        (item["city"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// Visits every weather widget Brim would load, submenus included, in reading order.
+    private func mappingWeather(_ items: [[String: Any]], _ index: inout Int,
+                                _ change: (Int, inout [String: Any]) -> Void) -> [[String: Any]] {
+        items.map { original in
+            guard !safeItems([original]).isEmpty else { return original }
+            var item = original
+            if item["type"] as? String == "weather" {
+                change(index, &item)
+                index += 1
+            } else if let children = item["items"] as? [[String: Any]] {
+                item["items"] = mappingWeather(children, &index, change)
+            }
+            return item
+        }
+    }
+
+    private func mappingWeather(_ items: [[String: Any]], _ change: (Int, inout [String: Any]) -> Void) -> [[String: Any]] {
+        var index = 0
+        return mappingWeather(items, &index, change)
+    }
+
+    /// Gives each weather widget of the layout in use an id that leads back to its saved entry.
+    func taggingWeather(_ items: [[String: Any]], profile: String) -> [[String: Any]] {
+        mappingWeather(items) { index, item in
+            if item["studioId"] == nil { item["studioId"] = "weather:\(profile):\(index)" }
+        }
+    }
+
+    private func weatherPlace(_ slot: String) -> (profile: String, index: Int)? {
+        let parts = slot.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count >= 3, parts[0] == "weather", let index = Int(parts[parts.count - 1]) else { return nil }
+        return (parts[1..<(parts.count - 1)].joined(separator: ":"), index)
+    }
+
+    /// The city saved for that widget, "" when it follows the Mac's location, nil when it isn't saved.
+    func weatherCity(slot: String) -> String? {
+        guard let place = weatherPlace(slot), let profiles = workspace["profiles"] as? [String: [String: Any]],
+              let items = profiles[place.profile]?["items"] as? [[String: Any]] else { return nil }
+        var city: String?
+        _ = mappingWeather(items) { index, item in
+            if index == place.index { city = Self.savedCity(item) }
+        }
+        return city
+    }
+
+    /// Saves one widget's city and leaves the rest of the layout, and what is on screen, as it is.
+    func setWeatherCity(_ city: String, slot: String) throws {
+        let failure = NSError(domain: "Studio", code: 15, userInfo: [NSLocalizedDescriptionKey: "Couldn’t save the city."])
+        guard workspaceLoadError == nil, let place = weatherPlace(slot),
+              var profiles = workspace["profiles"] as? [String: [String: Any]],
+              var profile = profiles[place.profile], let items = profile["items"] as? [[String: Any]] else { throw failure }
+        var previous: String?
+        profile["items"] = mappingWeather(items) { index, item in
+            guard index == place.index else { return }
+            previous = Self.savedCity(item)
+            if city.isEmpty { item.removeValue(forKey: "city") } else { item["city"] = city }
+        }
+        guard let previous else { throw failure }
+        guard previous != city else { return }
+        profiles[place.profile] = profile
+        var updated = workspace
+        updated["profiles"] = profiles
+        let encoded = try JSONSerialization.data(withJSONObject: updated, options: [.prettyPrinted, .sortedKeys])
+        try Self.preserveWorkspaceBeforeReplacement(file: file, directory: directory)
+        try encoded.write(to: file, options: .atomic)
+        workspace = updated
+        weatherCityEdits.append(WeatherCityEdit(revision: weatherCityEdits.count + 1, profile: place.profile,
+                                                index: place.index, previous: previous, city: city))
+    }
+
+    /// An editor saving a copy older than a city chosen on the notch keeps that city,
+    /// unless the city was changed in the editor too.
+    func keepingWeatherCities(in data: [String: Any], seen: Int) -> [String: Any] {
+        guard var profiles = data["profiles"] as? [String: [String: Any]] else { return data }
+        for edit in weatherCityEdits where edit.revision > seen {
+            guard var profile = profiles[edit.profile], let items = profile["items"] as? [[String: Any]] else { continue }
+            profile["items"] = mappingWeather(items) { index, item in
+                guard index == edit.index, Self.savedCity(item) == edit.previous else { return }
+                if edit.city.isEmpty { item.removeValue(forKey: "city") } else { item["city"] = edit.city }
+            }
+            profiles[edit.profile] = profile
+        }
+        var result = data
+        result["profiles"] = profiles
+        return result
+    }
+}
+
+final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate, NSPopoverDelegate {
     override var notchReadout: NotchReadout {
         var readout = baseReadout()
         if image != nil { readout.image = image }
@@ -17,36 +211,52 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         return readout
     }
 
+    static var environment = WeatherEnvironment()
+    /// True while the city popover is up. Its text field makes Brim the front app, which must
+    /// not swap the layout underneath it.
+    private(set) static var isEnteringCity = false
+
     private static let minimumRefreshInterval: TimeInterval = 300
-    private static let maxCityLength = 80
     private static let defaultIconName = "cloud.fill"
 
-    private let cityQuery: String?
+    private(set) var cityQuery: String?
     private let temperatureUnitParameter: String
     private let unitSymbol: String
     private let refreshInterval: TimeInterval
+    private let store: StudioStore
+    private let slot: String?
 
     private var cachedCoordinate: (latitude: Double, longitude: Double, label: String)?
     private var locationManager: CLLocationManager?
     private var refreshTimer: Timer?
-    private var geocodeTask: URLSessionDataTask?
-    private var weatherTask: URLSessionDataTask?
+    private var cancelGeocode: (() -> Void)?
+    private var cancelWeather: (() -> Void)?
+    private var cancelLookup: (() -> Void)?
+    private var activityObserver: NSObjectProtocol?
+    private var lastRefresh = Date.distantPast
     private var isAwaitingLocation = false
-    private var lastDisplayLabel: String?
+    private var isAwaitingPermission = false
+    private var cityNotFound = false
+    private var hasReading = false
+    /// Only the newest lookup and the newest reading are listened to.
+    private var lookupNumber = 0
+    private var readingNumber = 0
+
+    private(set) var popover: NSPopover?
+    private(set) var cityView: WeatherCityViewController?
 
     init(
         identifier: NSTouchBarItem.Identifier,
         city: String? = nil,
         units: String = "metric",
-        refreshInterval: TimeInterval = 900
+        refreshInterval: TimeInterval = 900,
+        slot: String? = nil,
+        store: StudioStore = .shared
     ) {
-        let trimmedCity = city?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let trimmedCity, !trimmedCity.isEmpty, trimmedCity.count <= Self.maxCityLength,
-           !LaunchSession.containsForbiddenTextCharacters(trimmedCity) {
-            cityQuery = trimmedCity
-        } else {
-            cityQuery = nil
-        }
+        // A rebuilt bar can hold an older definition, so the saved city wins.
+        cityQuery = Self.validCity(slot.flatMap { store.weatherCity(slot: $0) } ?? city)
+        self.slot = slot
+        self.store = store
 
         let isImperial = units.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "imperial"
         temperatureUnitParameter = isImperial ? "fahrenheit" : "celsius"
@@ -58,7 +268,9 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
 
         image = Self.symbolImage(named: Self.defaultIconName)
         view.setAccessibilityLabel("Weather")
-        view.toolTip = cityQuery.map { "Weather for \($0)" } ?? "Weather — set a city or allow Location Services"
+        view.toolTip = cityQuery.map { "Weather for \($0)" } ?? "Click to set a city or use your location"
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.clicked() })
+        actions.append(ItemAction(trigger: .longTap) { [weak self] in self?.held() })
 
         startUpdates()
     }
@@ -69,18 +281,37 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
 
     deinit {
         refreshTimer?.invalidate()
-        refreshTimer = nil
-        geocodeTask?.cancel()
-        geocodeTask = nil
-        weatherTask?.cancel()
-        weatherTask = nil
+        cancelGeocode?()
+        cancelWeather?()
+        cancelLookup?()
+        if let activityObserver { NotificationCenter.default.removeObserver(activityObserver) }
         locationManager?.delegate = nil
         locationManager?.stopUpdatingLocation()
-        locationManager = nil
+        if isAwaitingPermission { NotchApprovalHold.end() }
+        if let popover {
+            Self.isEnteringCity = false
+            NotchPopoverRegistry.shared.unregister(popover)
+            popover.delegate = nil
+            popover.close()
+        }
     }
+
+    fileprivate static func validCity(_ city: String?) -> String? {
+        guard let trimmed = city?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty,
+              trimmed.count <= WeatherPlace.maxSavedLength, !LaunchSession.containsForbiddenTextCharacters(trimmed) else { return nil }
+        return trimmed
+    }
+
+    // MARK: - Updating
 
     private func startUpdates() {
         scheduleRefreshTimer()
+        // A closed notch shows nothing, so the reading waits until it opens.
+        activityObserver = NotificationCenter.default.addObserver(forName: BrimActivityGate.didBecomeActiveNotification,
+                                                                  object: nil, queue: .main) { [weak self] _ in
+            guard let self, Date().timeIntervalSince(self.lastRefresh) >= self.refreshInterval else { return }
+            self.refreshWeather()
+        }
         if cityQuery != nil {
             refreshWeather()
         } else {
@@ -89,124 +320,133 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
     }
 
     private func scheduleRefreshTimer() {
-        refreshTimer?.invalidate()
         let timer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
+            guard BrimActivityGate.shared.shouldPoll() else { return }
             self?.refreshWeather()
         }
         timer.tolerance = min(60, refreshInterval * 0.1)
         refreshTimer = timer
     }
 
-    private func configureLocationServices() {
-        guard CLLocationManager.locationServicesEnabled() else {
-            showLocationUnavailable(detail: "Set a city or enable Location Services for live weather.")
-            return
-        }
-
+    private func manager() -> CLLocationManager {
+        if let locationManager { return locationManager }
         let manager = CLLocationManager()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyKilometer
         locationManager = manager
-
-        let status = manager.authorizationStatus
-        switch status {
-        case .authorizedAlways, .authorized:
-            isAwaitingLocation = true
-            manager.requestLocation()
-        case .notDetermined:
-            showLocationUnavailable(detail: "Set a city or allow Location Services for live weather.")
-        case .denied, .restricted:
-            showLocationUnavailable(detail: "Set a city or allow Location Services in System Settings.")
-        @unknown default:
-            showLocationUnavailable(detail: "Set a city for live weather.")
-        }
+        return manager
     }
 
-    private func showLocationUnavailable(detail: String) {
+    private var access: WeatherLocationAccess { Self.environment.access(manager()) }
+
+    private func configureLocationServices() {
+        if access == .allowed { locate() } else { showLocationUnavailable() }
+    }
+
+    private func locate() {
+        guard !isAwaitingLocation else { return }
+        isAwaitingLocation = true
+        lastRefresh = Date()
+        Self.environment.locate(manager())
+    }
+
+    private func showLocationUnavailable() {
+        hasReading = false
         image = Self.symbolImage(named: Self.defaultIconName)
         title = "Set city"
-        view.toolTip = detail
+        view.toolTip = "Click to set a city or use your location"
+        view.setAccessibilityLabel("Weather: set city")
     }
 
     private func refreshWeather() {
-        guard Thread.isMainThread else {
-            DispatchQueue.main.async { [weak self] in self?.refreshWeather() }
-            return
-        }
-
         if let coordinate = cachedCoordinate {
             fetchWeather(latitude: coordinate.latitude, longitude: coordinate.longitude, label: coordinate.label)
-            return
-        }
-
-        if let cityQuery {
-            geocodeCity(cityQuery)
-            return
-        }
-
-        guard let manager = locationManager else {
-            showLocationUnavailable(detail: "Set a city or allow Location Services for live weather.")
-            return
-        }
-
-        let status = manager.authorizationStatus
-        if status == .authorizedAlways || status == .authorized {
-            if !isAwaitingLocation {
-                isAwaitingLocation = true
-                manager.requestLocation()
-            }
+        } else if let cityQuery {
+            lookUpSavedCity(cityQuery)
+        } else if access == .allowed {
+            locate()
         } else {
-            showLocationUnavailable(detail: "Set a city or allow Location Services in System Settings.")
+            showLocationUnavailable()
         }
     }
 
-    private func geocodeCity(_ city: String) {
-        var components = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
-        components?.queryItems = [
-            URLQueryItem(name: "name", value: city),
-            URLQueryItem(name: "count", value: "1")
-        ]
-        guard let url = components?.url else {
-            title = "Weather"
-            view.toolTip = "Could not build geocoding URL for \(city)."
-            return
-        }
+    private enum Lookup {
+        case found(latitude: Double, longitude: Double, label: String)
+        case notFound, unreachable
+    }
 
-        geocodeTask?.cancel()
-        let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
-            guard error == nil,
-                  let httpResponse = response as? HTTPURLResponse,
-                  (200...299).contains(httpResponse.statusCode),
-                  let data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let results = json["results"] as? [[String: Any]],
-                  let first = results.first,
-                  let latitude = first["latitude"] as? Double,
-                  let longitude = first["longitude"] as? Double else {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    if self.lastDisplayLabel == nil {
-                        self.title = "Weather"
-                        self.view.toolTip = "Could not find weather location for \(city)."
-                    }
+    /// Calls back with nil when the service can't be reached.
+    private static func search(_ text: String, count: Int,
+                               _ done: @escaping ([WeatherPlace]?) -> Void) -> (() -> Void) {
+        var components = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
+        components?.queryItems = [URLQueryItem(name: "name", value: text),
+                                  URLQueryItem(name: "count", value: String(count)),
+                                  URLQueryItem(name: "language", value: "en")]
+        guard let url = components?.url else { done([]); return {} }
+        return environment.load(url) { data in
+            guard let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return done(nil)
+            }
+            done((json["results"] as? [[String: Any]] ?? []).compactMap(WeatherPlace.init))
+        }
+    }
+
+    /// The place a typed or saved city means. A plain name is the service's first answer.
+    /// "City, Region, Country" is looked for under its first part, so it stays the place
+    /// that was picked. Anything else with a comma goes to the service as written.
+    private static func geocode(_ city: String, _ done: @escaping (Lookup) -> Void) -> (() -> Void) {
+        var cancel: () -> Void = {}
+        func asWritten() {
+            cancel = search(city, count: 1) { places in
+                guard let places else { return done(.unreachable) }
+                guard let place = places.first else { return done(.notFound) }
+                done(.found(latitude: place.latitude, longitude: place.longitude,
+                            label: place.name.isEmpty ? city : place.name))
+            }
+        }
+        let name = city.prefix { $0 != "," }.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty || name == city {
+            asWritten()
+        } else {
+            cancel = search(name, count: 100) { places in
+                guard let places else { return done(.unreachable) }
+                guard let place = places.first(where: { $0.isNamed(city) }) else { return asWritten() }
+                done(.found(latitude: place.latitude, longitude: place.longitude, label: place.name))
+            }
+        }
+        return { cancel() }
+    }
+
+    /// Up to five places for what has been typed so far, none of them listed twice.
+    private static func suggestions(_ text: String,
+                                    _ done: @escaping ([WeatherPlace]?) -> Void) -> (() -> Void) {
+        search(text, count: 5) { places in
+            done(places?.filter(\.canBeSaved).reduce(into: [WeatherPlace]()) { kept, place in
+                if !kept.contains(where: { $0.isNamed(place.savedName) }) { kept.append(place) }
+            })
+        }
+    }
+
+    private func lookUpSavedCity(_ city: String) {
+        lastRefresh = Date()
+        cancelGeocode?()
+        cancelGeocode = Self.geocode(city) { [weak self] result in
+            guard let self, self.cityQuery == city else { return }
+            guard case let .found(latitude, longitude, label) = result else {
+                if case .notFound = result { self.cityNotFound = true }
+                if !self.hasReading {
+                    self.title = "Weather"
+                    self.view.toolTip = self.cityNotFound ? "Couldn’t find \(city). Click to change it." : "Couldn’t reach the weather service."
                 }
                 return
             }
-
-            let resolvedName = (first["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let label = (resolvedName?.isEmpty == false ? resolvedName : nil) ?? city
-
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.cachedCoordinate = (latitude: latitude, longitude: longitude, label: label)
-                self.fetchWeather(latitude: latitude, longitude: longitude, label: label)
-            }
+            self.cityNotFound = false
+            self.cachedCoordinate = (latitude, longitude, label)
+            self.fetchWeather(latitude: latitude, longitude: longitude, label: label)
         }
-        geocodeTask = task
-        task.resume()
     }
 
-    private func fetchWeather(latitude: Double, longitude: Double, label: String) {
+    private func fetchWeather(latitude: Double, longitude: Double, label: String, then done: ((Bool) -> Void)? = nil) {
         var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         components?.queryItems = [
             URLQueryItem(name: "latitude", value: String(latitude)),
@@ -216,67 +456,250 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         ]
         guard let url = components?.url else { return }
 
-        weatherTask?.cancel()
-        let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
-            guard error == nil,
-                  let httpResponse = response as? HTTPURLResponse,
-                  (200...299).contains(httpResponse.statusCode),
-                  let data,
+        lastRefresh = Date()
+        readingNumber += 1
+        let number = readingNumber
+        cancelWeather?()
+        cancelWeather = Self.environment.load(url) { [weak self] data in
+            guard let self, number == self.readingNumber else { return }
+            guard let data,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let current = json["current"] as? [String: Any],
                   let temperature = current["temperature_2m"] as? Double,
                   temperature.isFinite,
                   abs(temperature) < 1000 else {
+                done?(false)
                 return
             }
-
             let weatherCode = (current["weather_code"] as? Int) ?? (current["weather_code"] as? Double).map(Int.init)
-            let symbolName = Self.symbolName(forWMOCode: weatherCode)
+            let formatted = "\(Int(temperature.rounded()))\(self.unitSymbol)"
+            self.hasReading = true
+            self.image = Self.symbolImage(named: Self.symbolName(forWMOCode: weatherCode))
+            self.title = formatted
+            self.view.toolTip = "\(label): \(formatted)"
+            self.view.setAccessibilityLabel("Weather in \(label): \(formatted)")
+            done?(true)
+        }
+    }
 
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                let formatted = "\(Int(temperature.rounded()))\(self.unitSymbol)"
-                self.image = Self.symbolImage(named: symbolName)
-                self.title = formatted
-                self.lastDisplayLabel = formatted
-                self.view.toolTip = "\(label): \(formatted)"
-                self.view.setAccessibilityLabel("Weather in \(label): \(formatted)")
+    // MARK: - Location
+
+    func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        isAwaitingLocation = false
+        // A city typed in the meantime wins.
+        guard cityQuery == nil, let latest = locations.last else { return }
+        useLocation(latitude: latest.coordinate.latitude, longitude: latest.coordinate.longitude)
+    }
+
+    func useLocation(latitude: Double, longitude: Double) {
+        cachedCoordinate = (latitude, longitude, "Current location")
+        fetchWeather(latitude: latitude, longitude: longitude, label: "Current location") { [weak self] shown in
+            if shown { self?.close() }
+            else { self?.cityView?.show("Couldn’t get the weather. Try again.") }
+        }
+    }
+
+    func locationManager(_: CLLocationManager, didFailWithError _: Error) {
+        isAwaitingLocation = false
+        // While macOS is still asking, there is nothing to report yet.
+        guard !isAwaitingPermission, cityQuery == nil else { return }
+        cityView?.show("Couldn’t find your location. Type a city instead.")
+        if !hasReading {
+            title = "Weather"
+            view.toolTip = "Location unavailable. Click to set a city."
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_: CLLocationManager) {
+        authorizationChanged()
+    }
+
+    func authorizationChanged() {
+        let access = self.access
+        if isAwaitingPermission {
+            guard access != .notAsked else { return }
+            isAwaitingPermission = false
+            NotchApprovalHold.protectPopover(popover, during: false)
+            NotchApprovalHold.end()
+            if access == .allowed {
+                isAwaitingLocation = false
+                followLocation()
+            } else {
+                cityView?.showLocationButton(access)
+                cityView?.show("Location access is off.")
+            }
+        } else if access == .allowed {
+            if cityQuery == nil { refreshWeather() }
+        } else if cityQuery == nil && cachedCoordinate == nil && locationManager != nil {
+            showLocationUnavailable()
+        }
+    }
+
+    /// Drops the saved city, so the weather follows this Mac.
+    private func followLocation() {
+        if let slot, cityQuery != nil {
+            do { try store.setWeatherCity("", slot: slot) } catch {
+                cityView?.show(error.localizedDescription)
+                return
             }
         }
-        weatherTask = task
-        task.resume()
+        cityQuery = nil
+        cityNotFound = false
+        cachedCoordinate = nil
+        cancelGeocode?()
+        cityView?.field.stringValue = ""
+        cityView?.closeSuggestions()
+        lookupNumber += 1
+        cancelLookup?()
+        cityView?.show("Finding you…")
+        isAwaitingLocation = false
+        locate()
     }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        isAwaitingLocation = false
-        guard let latest = locations.last else { return }
-        cachedCoordinate = (
-            latitude: latest.coordinate.latitude,
-            longitude: latest.coordinate.longitude,
-            label: "Current location"
-        )
-        fetchWeather(
-            latitude: latest.coordinate.latitude,
-            longitude: latest.coordinate.longitude,
-            label: "Current location"
-        )
-    }
-
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        isAwaitingLocation = false
-        if lastDisplayLabel == nil {
-            title = "Weather"
-            view.toolTip = "Location unavailable. Set a city in Brim."
+    private func locationButtonPressed() {
+        switch access {
+        case .off, .denied:
+            close()
+            Self.environment.openLocationSettings()
+        case .notAsked:
+            guard !isAwaitingPermission else { return }
+            isAwaitingPermission = true
+            // Keeps the notch and this popover up while macOS asks.
+            NotchApprovalHold.begin()
+            NotchApprovalHold.protectPopover(popover, during: true)
+            cityView?.show("Waiting for permission…")
+            isAwaitingLocation = true
+            Self.environment.askForAccess(manager())
+        case .allowed:
+            followLocation()
         }
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
-        if status == .authorizedAlways || status == .authorized {
-            refreshWeather()
-        } else if cityQuery == nil && cachedCoordinate == nil {
-            showLocationUnavailable(detail: "Set a city or allow Location Services in System Settings.")
+    // MARK: - Choosing a city
+
+    private var hasOtherJob: Bool { actions.filter { $0.trigger == .singleTap }.count > 1 }
+
+    /// A click sets the city, unless the widget was given something else to do
+    /// and already has weather to show. Holding it sets the city then.
+    private func clicked() {
+        if hasOtherJob && hasReading { return }
+        chooseCity()
+    }
+
+    private func held() {
+        if actions.filter({ $0.trigger == .longTap }).count > 1 { return }
+        chooseCity()
+    }
+
+    private func chooseCity() {
+        guard Self.environment.canType(view) else { return chooseWithoutTyping() }
+        if popover != nil { return close() }
+        guard view.window != nil else { return }
+
+        let content = WeatherCityViewController()
+        content.onSubmit = { [weak self] in self?.submit($0) }
+        content.onLocation = { [weak self] in self?.locationButtonPressed() }
+        content.onClose = { [weak self] in self?.close() }
+        content.onPick = { [weak self] in self?.pick($0) }
+        content.findPlaces = { Self.suggestions($0, $1) }
+        _ = content.view
+        content.field.stringValue = cityQuery ?? ""
+        content.showLocationButton(access)
+        if cityNotFound, let cityQuery { content.show("Couldn’t find “\(cityQuery)”.") }
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.appearance = NSAppearance(named: .darkAqua)
+        popover.delegate = self
+        popover.contentViewController = content
+        content.host = popover
+        content.fit()
+        self.popover = popover
+        cityView = content
+        Self.isEnteringCity = true
+        Self.environment.present(popover, view)
+        NotchPopoverRegistry.shared.register(popover, activity: .textInput)
+        let window = content.view.window
+        Self.environment.takeKeyboard(window)
+        window?.makeFirstResponder(content.field)
+    }
+
+    private func close() {
+        if let popover { Self.environment.dismiss(popover) }
+    }
+
+    /// The Touch Bar can't take text, so this goes to where it can be done.
+    private func chooseWithoutTyping() {
+        guard cityQuery == nil, !hasReading else { return Self.environment.openBrim() }
+        switch access {
+        case .notAsked: Self.environment.askForAccess(manager())
+        case .off, .denied: Self.environment.openLocationSettings()
+        case .allowed: Self.environment.openBrim()
         }
+    }
+
+    private func submit(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { cityView?.show("Type a city name."); return }
+        guard let city = Self.validCity(trimmed) else {
+            cityView?.show("Use a shorter, plain city name.")
+            return
+        }
+        cityView?.show("Looking up…")
+        lookupNumber += 1
+        let number = lookupNumber
+        cancelLookup?()
+        cancelLookup = Self.geocode(city) { [weak self] result in
+            guard let self, number == self.lookupNumber else { return }
+            switch result {
+            case .unreachable:
+                self.cityView?.show("Couldn’t reach the weather service. Try again.")
+            case .notFound:
+                self.cityView?.show("Couldn’t find “\(city)”. Check the spelling.")
+            case let .found(latitude, longitude, label):
+                self.use(city, latitude: latitude, longitude: longitude, label: label)
+            }
+        }
+    }
+
+    /// A suggestion already says where it is, so there is nothing to look up.
+    private func pick(_ place: WeatherPlace) {
+        lookupNumber += 1
+        cancelLookup?()
+        cityView?.show("Looking up…")
+        use(place.savedName, latitude: place.latitude, longitude: place.longitude, label: place.name)
+    }
+
+    private func use(_ city: String, latitude: Double, longitude: Double, label: String) {
+        if let slot {
+            do { try store.setWeatherCity(city, slot: slot) } catch {
+                cityView?.show(error.localizedDescription)
+                return
+            }
+        }
+        cancelGeocode?()
+        cityQuery = city
+        cityNotFound = false
+        cachedCoordinate = (latitude, longitude, label)
+        fetchWeather(latitude: latitude, longitude: longitude, label: label) { [weak self] shown in
+            if shown { self?.close() }
+            else { self?.cityView?.show("City saved, but the weather didn’t load.") }
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        guard let closed = (notification.object as? NSPopover) ?? popover else { return }
+        NotchPopoverRegistry.shared.unregister(closed)
+        guard closed === popover else { return }
+        cityView?.closeSuggestions()
+        if isAwaitingPermission {
+            isAwaitingPermission = false
+            isAwaitingLocation = false
+            NotchApprovalHold.end()
+        }
+        Self.isEnteringCity = false
+        popover = nil
+        cityView = nil
     }
 
     static func symbolName(forWMOCode code: Int?) -> String {
@@ -306,4 +729,277 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         image?.isTemplate = true
         return image
     }
+}
+
+/// A city field with suggestions, a Set button and the way to use the Mac's location instead.
+final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
+    var onSubmit: (String) -> Void = { _ in }
+    var onPick: (WeatherPlace) -> Void = { _ in }
+    var onLocation: () -> Void = {}
+    var onClose: () -> Void = {}
+    /// Calls back with nil when the service can't be reached. Returns how to cancel.
+    var findPlaces: (String, @escaping ([WeatherPlace]?) -> Void) -> (() -> Void) = { _, _ in {} }
+    weak var host: NSPopover?
+
+    static let typingPause: TimeInterval = 0.25
+    private static let rowHeight: CGFloat = 28
+    private static let rowGap: CGFloat = 2
+
+    let field = FirstMouseTextField()
+    private(set) lazy var setButton = NotchPopoverStyle.makeActionButton(title: "Set", style: .primary, target: self, action: #selector(submit))
+    private(set) lazy var locationButton = NotchPopoverStyle.makeActionButton(title: "Use My Location", symbolName: "location.fill", style: .secondary, target: self, action: #selector(location))
+    private(set) var status = NSTextField(wrappingLabelWithString: "")
+    private(set) var places: [WeatherPlace] = []
+    private(set) var rows: [FirstMouseButton] = []
+    /// The suggestion the arrow keys are on.
+    private(set) var highlighted: Int?
+
+    private var header = NSView()
+    private let content = NSStackView()
+    private let list = NSStackView()
+    private var cancelPause: (() -> Void)?
+    private var cancelSearch: (() -> Void)?
+    private var searchNumber = 0
+
+    override func loadView() {
+        let width = NotchPopoverStyle.compactWidth
+        let inset = NotchPopoverStyle.contentInset
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 140))
+        header = NotchPopoverStyle.makeHeader(title: "Weather city", showsDivider: true)
+
+        field.placeholderString = "City, such as Auckland"
+        field.bezelStyle = .roundedBezel
+        field.font = NotchPopoverStyle.bodyFont
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.delegate = self
+        field.setAccessibilityLabel("City")
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        setButton.setContentHuggingPriority(.required, for: .horizontal)
+        setButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        setButton.setAccessibilityLabel("Set city")
+
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = Self.rowGap
+        list.isHidden = true
+        list.setAccessibilityElement(true)
+        list.setAccessibilityRole(.group)
+        list.setAccessibilityLabel("City suggestions")
+
+        status.font = NotchPopoverStyle.secondaryFont
+        status.textColor = NotchPopoverStyle.secondaryText
+        status.preferredMaxLayoutWidth = width - inset * 2
+        status.isHidden = true
+
+        let row = NSStackView(views: [field, setButton])
+        row.spacing = NotchPopoverStyle.sectionSpacing
+        content.setViews([row, list, status, locationButton], in: .top)
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = NotchPopoverStyle.sectionSpacing
+
+        for view in [header, content] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        // Nothing holds the rows to the bottom: the pop-up takes its height from them.
+        NSLayoutConstraint.activate([
+            root.widthAnchor.constraint(equalToConstant: width),
+            header.topAnchor.constraint(equalTo: root.topAnchor),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            content.topAnchor.constraint(equalTo: header.bottomAnchor, constant: inset),
+            content.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            content.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            row.widthAnchor.constraint(equalTo: content.widthAnchor),
+            list.widthAnchor.constraint(equalTo: content.widthAnchor),
+            status.widthAnchor.constraint(equalTo: content.widthAnchor),
+            locationButton.widthAnchor.constraint(equalTo: content.widthAnchor),
+        ])
+        view = root
+    }
+
+    /// Sizes the pop-up to what it holds, growing and shrinking with messages and suggestions.
+    func fit() {
+        view.layoutSubtreeIfNeeded()
+        let height = header.fittingSize.height + content.fittingSize.height + NotchPopoverStyle.contentInset * 2
+        NotchPopoverStyle.resize(self, popover: host,
+                                 to: NSSize(width: NotchPopoverStyle.compactWidth, height: ceil(height)))
+    }
+
+    func show(_ message: String) {
+        status.stringValue = message
+        status.isHidden = message.isEmpty
+        fit()
+        announce(message)
+    }
+
+    private func announce(_ message: String) {
+        guard !message.isEmpty, let window = view.window else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested,
+                             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    func showLocationButton(_ access: WeatherLocationAccess) {
+        let title = access == .off || access == .denied ? "Open Location Settings" : "Use My Location"
+        locationButton.title = title
+        NotchPopoverStyle.styleActionButton(locationButton, style: .secondary)
+        locationButton.setAccessibilityLabel(title)
+    }
+
+    // MARK: Suggestions
+
+    /// Waits for a pause in typing. What is listed stays until there is something newer.
+    private func suggest(for text: String) {
+        stopSearching()
+        highlight(nil)
+        guard let query = OpenMeteoWeatherBarItem.validCity(text), query.count >= 2 else { return showPlaces([]) }
+        cancelPause = OpenMeteoWeatherBarItem.environment.after(Self.typingPause) { [weak self] in
+            self?.search(query)
+        }
+    }
+
+    private func search(_ query: String) {
+        searchNumber += 1
+        let number = searchNumber
+        cancelSearch = findPlaces(query) { [weak self] found in
+            // A reply to something typed earlier never replaces a newer one.
+            guard let self, number == self.searchNumber else { return }
+            self.showPlaces(found ?? [])
+        }
+    }
+
+    private func stopSearching() {
+        searchNumber += 1
+        cancelPause?()
+        cancelSearch?()
+        cancelPause = nil
+        cancelSearch = nil
+    }
+
+    func closeSuggestions() {
+        stopSearching()
+        showPlaces([])
+    }
+
+    private func showPlaces(_ found: [WeatherPlace]) {
+        guard !found.isEmpty || !places.isEmpty else { return }
+        let countBefore = places.count
+        // A short screen lists fewer.
+        let step = Self.rowHeight + Self.rowGap
+        let chrome = preferredContentSize.height - (list.isHidden ? 0 : list.fittingSize.height)
+        let room = NotchPopoverStyle.listHeightLimit(step * 5, chrome: chrome)
+        places = Array(found.prefix(max(1, Int((room + Self.rowGap) / step))))
+        highlighted = nil
+
+        rows.forEach { $0.removeFromSuperview() }
+        rows = places.enumerated().map { index, place in makeRow(place, index) }
+        for row in rows {
+            list.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+        }
+        list.isHidden = places.isEmpty
+        fit()
+        if !places.isEmpty, places.count != countBefore {
+            announce(places.count == 1 ? "1 city suggested" : "\(places.count) cities suggested")
+        }
+    }
+
+    private func makeRow(_ place: WeatherPlace, _ index: Int) -> FirstMouseButton {
+        let row = FirstMouseButton(title: place.title, target: self, action: #selector(rowPressed))
+        row.tag = index
+        row.isBordered = false
+        row.refusesFirstResponder = true
+        row.buttonHeight = Self.rowHeight
+        row.alignment = .left
+
+        let paragraph = NSMutableParagraphStyle()
+        // A long name loses its middle: the end is what tells same-named places apart.
+        paragraph.lineBreakMode = .byTruncatingMiddle
+        paragraph.firstLineHeadIndent = 8
+        paragraph.tailIndent = -8
+        let text = NSMutableAttributedString(string: place.title, attributes: [
+            .font: NotchPopoverStyle.bodyFont, .foregroundColor: NotchPopoverStyle.secondaryText,
+            .paragraphStyle: paragraph])
+        text.addAttributes([.font: NotchPopoverStyle.bodyMediumFont, .foregroundColor: NotchPopoverStyle.primaryText],
+                           range: NSRange(location: 0, length: (place.name as NSString).length))
+        row.attributedTitle = text
+        row.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        row.wantsLayer = true
+        row.layer?.cornerRadius = NotchPopoverStyle.rowCornerRadius
+        row.restingBackgroundColor = .clear
+        row.hoverBackgroundColor = NotchPopoverStyle.hoverFill
+        row.toolTip = place.title
+        row.setAccessibilityLabel(place.title)
+        return row
+    }
+
+    private func highlight(_ index: Int?) {
+        highlighted = index
+        for (number, row) in rows.enumerated() {
+            row.restingBackgroundColor = number == index ? NotchPopoverStyle.selectedFill : .clear
+            row.setAccessibilitySelected(number == index)
+        }
+    }
+
+    private func choose(_ index: Int) {
+        guard places.indices.contains(index) else { return }
+        let place = places[index]
+        NotchPopoverRegistry.shared.recordTypingActivity()
+        field.stringValue = place.savedName
+        closeSuggestions()
+        onPick(place)
+    }
+
+    @objc private func rowPressed(_ sender: NSButton) { choose(sender.tag) }
+
+    // MARK: Actions
+
+    @objc private func submit() {
+        NotchPopoverRegistry.shared.recordTypingActivity()
+        closeSuggestions()
+        onSubmit(field.stringValue)
+    }
+
+    @objc private func location() { onLocation() }
+
+    func controlTextDidChange(_: Notification) {
+        NotchPopoverRegistry.shared.recordTypingActivity()
+        if !status.isHidden { show("") }
+        suggest(for: field.stringValue)
+    }
+
+    func control(_: NSControl, textView _: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if let highlighted { choose(highlighted) } else { submit() }
+        case #selector(NSResponder.moveDown(_:)) where !places.isEmpty:
+            arrow(to: highlighted.map { min($0 + 1, places.count - 1) } ?? 0)
+        case #selector(NSResponder.moveUp(_:)) where highlighted != nil:
+            // Above the first suggestion is the field again.
+            arrow(to: highlighted.flatMap { $0 > 0 ? $0 - 1 : nil })
+        case #selector(NSResponder.cancelOperation(_:)):
+            escape()
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func arrow(to index: Int?) {
+        NotchPopoverRegistry.shared.recordTypingActivity()
+        // The list being moved through must not change underneath.
+        stopSearching()
+        highlight(index)
+        if let index { announce(places[index].title) }
+    }
+
+    /// Escape closes the list first, then the pop-up.
+    private func escape() {
+        if places.isEmpty { onClose() } else { closeSuggestions() }
+    }
+
+    override func cancelOperation(_: Any?) { escape() }
 }

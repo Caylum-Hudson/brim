@@ -1,26 +1,14 @@
 <p align="center"><img src="docs/assets/studio.svg" width="84" alt="Ally, the Brim hat"></p>
 <h1 align="center">Brim</h1>
-<p align="center"><strong>For Touch Bar &amp; Notch Macs.</strong><br>Started as a native MacBook Touch Bar studio — now built for both physical Touch Bars and MacBook Notches.<br>Keep every Touch Bar widget and layout you love when you upgrade to a Notch MacBook, plus unlock Notch-only extras.</p>
+<p align="center"><strong>Widgets and files, right in your Mac’s notch.</strong><br>Move up into the notch for music, timers, File Shelf, AirDrop and your clipboard history.<br>No notch? Brim drops from the top of an external display, or floats above the Dock.</p>
 <p align="center">Free and open source · MIT · macOS 13 or later · Apple silicon and Intel · 59 native Swift widgets + Study &amp; Work Sessions · 0% idle CPU</p>
 <p align="center"><a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg"><strong>Download Brim.dmg</strong></a>　·　<a href="https://caylum-hudson.github.io/brim/">Website &amp; Widget Demos</a>　·　<a href="FIRST-RUN.md">Setup guide</a>　·　<a href="CHANGELOG.md">Changelog</a></p>
 
-### Native Touch Bar mode (physical Touch Bar Macs)
-![Brim on a Touch Bar Mac, with a keyboard and Touch Bar to edit on and the widget library below](docs/screenshots/brim-touchbar.jpg)
-
-### Live Notch Drop-Down mode (Notch Macs & external displays)
-![The open notch in Tide: pin and mirror on the left, music, timer and live readings in the middle, files, AirDrop and clipboard on the right](docs/screenshots/brim-tide.png)
-
-## Built for Touch Bar & Notch Macs — upgrade without starting over
-
-Brim began as a native **Touch Bar** app (built on [MTMR](https://github.com/Toxblh/MTMR)) and physical Touch Bar support remains a first-class core of the app. When you first open Brim, you pick **Mac with a Touch Bar** or **Mac with a Notch**:
-
-- **On a Touch Bar Mac:** Get a clean, dedicated physical Touch Bar studio. Notch-only widgets and wings stay hidden out of your way — and you can still turn them on anytime under **Settings → Touch Bar**. Keep Apple’s native Touch Bar for the apps you choose, keep Apple’s **macOS Control Strip** on the right, and spread widgets evenly or place them precisely.
-- **On a Notch Mac (or external display):** Your real Mac notch automatically opens above Studio while you edit, and gives you **File Shelf** (PNG/JPG/HEIC/WebP conversion, EXIF strip, Zip peek, inline rename, Merge PDFs, Vision OCR, Custom Shortcuts, 24h TTL), **Recent Files** (All/Screenshots/Downloads filters, Copy Img, OCR, pins), **AirDrop**, **Clipboard** (last 100 copies) (smart actions, full keyboard nav, per-app ignore, ephemeral privacy), **3-Pad Scratchpad** (clickable markdown checklists & timestamped `.md` append), **Camera Mirror**, and **Meeting Mode**.
-- **Upgrading from a Touch Bar Mac to a Notch Mac?** Bring your exact workspace over — every widget, Study/Work session, palette, custom shortcut, and per-app layout you already love stays intact, and all the Notch-only tools unlock right beside the camera.
+![The open notch in Tide: layout name, pin and mirror on the left, music, timer and live readings in the middle, files, AirDrop and clipboard on the right](docs/screenshots/brim-tide.png)
 
 ## Build your bar right on your Mac
 
-Choose from **59 native Swift widgets** + **Study & Work Sessions** in Studio. On a Notch Mac, drag one straight to the top of your screen and drop it beside the camera or in the row below for a live preview. On a Touch Bar Mac, drop it right onto the hardware preview. Choose **Apply** to keep it.
+Choose from **59 native Swift widgets** + **Study & Work Sessions** in Studio. Your real Mac notch opens above Studio while you edit. Drag a widget straight to the top of your screen and drop it into any section of the notch for a live preview. Choose **Apply** to keep it.
 
 ![Brim Studio in Tide, with layouts at the top and the widget library below](docs/screenshots/brim-studio.jpg)
 
@@ -28,7 +16,7 @@ Choose from **59 native Swift widgets** + **Study & Work Sessions** in Studio. O
 - **Keyboard-first Clipboard & 3-Pad Scratchpad.** Search your last 100 copies with one-click smart actions (*Open URL*, *Strip `utm_*`*, *Copy HEX/RGB/HSL*, *Format JSON*), navigate with **`↑↓` `↵` `⇧↵` `⌘1`–`⌘9` `ESC`**, ignore sensitive apps, and default to zero persistence across sleep/quit. Switch between **3 Scratchpad tabs**, click markdown **`- [ ]`** checkboxes directly, and append timestamped notes to any `.md` file.
 - **Zero-idle Meeting & Call controls.** See pre-meeting countdown badges (`in 3m` / `Live`) with 1-click Zoom/Meet/Teams/Webex/FaceTime join from local macOS Calendar (zero accounts), crash-safe **Screen-Share Safe Mode** (brings your Desktop icons back even after a crash), optional auto-pause/resume for Spotify/Music, and synced mic-mute with opt-in **`⌥⇧M`** hotkey.
 - **App Mixer, Color Picker & Quick Convert.** Switch **Calls / Focus / Reset** audio scenes, **Duck −50%**, see active output routing & low AirPods battery alerts (`< 20%`), inspect **WCAG 2.1 AA/AAA** color contrast across 10 recent picks, convert **CSS `px ↔ rem`**, compare 6 world timezones, and convert currencies with offline-cached rates (zero background network polling).
-- **0% idle CPU & smart upward-only hover.** Move up into the notch to open Brim — crossing sideways or dragging a window up to tile leaves Brim closed. Only one popover opens at a time, and every polling timer & GPU layer pauses completely when collapsed or asleep (with automatic Low Power Mode throttling). Press **`⌥⇧T`** anytime from the keyboard.
+- **0% idle CPU & smart upward-only hover.** Move up into the notch to open Brim — crossing sideways or dragging a window up to tile leaves Brim closed. Only one popover opens at a time, and a closed notch shows nothing, animates nothing and stops checking system stats, music and Dock badges until you open it (with automatic Low Power Mode throttling). Press **`⌥⇧T`** anytime from the keyboard.
 - **Pick a coordinated palette.** Under **Settings → Appearance**, try Tide, Iris or Daybreak. The editor and notch change together. Under **Settings → Notch**, choose the **Dials**, **Color Blocks** or **Classic** look.
 
 [Click any widget on the website for live demos](https://caylum-hudson.github.io/brim/#widgets) · [Compare the three palettes](https://caylum-hudson.github.io/brim/#palettes)
@@ -47,7 +35,7 @@ New Desktop uses Accessibility to control Mission Control. Window placement depe
 
 ## What belongs on your bar?
 
-**macOS 13 or later · Intel and Apple silicon · 59 native Swift widgets + Sessions · v0.23.0**
+**macOS 13 or later · Intel and Apple silicon · 59 native Swift widgets + Sessions · v0.24.0**
 
 Explore interactive descriptions and screen recordings for every widget on the [Brim website](https://caylum-hudson.github.io/brim/#widgets):
 
@@ -63,13 +51,24 @@ Explore interactive descriptions and screen recordings for every widget on the [
 
 ![Browse, with four starter setups and five widget packs](docs/screenshots/brim-browse.jpg)
 
-**Keep Apple's controls & per-app defaults.** Turn on **Settings → Touch Bar → Keep Apple’s Control Strip** to keep Apple's expandable controls on the right, or click the Brim hat icon in the menu bar and choose **Use Native Bar in Current App** so apps like Logic Pro or Safari keep their built-in Touch Bar.
-
 ![Settings in Iris, with palettes, Liquid Glass and the notch looks](docs/screenshots/brim-settings.jpg)
 
 ## Create your own shortcuts
 
-Turn on **Settings → Permissions → Developer mode** to make a button for any keyboard shortcut (Copy, Paste, Undo, or app-specific hotkeys). Add it from **Studio → My Widgets** and choose **Apply**. [Create a custom button step by step](FIRST-RUN.md#create-a-custom-widget).
+Turn on **Settings → Permissions → Developer mode** to make a button for any keyboard shortcut (Copy, Paste, Undo, or app-specific hotkeys). Add it from **Studio → My Widgets** and choose **Apply**. [Create a custom button step by step](FIRST-RUN.md#create-a-custom-shortcut-widget).
+
+## Touch Bar (beta)
+
+Brim started as a Touch Bar app built on [MTMR](https://github.com/Toxblh/MTMR), and it still works on MacBook Pros with a Touch Bar. Beta means it works, but this version hasn’t been tested on a real Touch Bar Mac, so expect rough edges.
+
+![Brim on a Touch Bar Mac, with a keyboard and Touch Bar to edit on and the widget library below](docs/screenshots/brim-touchbar.jpg)
+
+- **Set it up.** Choose **Mac with a Touch Bar** on first launch, or later under **Settings → Touch Bar**. Drag widgets onto the keyboard, spread them evenly or place them precisely, then choose **Apply**. Notch-only widgets stay hidden until you turn on **Show notch widgets**.
+- **Keep Apple’s controls.** Turn on **Settings → Touch Bar → Keep Apple’s Control Strip** to keep Apple’s expandable controls on the right. To let apps like Logic Pro or Safari keep their own Touch Bar, click the Brim hat icon in the menu bar and choose **Use Native Bar in Current App**.
+- **Moving to a notch Mac.** Use **Settings → Backup → Export** on the old Mac and **Import** on the new one, then choose **Apply**. Your layouts, widgets, Study/Work sessions, colors and per-app layouts come with you.
+- **One limit.** Touch Bar support uses private macOS APIs, so macOS updates can change how it behaves.
+
+[Full Touch Bar instructions](FIRST-RUN.md#part-2-using-brim-with-a-touch-bar-beta)
 
 ## Install on your Mac
 
@@ -95,7 +94,6 @@ No Terminal, Node.js, or developer tools required. One universal download works 
 ## Before you start
 
 - Keyboard, media, and Window snap shortcuts need Accessibility access. Use **Settings → Review Accessibility settings** and then **Recheck access**. You can build layouts and use Notch Drop-Down (`⌥⇧T`) without granting this.
-- Physical Touch Bar integration uses private macOS Touch Bar APIs; macOS updates can change their behavior.
 
 ## Build from source
 

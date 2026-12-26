@@ -18,6 +18,8 @@ enum StudioWorkspaceResponsePolicy {
 
 class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "mtmr-app"
+    /// Every option /api/simulator takes. The editor sends nothing else.
+    static let simulatorKeys: Set<String> = ["enabled", "mode", "notchStyle", "notchLook", "trigger", "hotkey", "hideAfterTap", "hideInFullScreen"]
 
     private final class ShortcutOperation {
         private let lock = NSLock()
@@ -153,8 +155,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected a JSON object."],statusCode:400)
                 return
             }
-            let allowedKeys: Set<String> = ["enabled", "mode", "notchStyle", "trigger", "hotkey", "hideAfterTap", "hideInFullScreen"]
-            if let unknown = json.keys.first(where: { !allowedKeys.contains($0) }) {
+            if let unknown = json.keys.first(where: { !Self.simulatorKeys.contains($0) }) {
                 respondJSON(urlSchemeTask, dict: ["success": false, "error": "Unsupported simulator option: \(unknown)."], statusCode: 400)
                 return
             }
@@ -350,7 +351,9 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                         return
                     }
                     guard let data = bodyResult.data, let request = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw URLError(.badServerResponse) }
-                    let workspace = request["workspace"] as? [String:Any] ?? request
+                    // A city set on the notch since the editor last looked stays set.
+                    let workspace = store.keepingWeatherCities(in: request["workspace"] as? [String:Any] ?? request,
+                                                               seen: request["nativeRevision"] as? Int ?? 0)
                     try store.save(workspace,allowReplacingUnreadable:request["replaceUnreadable"] as? Bool == true)
                 }
                 let controller=TouchBarController.shared
@@ -372,6 +375,8 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 response["layoutCapacity"] = controller.studioLayoutCapacity.map { $0 as Any } ?? NSNull()
                 response["studioGroupPath"] = controller.studioGroupPath
                 response["nativeBarApps"] = nativeBarAppRows()
+                response["nativeRevision"] = store.weatherCityEdits.count
+                response["weatherCities"] = store.weatherCityEdits.map(\.json)
                 var monitorRows: [[String:Any]] = []
                 if AppSettings.touchBarEnabled, controller.studioLayoutCapacity != nil {
                     monitorRows = controller.itemDefinitions.compactMap { identifier, definition in

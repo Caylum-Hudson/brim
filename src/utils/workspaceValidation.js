@@ -33,6 +33,9 @@ function validateRawItemShape(items, label, budget, depth = 0) {
     if (item.notchZone !== undefined && depth > 0) {
       return `${label}: Notch wing placement is only supported on top-level widgets.`;
     }
+    if ([item.notchTall, item.notchAlone].some(value => value !== undefined && typeof value !== 'boolean')) {
+      return `${label}: Notch height settings must be true or false.`;
+    }
     if (item.background !== undefined && !validColor(item.background)) return 'Expected a hexadecimal widget color.';
     if (item.title !== undefined && typeof item.title !== 'string') return `${label}: Control title must be text.`;
     if (item.type === 'staticButton' && typeof item.title !== 'string') return `${label}: Static buttons need a text title.`;

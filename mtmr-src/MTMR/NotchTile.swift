@@ -14,8 +14,6 @@ enum NotchTile {
         var hovered = false
         var pressed = false
         var selected = false
-        /// No tile behind it, for the strip beside the camera.
-        var plain = false
     }
 
     /// `ideal` shows everything; `minimum` is the least that still reads well.
@@ -23,6 +21,8 @@ enum NotchTile {
         var ideal: CGFloat
         var minimum: CGFloat
         var isMini = false
+        /// Keeps sharing with the tile after it, whatever the one before has become.
+        var startsPair = false
     }
 
     /// Tiles are laid out from the top down. Views that count from the bottom draw through this.
@@ -119,7 +119,7 @@ enum NotchTile {
         let tint = NotchPieceColors.color(readout.tint)
         var ink = Ink(tint: tint, text: NotchPieceColors.text, secondary: NotchPieceColors.secondaryText, track: NotchPieceColors.track)
 
-        if look == .blocks, !state.plain {
+        if look == .blocks {
             fillBlock(shape, readout: readout, tint: tint, isMini: isMini, state: state)
             ink = blockInk(readout, tint: tint, isMini: isMini)
         } else {
@@ -127,7 +127,7 @@ enum NotchTile {
                 fill.setFill()
                 shape.fill()
                 ink = blockInk(readout, tint: tint, isMini: isMini)
-            } else if isMini, !state.plain {
+            } else if isMini {
                 NSColor(white: 1, alpha: 0.09).setFill()
                 shape.fill()
             }
@@ -489,27 +489,72 @@ enum NotchPieceLayout {
     static let padding: CGFloat = 5
     static let height: CGFloat = NotchTile.height + padding * 2
     static let trayHeight: CGFloat = 96
-    static let radius: CGFloat = 21
+    /// Attached, the pieces sit close under the camera. As a floating pill they are rounder and hang lower.
+    static func radius(attached: Bool) -> CGFloat { attached ? 21 : 29 }
     static let pieceGap: CGFloat = 8
-    static let topGap: CGFloat = 6
+    static func topGap(attached: Bool) -> CGFloat { attached ? 6 : 18 }
     static let sideMargin: CGFloat = 26
     /// Room under the pieces for their shadow and the name label.
     static let bottomMargin: CGFloat = 44
-    static let wingWidth: CGFloat = 134
-    /// Each side needs less when both show one thing together.
-    static let sharedWingWidth: CGFloat = 92
 
     /// Two half-height tiles that sit next to each other share one column.
     static func columns(_ sizes: [NotchTile.Size]) -> [[Int]] {
         var columns: [[Int]] = []
         for index in sizes.indices {
-            if sizes[index].isMini, let last = columns.last, last.count == 1, sizes[last[0]].isMini {
+            if sizes[index].isMini, let last = columns.last, last.count == 1, sizes[last[0]].isMini,
+               sizes[last[0]].startsPair || !sizes[index].startsPair {
                 columns[columns.count - 1].append(index)
             } else {
                 columns.append([index])
             }
         }
         return columns
+    }
+
+    /// The widgets to mark as keeping a whole place, so that exactly `pairs` share one. `rows` names
+    /// each piece's widgets in order. The same rule as `standAlone` in notchColumns.js, and both are
+    /// checked against notchColumns.cases.json.
+    static func standAlone(_ rows: [[String]], pairs: [[String]], isShort: (String) -> Bool) -> [String] {
+        var marked: [String] = []
+        for row in rows {
+            // Whether the column to the right begins with a widget that would pair.
+            var open = false
+            var index = row.count - 1
+            while index >= 0 {
+                if index > 0, pairs.contains([row[index - 1], row[index]]) {
+                    open = true
+                    index -= 2
+                    continue
+                }
+                if open, isShort(row[index]) {
+                    marked.append(row[index])
+                    open = false
+                } else {
+                    open = isShort(row[index])
+                }
+                index -= 1
+            }
+        }
+        return marked
+    }
+
+    /// Where a widget can be put: before `before` in a piece, sharing a place with `partner`, and
+    /// with `out`, who had the top of that pair, moving on past it.
+    typealias Spot = (zone: Int, before: String?, partner: String?, out: String?)
+
+    /// The names in each piece, and the pairs to keep, once `name` is at `spot`, or gone when
+    /// there is no spot. A pair it does not join is never touched.
+    static func arrange(_ rows: [[String]], carrying name: String, to spot: Spot?, keeping pairs: [[String]]) -> (rows: [[String]], pairs: [[String]]) {
+        var rows = rows.map { $0.filter { $0 != name } }
+        var kept = pairs.filter { pair in !pair.contains(name) && !pair.contains { $0 == spot?.partner } }
+        guard let spot else { return (rows, kept) }
+        if let out = spot.out, let partner = spot.partner, rows[spot.zone].contains(out), rows[spot.zone].contains(partner) {
+            rows[spot.zone].removeAll { $0 == out }
+            rows[spot.zone].insert(out, at: rows[spot.zone].firstIndex(of: partner)! + 1)
+        }
+        rows[spot.zone].insert(name, at: spot.before.flatMap(rows[spot.zone].firstIndex) ?? rows[spot.zone].count)
+        if let partner = spot.partner { kept.append(spot.before == partner ? [name, partner] : [partner, name]) }
+        return (rows, kept)
     }
 
     static func width(_ sizes: [NotchTile.Size], shrink: CGFloat) -> CGFloat {

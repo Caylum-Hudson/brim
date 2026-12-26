@@ -1,6 +1,7 @@
 import {conflictsWithRestoredRow} from '../data/controlAvailability.js';
 import {createElement} from '../data/elementDefinitions.js';
 import {restoreWorkspaceProfiles} from '../utils/workspaceValidation.js';
+import {applySavedCities} from '../utils/savedCities.js';
 const findItem = (items, id) => {
   for (const item of items) {
     if (item.id === id) return item;
@@ -83,6 +84,14 @@ function appReducer(state, action) {
     return {...state, profiles, profileId: action.payload, items:profile.items, selectedItemId:null, history:{past:[],future:[]}};
   }
   if (action.type === 'PROFILE_SET') return {...state, profiles:action.payload};
+  // Already saved on the Mac, so it is no edit and undo doesn't take it back.
+  if (action.type === 'SAVED_CITIES') {
+    const update = (items, id) => applySavedCities(items, id, action.payload);
+    const current = items => update(items, state.profileId);
+    return {...state, items: current(state.items),
+      profiles: Object.fromEntries(Object.entries(state.profiles).map(([id, profile]) => [id, {...profile, items: update(profile.items, id)}])),
+      history: {past: state.history.past.map(current), future: state.history.future.map(current)}};
+  }
   if (action.type === 'WORKSPACE_LOAD') {
     const restored = restoreWorkspaceProfiles(action.payload);
     if (!restored) return state;

@@ -9,11 +9,18 @@ export function sessionButton(title, apps = []) {
     session:{apps:[...apps],websites:[],shortcut:''}}]};
 }
 
+// An address the way people type it, such as www.apple.com or apple.com/nz.
+const BARE_ADDRESS = /^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+(?::\d+)?(?:[/?#]|$)/u;
+export function websiteAddress(text) {
+  const site = text.trim();
+  return BARE_ADDRESS.test(site) ? 'https://' + site : site;
+}
+
 export function normalizeSession(session) {
   if (!isRecord(session)) return session;
   const next = {...session};
   if (Array.isArray(next.websites)) {
-    next.websites = next.websites.map(site => typeof site === 'string' ? site.trim() : site).filter(site => site !== '');
+    next.websites = next.websites.map(site => typeof site === 'string' ? websiteAddress(site) : site).filter(site => site !== '');
   }
   if (typeof next.shortcut === 'string') {
     next.shortcut = next.shortcut.trim();

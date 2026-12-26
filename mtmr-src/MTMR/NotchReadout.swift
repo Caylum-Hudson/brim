@@ -9,8 +9,8 @@ enum NotchLook: String, CaseIterable {
     var isPieces: Bool { self != .classic }
 }
 
-/// Everything a widget can say about itself at a glance. The tile renderer and
-/// the resting notch both draw from this, so a widget only describes its state once.
+/// Everything a widget can say about itself at a glance. The tile renderer
+/// and VoiceOver both read this, so a widget only describes its state once.
 struct NotchReadout {
     enum Tint { case accent, amber, coral, violet, sky, red, pink }
 
@@ -37,16 +37,12 @@ struct NotchReadout {
         case action
     }
 
-    /// What the resting notch may show beside the camera. Higher wins.
-    enum Live: Int { case none = 0, awake, meeting, timer, music }
-
     var symbol: String
     var image: NSImage?
     var name: String
     var tint: Tint
     var kind: Kind
     var detail: String?
-    var live: Live = .none
     var fill: NSColor?
 
     var isAction: Bool { if case .action = kind { return true }; return false }

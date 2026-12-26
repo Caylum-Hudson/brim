@@ -1,8 +1,5 @@
 /* The navigation, shaped like the camera cutout */
 .notch-strip { position: relative; height: 84px; color: #f6f4f1; }
-.contour-lines { position: absolute; top: 0; z-index: 1; width: 130px; height: 84px; overflow: visible; fill: none; stroke: var(--rim); stroke-width: 1.7; pointer-events: none; }
-.contour-lines.left { right: calc(50% + var(--cut-half) - 2px); }
-.contour-lines.right { left: calc(50% + var(--cut-half) - 2px); transform: scaleX(-1); }
 .studio-shell { --cut-half: 200px; }
 .cutout { grid-column: 2; position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(var(--cut-half) * 2); height: 84px; padding-bottom: 2px; background: #000; border-radius: 0 0 28px 28px; }
 .studio-shell .cutout button { flex-direction: column; gap: 5px; width: 90px; padding: 9px 0 8px; border-radius: 17px; background: none; color: #c9c7c4; font-size: 12.5px; }
@@ -13,8 +10,8 @@
 /* Small pictures of a layout */
 .scene { position: relative; display: block; overflow: hidden; width: 100%; aspect-ratio: 2.3; border-radius: 18px; background: var(--scene); box-shadow: inset 0 0 0 1px var(--edge-line); container-type: inline-size; }
 .mini-notch { position: relative; display: block; overflow: hidden; }
-.mini-strip { display: block; width: 46%; height: 24%; margin: 0 auto; border-radius: 0 0 5px 5px; background: linear-gradient(90deg, var(--piece-left-1), #000 34% 66%, var(--piece-right-2)); }
-.mini-strip b { display: none; }
+.mini-strip { display: block; width: 17%; height: 24%; margin: 0 auto; border-radius: 0 0 4px 4px; background: #000; }
+[data-look=classic] .mini-strip { width: 46%; background: linear-gradient(90deg, var(--piece-left-1), #000 34% 66%, var(--piece-right-2)); }
 .mini-pieces { display: flex; justify-content: center; gap: 3px; margin-top: 4px; }
 .mini-piece { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 6px; background: #05090a; }
 .mini-left { background: var(--piece-left-1); }
@@ -22,7 +19,8 @@
 .mini-piece i { display: grid; place-items: center; width: 6px; height: 14px; border-radius: 2px; background: #ffffff57; }
 .mini-notch:not(.has-icons) { background: color-mix(in srgb, var(--fg) 7%, transparent); }
 .scene .mini-notch { height: 100%; }
-.scene .mini-strip { height: 9cqw; width: 44%; border-radius: 0 0 3cqw 3cqw; }
+.scene .mini-strip { height: 7.5cqw; width: 17%; border-radius: 0 0 2.4cqw 2.4cqw; }
+.scene [data-look=classic] .mini-strip { height: 9cqw; width: 44%; border-radius: 0 0 3cqw 3cqw; }
 .scene .mini-pieces { padding: 0 3cqw; gap: 1.1cqw; margin-top: 2.2cqw; }
 .scene .mini-piece { gap: 1cqw; padding: 1.1cqw; border-radius: 3.8cqw; box-shadow: 0 2cqw 5cqw #0005, inset 0 0 0 1px #ffffff1f; }
 .scene .mini-piece i { flex: 0 1 auto; width: 7.6cqw; min-width: 0; height: 9.6cqw; border-radius: 2.8cqw; background: #ffffff1c; color: var(--rim); --cut: #26383c; }

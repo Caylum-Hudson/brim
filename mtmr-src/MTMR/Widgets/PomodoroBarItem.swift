@@ -22,7 +22,6 @@ class PomodoroBarItem: CustomButtonTouchBarItem, Widget, NSMenuDelegate {
         readout.tint = state.phase == .work ? .amber : .accent
         readout.kind = .gauge(value: timeLeftString, progress: total > 0 ? Double(left) / total : 0)
         readout.detail = state.phase == .work ? "Time to focus" : "Take a break"
-        readout.live = .timer
         return readout
     }
 

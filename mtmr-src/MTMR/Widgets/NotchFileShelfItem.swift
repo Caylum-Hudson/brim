@@ -1090,6 +1090,14 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private var statusResetWorkItem: DispatchWorkItem?
     private var screenshotWatchSource: DispatchSourceFileSystemObject?
     private var screenshotWatchDirectory: URL?
+    /// Opening the folder waits while macOS asks about the Desktop, so it has a queue of its own.
+    /// Concurrent, so a folder that is still waiting never holds back another.
+    private let screenshotOpenQueue = DispatchQueue(label: "nz.caylum.brim.shelfWatchOpen", qos: .utility, attributes: .concurrent)
+    private var screenshotWatchGeneration: UInt = 0
+    /// Folders being opened, each with the generation that still wants it.
+    private var pendingScreenshotOpens: [String: UInt] = [:]
+    var screenshotFolder: () -> URL = NotchRecentScanner.screenshotFolderURL
+    var openScreenshotFolder: (String) -> Int32 = { open($0, O_EVTONLY) }
     private var pendingScreenshotScanWorkItem: DispatchWorkItem?
     private var knownScreenshotNames: Set<String> = []
 
@@ -1201,17 +1209,36 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         }
     }
 
-    private func startScreenshotWatcher() {
-        let folder = NotchRecentScanner.screenshotFolderURL()
+    func startScreenshotWatcher() {
+        let folder = screenshotFolder()
         if screenshotWatchSource != nil,
            screenshotWatchDirectory?.standardizedFileURL == folder.standardizedFileURL {
             return
         }
         stopScreenshotWatcher()
 
-        let fd = open(folder.path, O_EVTONLY)
-        guard fd >= 0 else { return }
+        let key = folder.standardizedFileURL.path
+        let generation = screenshotWatchGeneration
+        let isOpening = pendingScreenshotOpens[key] != nil
+        pendingScreenshotOpens[key] = generation
+        guard !isOpening else { return }
 
+        let openFolder = openScreenshotFolder
+        screenshotOpenQueue.async { [weak self] in
+            let fd = openFolder(folder.path)
+            // Listed before watching, so files already there are never added to the shelf.
+            let existing = fd >= 0 ? Self.currentDirectoryEntryNames(in: folder) : []
+            DispatchQueue.main.async {
+                guard let self, self.pendingScreenshotOpens.removeValue(forKey: key) == self.screenshotWatchGeneration else {
+                    if fd >= 0 { close(fd) }
+                    return
+                }
+                if fd >= 0 { self.watchScreenshots(in: folder, descriptor: fd, existing: existing) }
+            }
+        }
+    }
+
+    private func watchScreenshots(in folder: URL, descriptor fd: Int32, existing: Set<String>) {
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
             eventMask: .write,
@@ -1227,16 +1254,16 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
         screenshotWatchDirectory = folder
         screenshotWatchSource = source
-        // Enqueue baseline snapshot on serial recentScanQueue before resuming source so
-        // pre-existing files are never auto-staged on launch.
+        // The baseline goes on the serial recentScanQueue before the source can report anything.
         recentScanQueue.async { [weak self, weak source] in
             guard let self, let source, !source.isCancelled else { return }
-            self.knownScreenshotNames = Self.currentDirectoryEntryNames(in: folder)
+            self.knownScreenshotNames = existing
         }
         source.resume()
     }
 
-    private func stopScreenshotWatcher() {
+    func stopScreenshotWatcher() {
+        screenshotWatchGeneration &+= 1
         let oldSource = screenshotWatchSource
         screenshotWatchSource = nil
         screenshotWatchDirectory = nil
@@ -1247,6 +1274,12 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             self?.pendingScreenshotScanWorkItem = nil
         }
     }
+
+#if STUDIO_SELF_TEST
+    var debugIsWatchingScreenshots: Bool { screenshotWatchSource != nil }
+    var debugRecentScanQueue: DispatchQueue { recentScanQueue }
+    var debugKnownScreenshotNames: Set<String> { recentScanQueue.sync { knownScreenshotNames } }
+#endif
 
     private func scheduleScreenshotFolderScan(in folder: URL, source: DispatchSourceFileSystemObject) {
         pendingScreenshotScanWorkItem?.cancel()

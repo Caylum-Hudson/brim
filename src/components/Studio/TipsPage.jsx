@@ -14,7 +14,6 @@ const TIPS = [
   {title: 'Find any widget', text: 'Press it anywhere in Brim, then start typing. Esc clears the search.', art: <><Key>⌘</Key><Key>F</Key></>},
   {title: 'Start studying in one click', text: 'Study Mode and Work Mode open your apps and sites together, and can run a Shortcut.', art: <><Chip icon="study"/><Then/><Chip icon="appWindows"/></>, go: ['Studio', 'Open Studio']},
   {title: 'Give each app its own layout', text: 'Add a layout for an app in Studio. It swaps in when you open that app.', art: <span className="tip-layouts"><MiniNotch left={[1]} main={[1, 2, 3, 4]} right={[1, 2]}/><MiniNotch left={[1, 2]} main={[1, 2]} right={[1]}/></span>, go: ['Studio', 'Open Studio']},
-  {title: 'Point at one piece', text: 'Move up to something live beside the camera and only that part drops down. Click the camera for everything.', art: <Chip icon="music" on>4:20</Chip>, only: 'notch'},
   {title: 'Drop files on the notch', text: 'Drag a file to the top of your screen. File Shelf holds it, and AirDrop sends it.', art: <><Chip icon="notchFileShelf"/><Then/><Chip icon="notchAirDrop"/></>, only: 'notch'},
   {title: 'Keep an app’s own Touch Bar', text: 'Open the app, click Brim in the menu bar and choose Use Native Bar in Current App.', art: <Chip icon="exitTouchbar"/>, only: 'touchbar', go: ['Settings', 'Choose Apps']},
   {title: 'Keep Apple’s Control Strip', text: 'Turn it on in Settings to keep brightness, volume and Siri at the right edge.', art: <><Chip icon="brightness"/><Chip icon="volume"/></>, only: 'touchbar', go: ['Settings', 'Open Settings']},
@@ -26,7 +25,7 @@ const TIPS = [
   {title: 'Make your own shortcut buttons', text: 'Developer mode turns any keyboard shortcut into a widget.', art: <><Key>⇧</Key><Key>⌘</Key><Key>K</Key></>, go: ['Settings', 'Open Settings']},
   {title: 'Turn Brim off for a while', text: 'Use the switch in Settings. Your layouts are kept.', art: <span className="tip-switch"/>, go: ['Settings', 'Open Settings']},
   {title: 'Move to another Mac', text: 'Export a backup in Settings and import it on the other Mac.', art: <Chip icon="notchRecentTray"/>, go: ['Settings', 'Back Up']},
-  {title: 'Shortcuts stopped after an update?', text: 'Remove Brim from Accessibility in System Settings, add it again, then recheck.', art: <Chip icon="missionControl"/>, go: ['Settings', 'Check Access']},
+  {title: 'Shortcuts stopped after an update?', text: 'In Settings, choose Open Accessibility Settings and turn on Brim, then check again.', art: <Chip icon="missionControl"/>, go: ['Settings', 'Check Access']},
 ];
 
 export default function TipsPage({deviceMode, look, onNavigate, onReplay}) {

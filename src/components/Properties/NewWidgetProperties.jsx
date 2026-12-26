@@ -44,6 +44,21 @@ async function requestShortcutChoice() {
   return result;
 }
 
+function SnapHelp() {
+  const { native, accessibilityAccess } = useRuntimePermissions();
+  return <>
+    <p className="placement-help">
+      Moves the window you’re using to the left, right or center, or fills the screen. The last button has thirds and your next display. Use it from any other app.
+    </p>
+    {native && accessibilityAccess === false && <>
+      <p className="placement-help">It needs Accessibility access before it can move windows.</p>
+      <button type="button" className="quiet" onClick={() => fetch('/api/keyboard-permission', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}',
+      }).catch(() => {})}>Open Accessibility Settings…</button>
+    </>}
+  </>;
+}
+
 function QuickShortcutProperties({ item, updateItem }) {
   const { native } = useRuntimePermissions();
   const [busy, setBusy] = useState(false);
@@ -154,9 +169,7 @@ export default function NewWidgetProperties({ item, updateItem }) {
               ))}
             </select>
           </div>
-          <p className="placement-help">
-            Needs Accessibility access in System Settings to move windows.
-          </p>
+          <SnapHelp/>
         </section>
       );
 

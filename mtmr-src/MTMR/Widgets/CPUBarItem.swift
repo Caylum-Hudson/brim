@@ -152,27 +152,36 @@ enum SystemMetrics {
                 ) { _ in
                     queue.async {
                         lowPowerSkipTick = false
-                        sampleNowLocked()
+                        // A new timer takes a sample straight away.
+                        if timer == nil { startTimerLocked() } else { sampleNowLocked() }
                     }
                 }
             }
-            if timer == nil {
-                let source = DispatchSource.makeTimerSource(queue: queue)
-                source.schedule(deadline: .now(), repeating: 2, leeway: .milliseconds(250))
-                source.setEventHandler {
-                    guard BrimActivityGate.shared.shouldPoll() else { return }
-                    if BrimActivityGate.shared.isLowPowerMode {
-                        lowPowerSkipTick.toggle()
-                        if lowPowerSkipTick { return }
-                    } else {
-                        lowPowerSkipTick = false
-                    }
-                    sampleNowLocked()
-                }
-                timer = source
-                source.resume()
-            }
+            startTimerLocked()
         }
+    }
+
+    /// Runs only while someone can see the result, then starts again when the notch opens.
+    private static func startTimerLocked() {
+        guard timer == nil, !monitorCounts.isEmpty else { return }
+        let source = DispatchSource.makeTimerSource(queue: queue)
+        source.schedule(deadline: .now(), repeating: 2, leeway: .milliseconds(250))
+        source.setEventHandler {
+            guard BrimActivityGate.shared.shouldPoll() else {
+                timer?.cancel()
+                timer = nil
+                return
+            }
+            if BrimActivityGate.shared.isLowPowerMode {
+                lowPowerSkipTick.toggle()
+                if lowPowerSkipTick { return }
+            } else {
+                lowPowerSkipTick = false
+            }
+            sampleNowLocked()
+        }
+        timer = source
+        source.resume()
     }
 
     static func stopMonitoring(_ monitor: Monitor) {

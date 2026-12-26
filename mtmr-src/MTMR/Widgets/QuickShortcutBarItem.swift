@@ -9,6 +9,8 @@ final class QuickShortcutBarItem: CustomButtonTouchBarItem {
     }
 
     private static let maxVisibleTitleCharacters = 16
+    /// Tests stand in for this, so a check never runs a real shortcut.
+    static var shortcutsTool = URL(fileURLWithPath: "/usr/bin/shortcuts")
     private let shortcut: String
 
     private static func clippedLabel(_ text: String) -> String {
@@ -50,7 +52,7 @@ final class QuickShortcutBarItem: CustomButtonTouchBarItem {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private static func approvalKey(for shortcut: String) -> String {
+    static func approvalKey(for shortcut: String) -> String {
         let digest = SHA256.hash(data: Data(shortcut.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
@@ -97,14 +99,14 @@ final class QuickShortcutBarItem: CustomButtonTouchBarItem {
         }
 
         guard !shortcut.isEmpty, LaunchSession.isValidShortcut(shortcut) else {
-            Self.presentWarning("This shortcut name is invalid or empty.")
+            Self.presentWarning("This shortcut name is invalid or empty. Choose a shortcut for this button in Brim’s settings.")
             return
         }
         guard isApproved() else { return }
 
         let shortcutName = shortcut
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        task.executableURL = Self.shortcutsTool
         task.arguments = ["run", shortcutName]
         task.standardInput = FileHandle.nullDevice
         task.standardOutput = FileHandle.nullDevice
@@ -112,7 +114,7 @@ final class QuickShortcutBarItem: CustomButtonTouchBarItem {
         task.terminationHandler = { process in
             if process.terminationStatus != 0 {
                 let safeName = LaunchSession.safeDisplayText(shortcutName)
-                Self.presentWarning("Could not complete “\(safeName)”. Check its name and run it once in Shortcuts to review permissions.")
+                Self.presentWarning("Could not complete “\(safeName)”. Check its name and run it once in Shortcuts to review permissions.", offersShortcuts: true)
             }
         }
 
@@ -120,19 +122,15 @@ final class QuickShortcutBarItem: CustomButtonTouchBarItem {
             try task.run()
         } catch {
             let safeName = LaunchSession.safeDisplayText(shortcutName)
-            Self.presentWarning("Could not run “\(safeName)”. Make sure Apple Shortcuts is available on this Mac.")
+            Self.presentWarning("Could not run “\(safeName)”. Make sure Apple Shortcuts is available on this Mac.", offersShortcuts: true)
         }
     }
 
-    private static func presentWarning(_ message: String) {
-        DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "Shortcut Unavailable"
-            alert.informativeText = message
-            alert.addButton(withTitle: "OK")
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+    private static func presentWarning(_ message: String, offersShortcuts: Bool = false) {
+        var alert = ProblemAlert(title: "Shortcut Unavailable", message: message)
+        if offersShortcuts {
+            alert.buttons.insert(("Open Shortcuts", { StudioPermissions.openURL(URL(string: "shortcuts://")!) }), at: 0)
         }
+        alert.show()
     }
 }

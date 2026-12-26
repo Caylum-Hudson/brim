@@ -1,0 +1,15 @@
+[
+  {"name": "nothing short", "rows": [["a", "b"]], "short": [], "pairs": [], "alone": []},
+  {"name": "two pairs need no marks", "rows": [["a", "b", "c", "d"]], "short": ["a", "b", "c", "d"], "pairs": [["a", "b"], ["c", "d"]], "alone": []},
+  {"name": "one put first keeps the pairs", "rows": [["x", "a", "b", "c", "d"]], "short": ["a", "b", "c", "d", "x"], "pairs": [["a", "b"], ["c", "d"]], "alone": ["x"]},
+  {"name": "one put between pairs stands alone", "rows": [["a", "b", "x", "c", "d"]], "short": ["a", "b", "c", "d", "x"], "pairs": [["a", "b"], ["c", "d"]], "alone": ["x"]},
+  {"name": "what is left of a pair keeps the next one", "rows": [["b", "c", "d"]], "short": ["b", "c", "d"], "pairs": [["c", "d"]], "alone": ["b"]},
+  {"name": "two singles side by side", "rows": [["a", "b"]], "short": ["a", "b"], "pairs": [], "alone": ["a"]},
+  {"name": "three singles", "rows": [["a", "b", "c"]], "short": ["a", "b", "c"], "pairs": [], "alone": ["b"]},
+  {"name": "a lone one before a full tile needs no mark", "rows": [["a", "m", "b", "c"]], "short": ["a", "b", "c"], "pairs": [["b", "c"]], "alone": []},
+  {"name": "a pair after a lone one", "rows": [["a", "b", "c"]], "short": ["a", "b", "c"], "pairs": [["b", "c"]], "alone": ["a"]},
+  {"name": "pieces never share across", "rows": [["a"], ["b", "c"], ["d"]], "short": ["a", "b", "c", "d"], "pairs": [["b", "c"]], "alone": []},
+  {"name": "a pair that is no longer side by side", "rows": [["a", "x", "b"]], "short": ["a", "x", "b"], "pairs": [["a", "b"]], "alone": ["x"]},
+  {"name": "onto the top of a pair", "rows": [["x", "b", "a", "c", "d"]], "short": ["a", "b", "c", "d", "x"], "pairs": [["x", "b"], ["c", "d"]], "alone": ["a"]},
+  {"name": "onto the bottom of a pair", "rows": [["a", "x", "b", "c", "d"]], "short": ["a", "b", "c", "d", "x"], "pairs": [["a", "x"], ["c", "d"]], "alone": ["b"]}
+]

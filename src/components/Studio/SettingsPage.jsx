@@ -78,11 +78,11 @@ export default function SettingsPage({
               picture={look => <NotchScene {...PICTURE} look={look}/>}/>
             <h3>Shape</h3>
             <Pictures label="Shape" className="shapes" options={SHAPES} value={prefs.notchStyle} disabled={busy} onChange={notchStyle => onPrefs({notchStyle})}
-              picture={shape => <span className="shape-picture" data-shape={shape} aria-hidden="true"><i/>{shape === 'auto' && <i/>}</span>}/>
-            <p className="setting-note">Automatic attaches to your MacBook’s camera and floats on other screens.</p>
+              picture={shape => <span className="shape-picture" data-shape={shape} data-look={prefs.notchLook} aria-hidden="true"><b/><i/>{shape === 'auto' && <i/>}</span>}/>
+            <p className="setting-note">Automatic is Attached on your MacBook’s own screen and Floating Pill on any other screen.</p>
           </>}
           <Row label="Show widgets"><select value={prefs.mode} disabled={busy} onChange={event => onPrefs({mode: event.target.value})}>
-            <option value="notch">Beside the camera</option><option value="bottom">On a bar above the Dock</option>
+            <option value="notch">Under the camera</option><option value="bottom">On a bar above the Dock</option>
           </select></Row>
           {isNotch && <>
             <Row label="Opens when you"><select value={prefs.trigger} disabled={busy} onChange={event => onPrefs({trigger: event.target.value})}>
@@ -98,11 +98,12 @@ export default function SettingsPage({
       </section>
 
       <section className="glass" data-section="Touch Bar" aria-label="Touch Bar">
-        <div className="section-head"><h2>Touch Bar</h2>{native && deviceMode === 'touchbar' && <Switch aria-label="Touch Bar" checked={enabled} disabled={busy || !ready} onChange={event => onEnabled(event.target.checked)}/>}</div>
-        <Pictures label="This Mac has" className="devices settings-device-grid" options={[['notch', 'Mac with a notch'], ['touchbar', 'Mac with a Touch Bar']]} value={deviceMode} onChange={onDevice}
+        <div className="section-head"><h2>Touch Bar (beta)</h2>{native && deviceMode === 'touchbar' && <Switch aria-label="Touch Bar" checked={enabled} disabled={busy || !ready} onChange={event => onEnabled(event.target.checked)}/>}</div>
+        <p className="setting-note">Beta: it works, but this version hasn’t been tested on a real Touch Bar Mac, so expect rough edges.</p>
+        <Pictures label="This Mac has" className="devices settings-device-grid" options={[['notch', 'Mac with a notch'], ['touchbar', 'Mac with a Touch Bar (beta)']]} value={deviceMode} onChange={onDevice}
           picture={id => id === 'notch' ? <NotchScene {...PICTURE} look={prefs.notchLook}/> : <KeyboardScene main={['escape', 'music', 'pomodoro', 'battery', 'brightness', 'volume']}/>}/>
         {deviceMode === 'touchbar' && <>
-          <Row label="Show notch widgets" note="Edit what sits beside the camera too"><Switch checked={showNotchFeatures} onChange={event => onShowNotchFeatures(event.target.checked)}/></Row>
+          <Row label="Show notch widgets" note="Edit what sits in the notch too"><Switch checked={showNotchFeatures} onChange={event => onShowNotchFeatures(event.target.checked)}/></Row>
           <Row label="Keep Apple’s Control Strip" note="Brightness, volume and Siri stay at the right edge in every layout"><Switch checked={keepControlStrip} disabled={controlStripBusy} onChange={event => onControlStrip(event.target.checked)}/></Row>
           {native && <div className="setting"><span>Control Strip buttons</span><button type="button" className="quiet" onClick={onControlStripSettings}>Open Keyboard Settings…</button></div>}
           <h3>Apps that keep their own Touch Bar</h3>
@@ -117,7 +118,7 @@ export default function SettingsPage({
 
       <section className="glass" data-section="Permissions" aria-label="Permissions">
         <div className="section-head"><h2>Permissions</h2></div>
-        <div className="setting"><span>Accessibility<small>Lets buttons press keys, play media and move windows, and shows the notch where your menu bar icons are so it never covers them</small></span><strong data-granted={keyboardAccess === true || undefined}>{getPermissionLabel(keyboardAccess)}</strong></div>
+        <div className="setting"><span>Accessibility<small>Lets buttons press keys, play media and move windows</small></span><strong data-granted={keyboardAccess === true || undefined}>{getPermissionLabel(keyboardAccess)}</strong></div>
         <div className="setting"><span>Keyboard events</span><strong data-granted={eventPostingAllowed === true || undefined}>{getPermissionLabel(eventPostingAllowed)}</strong></div>
         {native && <div className="setting-actions">
           <button type="button" className="quiet" onClick={onReviewAccess}>Open Accessibility Settings…</button>

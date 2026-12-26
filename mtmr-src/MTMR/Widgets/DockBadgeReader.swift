@@ -28,33 +28,48 @@ final class DockBadgeReader {
         queue.async { [weak self] in
             guard let self else { return }
             self.monitorCount += 1
-            guard self.timer == nil else { return }
+            guard self.observerTokens.isEmpty else { return }
 
             let nc = NotificationCenter.default
             let wnc = NSWorkspace.shared.notificationCenter
             self.observerTokens.append(nc.addObserver(forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
-                self?.queue.async { self?.refreshBadges() }
+                self?.queue.async {
+                    guard let self else { return }
+                    // A new timer looks straight away.
+                    if self.timer == nil { self.startTimer() } else { self.refreshBadges() }
+                }
             })
             self.observerTokens.append(wnc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { [weak self] _ in
                 guard BrimActivityGate.shared.shouldPoll() else { return }
                 self?.queue.async { self?.refreshBadges() }
             })
 
-            let source = DispatchSource.makeTimerSource(queue: self.queue)
-            source.schedule(deadline: .now(), repeating: Self.pollInterval, leeway: .milliseconds(500))
-            source.setEventHandler { [weak self] in
-                guard let self, BrimActivityGate.shared.shouldPoll() else { return }
-                if BrimActivityGate.shared.isLowPowerMode {
-                    self.lowPowerSkipTick.toggle()
-                    if self.lowPowerSkipTick { return }
-                } else {
-                    self.lowPowerSkipTick = false
-                }
-                self.refreshBadges()
-            }
-            self.timer = source
-            source.resume()
+            self.startTimer()
         }
+    }
+
+    /// Runs only while someone can see the badges, then starts again when the notch opens.
+    private func startTimer() {
+        guard timer == nil, monitorCount > 0 else { return }
+        let source = DispatchSource.makeTimerSource(queue: queue)
+        source.schedule(deadline: .now(), repeating: Self.pollInterval, leeway: .milliseconds(500))
+        source.setEventHandler { [weak self] in
+            guard let self else { return }
+            guard BrimActivityGate.shared.shouldPoll() else {
+                self.timer?.cancel()
+                self.timer = nil
+                return
+            }
+            if BrimActivityGate.shared.isLowPowerMode {
+                self.lowPowerSkipTick.toggle()
+                if self.lowPowerSkipTick { return }
+            } else {
+                self.lowPowerSkipTick = false
+            }
+            self.refreshBadges()
+        }
+        timer = source
+        source.resume()
     }
 
     func stopMonitoring() {

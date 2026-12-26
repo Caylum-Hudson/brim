@@ -27,9 +27,10 @@ import {
 } from './data/controlAvailability';
 import {isPointerWithinViewport} from './utils/dragViewport';
 import {duplicateControl} from './utils/jsonGenerator';
-import {groupLastWidgets, groupPlace, notchZones, placeInRow, placeNotchDrop, wingOverflowMessage} from './utils/notchDrop';
+import {beside, keepColumns, pairsIn, stepped, withMarks} from './utils/notchColumns.js';
+import {groupLastWidgets, groupPlace, notchZones, placeNotchDrop, wingOverflowMessage} from './utils/notchDrop';
 import {
-  SECTION_NAMES, snapInRow, snapTarget, sortByType, usesDefaultSides, withDefaultSides, withoutDefaultSides,
+  SECTION_NAMES, besideKind, snapInRow, snapTarget, sortByType, usesDefaultSides, withDefaultSides, withoutDefaultSides,
 } from './utils/notchSnap.js';
 import {
   BAR_WIDTH, contentMinimumWidth, isPrecise, itemWidth, layoutFrames, snapPosition, spacingGap,
@@ -82,7 +83,7 @@ export function AppContent({
   const showsGroup = inGroup && !trial;
   const shown = trial ? trial.items : showsGroup ? items : wholeLayout;
   const row = showsGroup ? items : wholeLayout;
-  const zones = showsGroup ? {beside: {}, leftWing: [], bar: notchZones(items, bar.layoutOptions).bar, rightWing: []} : notchZones(wholeLayout, bar.layoutOptions);
+  const zones = showsGroup ? {leftWing: [], bar: notchZones(items, bar.layoutOptions).bar, rightWing: []} : notchZones(wholeLayout, bar.layoutOptions);
 
   const [activeId, setActiveId] = useState(null);
   const [activeType, setActiveType] = useState(null);
@@ -165,10 +166,21 @@ export function AppContent({
     onFeedback?.({text: zone && !inGroup ? `Added ${widgetName(item)} to the ${SECTION_NAMES[zone]}` : `Added ${widgetName(item)}`, canUndo: true});
   };
   const saveLayout = next => reorderRootItems(withoutDefaultSides(next));
-  const snapFor = type => {
-    if (inGroup) return snapInRow(items, type, bar.layoutOptions);
+  // The rows the Mac shows, left to right. An open group, and a floating bar, have only one.
+  const rowsOf = list => {
+    const found = notchZones(list, bar.layoutOptions);
+    return inGroup || !notch.fit.sides ? [found.bar] : [found.leftWing, found.bar, found.rightWing];
+  };
+  const rowFor = (list, zone) => rowsOf(list).length === 1 ? rowsOf(list)[0] : notchZones(list, bar.layoutOptions)[zone];
+  /** `next` with its automatic height marks, so the columns an edit did not touch stay as they were. */
+  const keep = (previous, next, change) => keepColumns(rowsOf(previous), rowsOf(next), next, notch.fit.columns, change);
+  const snapFor = item => {
+    let target;
+    if (inGroup) target = snapInRow(items, item, bar.layoutOptions);
     // Classic as a floating bar has no sides to snap to.
-    return notch.fit.sides ? snapTarget(wholeLayout, type, bar.layoutOptions) : snapInRow(wholeLayout.filter(item => !item.notchZone), type, bar.layoutOptions);
+    else if (!notch.fit.sides) target = snapInRow(wholeLayout.filter(entry => !entry.notchZone), item, bar.layoutOptions);
+    else target = snapTarget(wholeLayout, item, bar.layoutOptions);
+    return besideKind(rowFor(row, target.zone), target, item, notch.fit.columns);
   };
   /** Put a widget where it snapped, was dropped, or was moved to with the keyboard. */
   const placeOnNotch = (source, target, isNew = false) => {
@@ -177,28 +189,29 @@ export function AppContent({
       // An undo can take the group away while a widget is on its way to it.
       if (!group) { notch.resync(); onFeedback?.('That group is no longer there.'); return false; }
       if (isNew) addItem(source.type, source, target.groupId, {select: false});
-      else if (inGroup) moveItem(source.id, target.groupId);
-      else saveLayout(wholeLayout.filter(item => item !== source).map(item =>
-        item.id === target.groupId ? {...item, items: [...(item.items || []), {...source, notchZone: undefined, studioPosition: undefined, studioGap: undefined}]} : item));
+      else {
+        const previous = inGroup ? items : wholeLayout;
+        const inside = {...source, notchZone: undefined, notchTall: undefined, notchAlone: undefined, studioPosition: undefined, studioGap: undefined};
+        const next = previous.filter(item => item.id !== source.id).map(item =>
+          item.id === target.groupId ? {...item, items: [...(item.items || []), inside]} : item);
+        const marked = target.alone ? withMarks(next, rowsOf(next), target.alone) : keep(previous, next, {moved: source.id});
+        if (inGroup) reorderItems(marked); else saveLayout(marked);
+      }
       // Something to fill in first: open the group, so its settings can be shown.
       if (isNew && needsSetup(source)) { enterGroup(group.id); selectItem(source.id); }
       onFeedback?.({text: `${isNew ? 'Added' : 'Moved'} ${widgetName(source)} ${isNew ? 'to' : 'into'} ${widgetName(group)}`, canUndo: true});
       return true;
     }
-    if (inGroup) {
-      // Classic says how far along the bar it was dropped, the pieces say which widget it goes before.
-      const next = target.beforeId === undefined ? placeNotchDrop(items, source, {...target, zone: 'bar'}, placeOptions)
-        : placeInRow(items, source, items.find(item => item.id === target.beforeId), placeOptions);
-      if (!next) { onFeedback?.(NO_ROOM); return false; }
-      reorderItems(next);
-      return true;
-    }
-    const next = placeNotchDrop(wholeLayout, source, target, placeOptions);
+    const previous = inGroup ? items : wholeLayout;
+    // A group has one row, whichever piece it came from.
+    const next = placeNotchDrop(previous, source, inGroup ? {...target, zone: 'bar'} : target, placeOptions);
     if (!next) { onFeedback?.(NO_ROOM); return false; }
-    saveLayout(next);
+    // A drag says which widgets keep a whole place, so the drop is what was shown.
+    const marked = target.alone ? withMarks(next, rowsOf(next), target.alone) : keep(previous, next, {moved: source.id, partner: target.pairId});
+    if (inGroup) reorderItems(marked); else saveLayout(marked);
     return true;
   };
-  const addToNotch = (source, target = snapFor(source.type)) => {
+  const addToNotch = (source, target = snapFor(source)) => {
     if (!placeOnNotch(source, target, true) || target.groupId) return;
     if (needsSetup(source)) { setPickedId(null); selectItem(source.id); }
     announceAdded(source, target.zone);
@@ -212,9 +225,11 @@ export function AppContent({
   const removeWidget = id => {
     const removed = findWidget(id);
     if (!removed) return;
-    if (inGroup || !onNotch) removeItem(id);
+    if (!onNotch) removeItem(id);
     else {
-      saveLayout(wholeLayout.filter(item => item.id !== id));
+      const previous = inGroup ? items : wholeLayout;
+      const next = keep(previous, previous.filter(item => item.id !== id), {moved: id});
+      if (inGroup) reorderItems(next); else saveLayout(next);
       if (selectedItemId === id) deselectItem();
     }
     setPickedId(null);
@@ -229,7 +244,15 @@ export function AppContent({
     if (onNotch) {
       copy = createElement(source.type, duplicateControl(source));
       const zone = zoneOf(source);
-      if (!placeOnNotch(copy, {zone, beforeId: zones[zone][zones[zone].indexOf(source) + 1]?.id ?? null}, true)) return;
+      // Right after it, or after the one it shares a place with.
+      const list = zones[zone];
+      let columns = notch.fit.columns;
+      // The copy is as tall as what it was made from.
+      if (columns && columns.tiles[source.id] !== undefined) columns = {...columns, tiles: {...columns.tiles, [copy.id]: columns.tiles[source.id]}};
+      const after = list[list.indexOf(source) + 1];
+      const pair = pairsIn([list], columns || undefined).find(([a]) => a === source.id);
+      const beforeId = columns && pair?.[1] === after?.id ? list[list.indexOf(source) + 2]?.id ?? null : after?.id ?? null;
+      if (!placeOnNotch(copy, beside(list, {zone, beforeId}, copy, columns), true)) return;
     } else if (source.notchZone) {
       copy = addItem(source.type, {...duplicateControl(source), notchZone: source.notchZone}, null, {select: false});
     } else {
@@ -240,18 +263,16 @@ export function AppContent({
     pick(onNotch ? copy.id : null);
     onFeedback?.({text: `Duplicated ${widgetName(source)}`, canUndo: true});
   };
+  // Onto the end of a section, sharing with a lone short widget there.
+  const atEdge = (item, zone, fromLeft) => beside(zones[zone], {zone, beforeId: fromLeft ? zones[zone][0]?.id ?? null : null}, item, notch.fit.columns);
   const moveByKey = (item, step) => {
     const zone = zoneOf(item);
-    const list = zones[zone];
-    const index = list.indexOf(item);
-    let target;
-    // The widget beside the camera is not in a piece: it can only move toward the middle.
-    if (step < 0 && index > 0) target = {zone, beforeId: list[index - 1].id};
-    else if (index >= 0 && step > 0 && index < list.length - 1) target = {zone, beforeId: list[index + 2]?.id ?? null};
-    else {
+    const within = stepped(zones[zone], item, step, notch.fit.columns);
+    let target = within && {...within, zone};
+    if (!target) {
       const next = inGroup || !notch.fit.sides ? null : ZONES[ZONES.indexOf(zone) + step];
       if (!next) return;
-      target = {zone: next, beforeId: step < 0 ? null : zones[next][0]?.id ?? null};
+      target = atEdge(item, next, step > 0);
     }
     if (!placeOnNotch(item, target)) return;
     if (target.zone !== zone) onFeedback?.({text: `Moved ${widgetName(item)} to the ${SECTION_NAMES[target.zone]}`, canUndo: true});
@@ -263,10 +284,12 @@ export function AppContent({
   };
 
   const handleNotchEvent = ({type, studioId, target, zone}) => {
-    if (!editing) return;
+    if (trial) return;
     if (type === 'select' && !studioId) { pick(null); return; }
     const item = row.find(entry => entry.id === studioId);
     if (!item) return;
+    // Its settings are in Studio.
+    if (!editing && ['pick', 'select', 'edit'].includes(type)) onTab('Studio');
     if (type === 'pick') pick(studioId);
     else if (type === 'select') openSettings(item);
     else if (type === 'edit' && item.type === 'group' && item.items?.length) { setPickedId(null); enterGroup(item.id); }
@@ -274,14 +297,14 @@ export function AppContent({
     else if (type === 'move' && target) {
       if (placeOnNotch(item, target)) pick(target.groupId ? null : studioId);
     } else if (type === 'moveZone' && ZONES.includes(zone) && zoneOf(item) !== zone) {
-      if (!placeOnNotch(item, {zone, beforeId: null})) return;
+      if (!placeOnNotch(item, atEdge(item, zone, false))) return;
       pick(studioId);
       onFeedback?.({text: `Moved ${widgetName(item)} to the ${SECTION_NAMES[zone]}`, canUndo: true});
     } else if (type === 'remove') removeWidget(studioId);
     else if (type === 'duplicate') duplicateWidget(studioId);
   };
   const notch = useRealNotch({
-    live: liveNotch, shows: editing || Boolean(trial), lookOnly: Boolean(trial), items: shown, isGroup: showsGroup, groupPlace: showsGroup ? groupPlace(rootItems, groupPath) : [],
+    live: liveNotch, lookOnly: Boolean(trial), items: shown, isGroup: showsGroup, groupPlace: showsGroup ? groupPlace(rootItems, groupPath) : [],
     defaults: shown === wholeLayout && usesDefaultSides(rootItems) ? shown.filter(item => item.notchZone).map(item => String(item.id)) : [], layoutId: `${profileId}/${groupPath.join('/')}`,
     highlightedId, onEvent: handleNotchEvent,
   });
@@ -342,7 +365,7 @@ export function AppContent({
     setActiveType(data?.type === 'palette-item' || data?.type === 'native-control-strip' ? 'palette' : 'touchbar');
     if (!onNotch || data?.type !== 'palette-item') return;
     const source = paletteSource(data);
-    const home = snapFor(source.type);
+    const home = snapFor(source);
     dragged.current = {source, home};
     setCarrying({name: data.label, place: inGroup ? 'group' : SECTION_NAMES[home.zone]});
     notch.pickUp({
@@ -373,7 +396,8 @@ export function AppContent({
       if (!liveNotch) onFeedback?.('Turn on the notch to drag widgets to it, or click a widget to add it.');
       return;
     }
-    addToNotch(carried.source, target.groupId ? {groupId: target.groupId} : carried.home);
+    // Classic only says that it was dropped, so it goes to its own section there.
+    addToNotch(carried.source, target.groupId || target.alone ? target : carried.home);
   };
 
   const dropOnBar = (event) => {
@@ -542,7 +566,7 @@ export function AppContent({
   const tucked = isFull ? groupLastWidgets(wholeLayout.filter(item => !item.notchZone), Math.max(3, Math.ceil(notch.fit.excess / 62) + 1),
     inside => createElement('group', {items: inside, align: 'right'}), placeOptions) : null;
   const makeGroup = () => {
-    saveLayout([...tucked.row, ...wholeLayout.filter(item => item.notchZone)]);
+    saveLayout(keep(wholeLayout, [...tucked.row, ...wholeLayout.filter(item => item.notchZone)]));
     onFeedback?.({text: `Moved ${tucked.group.items.length} widgets into a group`, canUndo: true});
   };
   const pointer = onNotch ? {x: notch.anchorX} : undefined;
@@ -566,7 +590,7 @@ export function AppContent({
           wings={{count: hiddenSides ? 0 : sideCount, ...layouts.wings, available: showsSides}}/>
       </div>
       {onNotch && <NotchGuide off={notchOff} rows={showsGroup || !notch.fit.sides ? {bar: zones.bar} : {
-        leftWing: [zones.beside.left, ...zones.leftWing].filter(Boolean), bar: zones.bar, rightWing: [zones.beside.right, ...zones.rightWing].filter(Boolean),
+        leftWing: zones.leftWing, bar: zones.bar, rightWing: zones.rightWing,
       }} highlighted={selected ? null : highlighted} litId={highlightedId} isDefault={highlighted && isDefault(highlighted)} carrying={carrying}
         groupName={showsGroup ? groupNames.at(-1) : null} onLeaveGroup={leaveGroup} onFocus={id => { if (id !== selectedItemId) pick(id); }} onOpen={openSettings}/>}
       {warning && <p className="layout-warning studio-warning" role="alert">{warning}</p>}

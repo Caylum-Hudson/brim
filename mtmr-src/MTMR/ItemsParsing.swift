@@ -17,6 +17,10 @@ struct BarItemDefinition: Decodable {
     // Runtime-only identity for the generated Resolve page selector. It is never decoded or encoded.
     let isStudioResolvePagePicker: Bool
     let notchZone: String?
+    /// A half-height widget that takes a whole place in the notch.
+    let notchTall: Bool
+    /// Set by Studio, not by hand: it keeps a whole place so its neighbors stay as they were.
+    let notchAlone: Bool
     var studioId: String? {
         if case let .studioId(value)? = additionalParameters[.studioId] { return value }
         return nil
@@ -26,9 +30,11 @@ struct BarItemDefinition: Decodable {
         case type
         case actions
         case notchZone
+        case notchTall
+        case notchAlone
     }
 
-    init(type: ItemType, actions: [Action], action: LegacyActionType, legacyLongAction: LegacyLongActionType, additionalParameters: [GeneralParameters.CodingKeys: GeneralParameter], isStudioResolvePagePicker: Bool = false, notchZone: String? = nil) {
+    init(type: ItemType, actions: [Action], action: LegacyActionType, legacyLongAction: LegacyLongActionType, additionalParameters: [GeneralParameters.CodingKeys: GeneralParameter], isStudioResolvePagePicker: Bool = false, notchZone: String? = nil, notchTall: Bool = false, notchAlone: Bool = false) {
         self.type = type
         self.actions = actions
         self.legacyAction = action
@@ -36,6 +42,8 @@ struct BarItemDefinition: Decodable {
         self.additionalParameters = additionalParameters
         self.isStudioResolvePagePicker = isStudioResolvePagePicker
         self.notchZone = (notchZone == "leftWing" || notchZone == "rightWing") ? notchZone : nil
+        self.notchTall = notchTall
+        self.notchAlone = notchAlone
     }
 
     private struct AnyCodingKey: CodingKey {
@@ -51,6 +59,8 @@ struct BarItemDefinition: Decodable {
         let actions = try container.decodeIfPresent([Action].self, forKey: .actions)
         let rawNotchZone = try container.decodeIfPresent(String.self, forKey: .notchZone)
         let notchZone = (rawNotchZone == "leftWing" || rawNotchZone == "rightWing") ? rawNotchZone : nil
+        let notchTall = (try? container.decodeIfPresent(Bool.self, forKey: .notchTall)) ?? false
+        let notchAlone = (try? container.decodeIfPresent(Bool.self, forKey: .notchAlone)) ?? false
         let parametersDecoder = SupportedTypesHolder.sharedInstance.lookup(by: type, actions: actions ?? [])
         var additionalParameters = try GeneralParameters(from: decoder).parameters
 
@@ -77,7 +87,7 @@ struct BarItemDefinition: Decodable {
             }
         }
         parameters.forEach { if additionalParameters[$0] == nil { additionalParameters[$0] = $1 } }
-        self.init(type: itemType, actions: decodedActions, action: action, legacyLongAction: longAction, additionalParameters: additionalParameters, notchZone: notchZone)
+        self.init(type: itemType, actions: decodedActions, action: action, legacyLongAction: longAction, additionalParameters: additionalParameters, notchZone: notchZone, notchTall: notchTall, notchAlone: notchAlone)
     }
 }
 
