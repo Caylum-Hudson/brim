@@ -4,7 +4,7 @@ import Cocoa
 /// Pictures and checks for the notch in pieces, with made-up widget values so
 /// every run looks the same.
 enum NotchPieceChecks {
-    final class SampleItem: CustomButtonTouchBarItem {
+    class SampleItem: CustomButtonTouchBarItem {
         var sample: NotchReadout { didSet { noteReadoutChanged() } }
         init(_ id: String, _ sample: NotchReadout) {
             self.sample = sample
@@ -254,6 +254,7 @@ enum NotchPieceChecks {
         checkCarrying()
         checkHeight()
         checkPlacement()
+        checkMusic()
         checkShelfStaysOpen()
         checkGlass()
         checkGlassPopover()
@@ -554,6 +555,141 @@ enum NotchPieceChecks {
         precondition(panel.ignoresMouseEvents && panel.frame == closed, "A closed notch does no work and takes no clicks")
         func animations(_ layer: CALayer) -> [String] { (layer.animationKeys() ?? []) + (layer.sublayers ?? []).flatMap(animations) }
         precondition(animations(panel.contentView!.layer!).isEmpty, "Nothing keeps moving: \(animations(panel.contentView!.layer!))")
+    }
+
+    /// A song's controls: what lights under the pointer is what a click presses, only that one
+    /// lights, and a tap on a music control never puts the notch away.
+    private static func checkMusic() {
+        final class Song: SampleItem, NotchTransport {
+            var performed: [NotchGlassModule.Control] = []
+            func perform(_ control: NotchGlassModule.Control) { performed.append(control) }
+        }
+        // The keys that previous, play and next send, on buttons of their own.
+        let types = ["previous", "play", "next", "brightnessUp"]
+        let items = try! JSONSerialization.data(withJSONObject: types.map { ["type": $0] }).barItemDefinitions()!
+        precondition(items.map(\.tapsTransport) == [true, true, true, false], "Previous, play and next are music controls: \(items.map(\.tapsTransport))")
+
+        let key = "nz.caylum.touchbarstudio.simulatorHideAfterTap"
+        let saved = (AppSettings.notchLook, UserDefaults.standard.object(forKey: key))
+        defer {
+            AppSettings.notchLook = saved.0
+            if let value = saved.1 { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        withPanel { panel in
+            panel.removeAllMonitors()
+            // Late news of an earlier test's approval would hold the notch open. Heard while it is
+            // still closed, it counts for nothing.
+            wait(0.1)
+            // The pointer stays on the notch, wherever the real one is.
+            panel.pointerLocation = { NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 8) }
+            AppSettings.simulatorHideAfterTap = true
+            for (look, playing) in [(NotchLook.glass, true), (.glass, false), (.dials, true)] {
+                AppSettings.notchLook = look.rawValue
+                let song = Song("music-song", music(playing: playing))
+                song.keepsNotchOpen = true
+                let next = SampleItem("music-next", readout(.notchMirror, .action, name: "Next"))
+                next.keepsNotchOpen = true
+                let other = SampleItem("music-other", readout(.notchMirror, .action))
+                var taps = 0
+                next.actions = [ItemAction(trigger: .singleTap) { taps += 1 }]
+                other.actions = [ItemAction(trigger: .singleTap) { taps += 1 }]
+                let views: [NSView] = [song.view, next.view, other.view]
+                let frames = (0..<3).map { CGRect(x: CGFloat($0) * 90, y: 0, width: 84, height: 30) }
+                func open() {
+                    panel.expandNotch(animated: false)
+                    settle(panel)
+                }
+                panel.setWingItems(left: [], right: [])
+                panel.show(StudioPositionedView(views: views, frames: frames, frameProvider: { _ in frames }), keepStrip: false)
+                open()
+                let button = song.view as! CustomHeightButton
+                func point(_ view: NSView, _ x: CGFloat) -> NSPoint { view.convert(NSPoint(x: x, y: view.bounds.midY), to: nil) }
+                func mouse(_ type: NSEvent.EventType, _ at: NSPoint, _ time: TimeInterval = 1) -> NSEvent {
+                    NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: time, windowNumber: panel.windowNumber,
+                                       context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                }
+                func crossing(_ type: NSEvent.EventType, _ at: NSPoint) -> NSEvent {
+                    NSEvent.enterExitEvent(with: type, location: at, modifierFlags: [], timestamp: 1, windowNumber: panel.windowNumber,
+                                           context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)!
+                }
+                func click(_ view: NSView, _ x: CGFloat) {
+                    panel.sendEvent(mouse(.leftMouseDown, point(view, x)))
+                    panel.sendEvent(mouse(.leftMouseUp, point(view, x), 1.05))
+                }
+                func staysOpen(_ what: String) {
+                    wait(0.4)
+                    precondition(panel.isNotchOpen, "\(look) \(what) must leave the notch open")
+                }
+
+                if look == .glass {
+                    /// The module's drawing, both passes.
+                    func drawn() -> [[UInt32]] {
+                        button.display()
+                        return NotchGlass.glass(in: button)!.contentViews.map { view in
+                            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                            view.cacheDisplay(in: view.bounds, to: bitmap)
+                            var pixel = [Int](repeating: 0, count: 4)
+                            var all: [UInt32] = []
+                            for y in 0..<bitmap.pixelsHigh {
+                                for x in 0..<bitmap.pixelsWide {
+                                    bitmap.getPixel(&pixel, atX: x, y: y)
+                                    all.append(pixel.reduce(0) { $0 << 8 | UInt32($1 & 255) })
+                                }
+                            }
+                            return all
+                        }
+                    }
+                    let scale = CGFloat(button.bitmapImageRepForCachingDisplay(in: button.bounds)!.pixelsWide) / button.bounds.width
+                    let atRest = drawn()
+                    button.mouseEntered(with: crossing(.mouseEntered, point(button, 2)))
+                    precondition(button.litControl == nil && NotchGlass.module(of: button)!.hovered, "Over the artwork the module lights, not a control")
+                    var seen: [NotchGlassModule.Control: ClosedRange<CGFloat>] = [:]
+                    for x in stride(from: CGFloat(2), to: button.bounds.width - 1, by: 3) {
+                        button.mouseMoved(with: mouse(.mouseMoved, point(button, x)))
+                        let lit = button.litControl
+                        precondition(NotchGlass.module(of: button)!.lit == lit)
+                        button.display()
+                        let count = song.performed.count
+                        click(button, x)
+                        let pressed = song.performed.count > count ? song.performed.last : nil
+                        precondition(lit == pressed, "At \(x) \(String(describing: lit)) lights and \(String(describing: pressed)) is pressed")
+                        if let lit { seen[lit] = min(x, seen[lit]?.lowerBound ?? x)...max(x, seen[lit]?.upperBound ?? x) }
+                    }
+                    precondition(seen.count == 3, "All three can be pointed at: \(seen)")
+                    for (control, span) in seen {
+                        let middle = (span.lowerBound + span.upperBound) / 2
+                        button.mouseMoved(with: mouse(.mouseMoved, point(button, middle)))
+                        precondition(button.litControl == control)
+                        let now = drawn()
+                        let wide = Int(button.bounds.width * scale)
+                        let changed = zip(atRest, now).flatMap { before, after in before.indices.filter { before[$0] != after[$0] }.map { CGFloat($0 % wide) / scale } }
+                        precondition(!changed.isEmpty && changed.min()! >= middle - 18 && changed.max()! <= middle + 18,
+                                     "Only \(control) lights, \(playing ? "playing" : "paused"): \(changed.min() ?? -1)...\(changed.max() ?? -1) around \(middle)")
+                    }
+                    button.mouseExited(with: crossing(.mouseExited, point(button, 2)))
+                    precondition(button.litControl == nil && drawn() == atRest, "Nothing stays lit behind")
+                    button.mouseEntered(with: crossing(.mouseEntered, point(button, button.bounds.width - 26)))
+                    precondition(button.litControl == .next)
+                    panel.collapseNotch(animated: false)
+                    precondition(button.litControl == nil, "Closing puts the light out")
+                    open()
+                    click(button, button.bounds.width - 26)
+                    precondition(song.performed.last == .next)
+                } else {
+                    button.mouseEntered(with: crossing(.mouseEntered, point(button, button.bounds.midX)))
+                    precondition(button.litControl == nil, "Only glass has controls on the module")
+                    click(button, button.bounds.midX)
+                }
+                staysOpen("a tap on the song")
+                click(next.view, next.view.bounds.midX)
+                staysOpen("a tap on a music button")
+                precondition(taps == 1)
+                click(other.view, other.view.bounds.midX)
+                wait(0.6)
+                precondition(taps == 2 && !panel.isNotchOpen, "\(look): a tap on any other button still puts the notch away")
+                withExtendedLifetime((song, next, other)) {}
+            }
+        }
     }
 
     private static func widget(_ type: String, _ id: String, _ zone: String? = nil, _ extra: [String: Any] = [:]) -> [String: Any] {

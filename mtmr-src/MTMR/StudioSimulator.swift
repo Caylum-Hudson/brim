@@ -862,17 +862,18 @@ final class StudioSimulator: NSPanel {
             if let button = trackingButton { button.mouseDragged(with: event); return }
         case .leftMouseUp:
             if let button = trackingButton {
-                let wasSlider = button.superview is NSSlider
+                // Sliders and music controls are used again at once: a tap on one never hides.
+                let staysUp = button.superview is NSSlider || (button.cell as? CustomButtonCell)?.parentItem?.keepsNotchOpen == true
                 let groupPathBefore = TouchBarController.shared.studioGroupPath
                 let rowBefore = self.row
                 trackingButton = nil
                 if button.window === self { button.mouseUp(with: event) }
                 let enteredOrChangedSubmenu = TouchBarController.shared.studioGroupPath != groupPathBefore
                 let rowChanged = rowBefore !== self.row
-                if isNotchMode && isNotchOpen && !wasSlider && !enteredOrChangedSubmenu && !rowChanged && (AppSettings.simulatorHideAfterTap || summonedByHotkey) && canHideAfterTap() {
+                if isNotchMode && isNotchOpen && !staysUp && !enteredOrChangedSubmenu && !rowChanged && (AppSettings.simulatorHideAfterTap || summonedByHotkey) && canHideAfterTap() {
                     scheduleHideAfterTap()
                 } else if isNotchMode && isNotchOpen {
-                    reevaluateAutoCollapse(for: NSEvent.mouseLocation)
+                    reevaluateAutoCollapse(for: pointerLocation())
                 }
                 return
             }
@@ -3096,7 +3097,12 @@ final class StudioSimulator: NSPanel {
 
     func tileHoverChanged(_ item: CustomButtonTouchBarItem?, on button: NSView) {
         guard isShowingPieces else { return }
-        if let item { pieces.showLabel(for: item.notchReadout, under: button) } else { pieces.hideLabel() }
+        guard let item else { return pieces.hideLabel() }
+        var readout = item.notchReadout
+        if let control = (button as? CustomHeightButton)?.litControl, case let .media(_, _, _, _, playing) = readout.kind {
+            (readout.name, readout.detail) = (control.name(playing: playing), nil)
+        }
+        pieces.showLabel(for: readout, under: button)
     }
     func showTileLabel(for readout: NotchReadout, under view: NSView) {
         if isShowingPieces { pieces.showLabel(for: readout, under: view) }

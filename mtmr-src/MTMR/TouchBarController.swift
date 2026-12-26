@@ -1084,6 +1084,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                 }
             }
         }
+        if item.tapsTransport, let button = barItem as? CustomButtonTouchBarItem { button.keepsNotchOpen = true }
         if case let .bordered(bordered)? = item.additionalParameters[.bordered], let item = barItem as? CustomButtonTouchBarItem {
             item.isBordered = bordered
         }

@@ -139,6 +139,7 @@ final class NotchGhost {
         if var module {
             module.hovered = false
             module.pressed = false
+            module.lit = nil
             module.selected = false
             module.lifted = true
             let view = NotchGlassView(module)

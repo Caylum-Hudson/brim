@@ -28,8 +28,8 @@ class FirstMouseButton: NSButton {
     fileprivate var isRound = false
 
     private var hoverTrackingArea: NSTrackingArea?
-    private var isHovered = false
-    private var isPressed = false
+    private(set) var isHovered = false
+    private(set) var isPressed = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -96,6 +96,7 @@ class FirstMouseButton: NSButton {
             return
         }
         wantsLayer = true
+        needsDisplay = true
         if isPressed, let pressed = pressedBackgroundColor {
             layer?.backgroundColor = pressed.cgColor
         } else if isHovered, let hover = hoverBackgroundColor {
@@ -108,6 +109,15 @@ class FirstMouseButton: NSButton {
         } else if let restingBorder = restingBorderColor {
             layer?.borderColor = restingBorder.cgColor
         }
+    }
+}
+
+/// A song's button: under the pointer its symbol is full white over the round light.
+final class NotchTransportButton: FirstMouseButton {
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        // Laid twice, the symbol's own 0.9 is all but full.
+        if isHovered || isPressed { super.draw(dirtyRect) }
     }
 }
 

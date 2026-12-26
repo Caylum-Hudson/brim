@@ -1147,3 +1147,15 @@ extension URL {
         return NSAppleScript(contentsOf: self, error: nil)
     }
 }
+
+extension BarItemDefinition {
+    /// A tap on it sends previous, play or next.
+    var tapsTransport: Bool {
+        let keys = [NX_KEYTYPE_PREVIOUS, NX_KEYTYPE_PLAY, NX_KEYTYPE_NEXT, NX_KEYTYPE_REWIND, NX_KEYTYPE_FAST]
+        if case let .hidKey(keycode: key) = legacyAction, keys.contains(key) { return true }
+        return actions.contains { action in
+            if action.trigger == .singleTap, case let .hidKey(keycode: key) = action.value { return keys.contains(key) }
+            return false
+        }
+    }
+}

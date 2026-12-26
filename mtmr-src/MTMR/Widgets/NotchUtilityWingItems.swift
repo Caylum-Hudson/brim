@@ -3316,9 +3316,9 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
     private let elapsedLabel = NSTextField(labelWithString: "0:00")
     private let durationLabel = NSTextField(labelWithString: "0:00")
     private let progressSlider = FirstMouseSlider.make(value: 0)
-    private let prevButton = FirstMouseButton(title: "", target: nil, action: nil)
-    private let playPauseButton = FirstMouseButton(title: "", target: nil, action: nil)
-    private let nextButton = FirstMouseButton(title: "", target: nil, action: nil)
+    private let prevButton = NotchTransportButton(title: "", target: nil, action: nil)
+    private let playPauseButton = NotchTransportButton(title: "", target: nil, action: nil)
+    private let nextButton = NotchTransportButton(title: "", target: nil, action: nil)
     private let openPlayerButton = FirstMouseButton(title: "Open Player", target: nil, action: nil)
 
     private var snapshot = NowPlayingSnapshot(
@@ -3487,7 +3487,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             durationLabel.widthAnchor.constraint(equalToConstant: 34),
 
             controlsStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: NotchGlass.isOn ? 12.5 : 12),
-            controlsStack.heightAnchor.constraint(equalToConstant: 26),
+            controlsStack.heightAnchor.constraint(equalToConstant: 28),
         ])
         if NotchGlass.isOn {
             // "Open Spotify" is the pop-up's last row, under a hairline.
@@ -3498,7 +3498,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             NSLayoutConstraint.activate([
                 line.leadingAnchor.constraint(equalTo: root.leadingAnchor),
                 line.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                line.topAnchor.constraint(equalTo: controlsStack.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
+                line.topAnchor.constraint(equalTo: controlsStack.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing - 1),
                 openPlayerButton.topAnchor.constraint(equalTo: line.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
                 openPlayerButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: NotchPopoverStyle.contentInset),
                 openPlayerButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -NotchPopoverStyle.contentInset),
@@ -3506,7 +3506,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             ])
         } else {
             NSLayoutConstraint.activate([
-                controlsStack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
+                controlsStack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -11),
                 openPlayerButton.centerYAnchor.constraint(equalTo: controlsStack.centerYAnchor),
                 openPlayerButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
                 openPlayerButton.heightAnchor.constraint(equalToConstant: 22),
@@ -3524,9 +3524,13 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         btn.target = self
         btn.action = action
         btn.translatesAutoresizingMaskIntoConstraints = false
+        // Under the pointer, a round light behind this one, as on Apple's.
+        btn.wantsLayer = true
+        btn.layer?.cornerRadius = 14
+        (btn.restingBackgroundColor, btn.hoverBackgroundColor, btn.pressedBackgroundColor) = (.clear, NSColor(white: 1, alpha: 0.18), NSColor(white: 1, alpha: 0.32))
         NSLayoutConstraint.activate([
             btn.widthAnchor.constraint(equalToConstant: 28),
-            btn.heightAnchor.constraint(equalToConstant: 26),
+            btn.heightAnchor.constraint(equalToConstant: 28),
         ])
     }
 
@@ -4182,6 +4186,7 @@ final class NotchMiniMediaBarItem: NSCustomTouchBarItem, NSPopoverDelegate {
             item.view.setAccessibilityLabel(spec.label)
             item.setWidth(value: NotchPopoverStyle.minIconControlWidth)
             item.notchIdentity = NotchIdentity("", spec.symbol, .pink)
+            item.keepsNotchOpen = true
             item.actions.append(ItemAction(trigger: .singleTap) {
                 HIDPostAuxKey(spec.key)
             })

@@ -266,6 +266,7 @@ enum NotchGlass {
             var module = module(for: item.notchReadout)
             module.hovered = button.isSimulatorHovered
             module.pressed = button.isHighlighted
+            if case .media = module.content { module.lit = button.litControl }
             module.selected = item.isNotchSelected
             return module
         }
@@ -359,6 +360,9 @@ struct NotchGlassModule: Equatable {
     var fill: NSColor?
     var hovered = false
     var pressed = false
+    /// The control of a song under the pointer. It takes the light in place of the whole module,
+    /// stronger while `pressed`.
+    var lit: Control?
     var selected = false
     var disabled = false
     /// Carried in the hand, over other modules.
@@ -377,7 +381,17 @@ struct NotchGlassModule: Equatable {
         if case .slider = content { radius = NotchGlass.sliderRadius }
     }
 
-    enum Control { case previous, playPause, next }
+    enum Control {
+        case previous, playPause, next
+        /// What a click on it does, for the label under the module.
+        func name(playing: Bool) -> String {
+            switch self {
+            case .previous: return "Previous Track"
+            case .playPause: return playing ? "Pause" : "Play"
+            case .next: return "Next Track"
+            }
+        }
+    }
 }
 
 /// The panel never becomes key, and glass in such a window draws flat and dim unless told otherwise.
@@ -1057,12 +1071,14 @@ final class NotchGlassView: NSView {
         wash.backgroundColor = NSColor(white: onPanel ? 1 : 0, alpha: onPanel ? 0.09 : 0.4).cgColor
         smoke.backgroundColor = NotchGlass.smoke.cgColor
         dimmer.borderColor = NSColor(white: 0, alpha: 0.5 * NotchGlass.amount).cgColor
-        light.backgroundColor = NSColor(white: 1, alpha: module.pressed ? 0.18 : module.hovered ? 0.11 : 0).cgColor
+        // With one of its controls lit, the module itself is not.
+        let hovered = module.lit == nil && module.hovered, pressed = module.lit == nil && module.pressed
+        light.backgroundColor = NSColor(white: 1, alpha: pressed ? 0.18 : hovered ? 0.11 : 0).cgColor
         CATransaction.commit()
         if #available(macOS 26.0, *), let glass = backing as? NSGlassEffectView, glass.responds(to: NSSelectorFromString("set_interactionState:")) {
-            glass.setValue(module.pressed ? 1 : module.hovered ? 2 : 0, forKey: "_interactionState")
+            glass.setValue(pressed ? 1 : hovered ? 2 : 0, forKey: "_interactionState")
         } else {
-            let level: CGFloat = module.pressed ? 0.20 : module.hovered ? 0.10 : 0
+            let level: CGFloat = pressed ? 0.20 : hovered ? 0.10 : 0
             wash.backgroundColor = level > 0 ? NSColor(white: 1, alpha: level).cgColor : wash.backgroundColor
         }
         arrange()
@@ -1219,8 +1235,6 @@ final class NotchGlassView: NSView {
                 words(context, title, NotchGlass.titleFont, .primary, vibrant: vibrant, x: 60, baseline: h / 2 - 4, width: room)
                 words(context, artist, NotchGlass.statusFont, playing ? .secondary : .paused, vibrant: vibrant, x: 60, baseline: h / 2 + 11.5, width: room)
             }
-            // Paused, the controls are only light added to the glass.
-            guard vibrant != playing else { return }
             for (control, x) in transport {
                 let icon: (NotchGlass.Glyph, CGFloat, NSFont.Weight)
                 switch control {
@@ -1228,8 +1242,19 @@ final class NotchGlassView: NSView {
                 case .playPause: icon = Self.icon(playing ? "pause.fill" : "play.fill", 17.85, .semibold)
                 case .next: icon = Self.icon("forward.fill", 12.5, .medium)
                 }
-                // A symbol takes its color's alpha twice.
-                symbol(icon, at: CGPoint(x: x, y: h / 2), color: white(playing ? 0.9 : sqrt(Words.paused.alpha.added)))
+                let at = CGPoint(x: x, y: h / 2)
+                if module.lit == control {
+                    // A round light behind it, and the symbol full white, playing or paused.
+                    if !vibrant {
+                        white(module.pressed ? 0.32 : 0.18).setFill()
+                        NSBezierPath(ovalIn: NSRect(x: at.x - 15, y: at.y - 15, width: 30, height: 30)).fill()
+                        symbol(icon, at: at, color: .white)
+                    }
+                // Paused, the controls are only light added to the glass. A symbol takes its
+                // color's alpha twice.
+                } else if vibrant != playing {
+                    symbol(icon, at: at, color: white(playing ? 0.9 : sqrt(Words.paused.alpha.added)))
+                }
             }
         case let .slider(title, value, low, high):
             slider(context, title, CGFloat(min(1, max(0, value.isFinite ? value : 0))), low, high, vibrant: vibrant)

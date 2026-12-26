@@ -324,6 +324,8 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
         super.init(identifier: identifier, title: "")
         isBordered = false
         image = nil
+        // Every tap on a song is about the music: previous, play, next or its pop-up.
+        keepsNotchOpen = true
         installMarqueeView()
 
         self.finishViewConfiguration = { [weak self] in

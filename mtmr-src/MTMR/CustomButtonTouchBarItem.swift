@@ -31,6 +31,9 @@ struct ItemAction {
 
 class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegate {
 
+    /// A music control. A tap on it never puts the notch away, as the next press usually follows.
+    var keepsNotchOpen = false
+
     /// Current AppKit fitting width for live content. Studio uses this only as
     /// a transient floor; it never writes measured values into the profile.
     var studioContentWidthDidChange: (() -> Void)?
@@ -268,6 +271,8 @@ class CustomHeightButton: NSButton {
     private var pendingClick: DispatchWorkItem?
     private var hoverTrackingArea: NSTrackingArea?
     fileprivate(set) var isSimulatorHovered = false
+    /// The control of a glass song module under the pointer.
+    private(set) var litControl: NotchGlassModule.Control?
 
     deinit {
         pendingClick?.cancel()
@@ -279,6 +284,7 @@ class CustomHeightButton: NSButton {
         pendingClick = nil
         pressedAt = nil
         isSimulatorHovered = false
+        litControl = nil
         highlight(false)
         needsDisplay = true
     }
@@ -299,7 +305,7 @@ class CustomHeightButton: NSButton {
         guard window is StudioSimulator else { return }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -333,14 +339,35 @@ class CustomHeightButton: NSButton {
         super.mouseEntered(with: event)
         guard let simulator = window as? StudioSimulator else { return }
         isSimulatorHovered = true
+        lightControl(at: event)
         needsDisplay = true
         if let item = tileItem { simulator.tileHoverChanged(item, on: self) }
     }
 
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        guard isSimulatorHovered, lightControl(at: event), let simulator = window as? StudioSimulator, let item = tileItem else { return }
+        // The label under the module names the control now.
+        simulator.tileHoverChanged(item, on: self)
+    }
+
+    /// Lights the control a click here would press, by the same test, or none. True if that
+    /// is another than before.
+    @discardableResult private func lightControl(at event: NSEvent) -> Bool {
+        var control: NotchGlassModule.Control?
+        let point = convert(event.locationInWindow, from: nil)
+        if NotchGlass.isOn, bounds.contains(point), tileItem is NotchTransport { control = NotchGlass.glass(in: self)?.control(at: point) }
+        guard control != litControl else { return false }
+        litControl = control
+        needsDisplay = true
+        return true
+    }
+
     override func viewDidHide() {
         super.viewDidHide()
-        if isSimulatorHovered {
+        if isSimulatorHovered || litControl != nil {
             isSimulatorHovered = false
+            litControl = nil
             needsDisplay = true
         }
     }
@@ -349,6 +376,7 @@ class CustomHeightButton: NSButton {
         super.mouseExited(with: event)
         guard let simulator = window as? StudioSimulator else { return }
         isSimulatorHovered = false
+        litControl = nil
         needsDisplay = true
         simulator.tileHoverChanged(nil, on: self)
     }
@@ -395,11 +423,13 @@ class CustomHeightButton: NSButton {
         pendingClick?.cancel()
         pendingClick = nil
         pressedAt = event.timestamp
+        lightControl(at: event)
         highlight(true)
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard window is StudioSimulator else { super.mouseDragged(with: event); return }
+        lightControl(at: event)
         highlight(bounds.contains(convert(event.locationInWindow, from: nil)))
     }
 
