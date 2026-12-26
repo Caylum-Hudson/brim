@@ -735,7 +735,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         if NotchGlass.isOn {
             // Its word stays as its name for VoiceOver and the tooltip.
             (modeToggleButton.imagePosition, modeToggleButton.toolTip) = (.imageOnly, modeToggleButton.title)
-            textView.selectedTextAttributes = NotchPopoverStyle.selection
+            NotchPopoverStyle.accentSelection(textView)
         }
 
         copyButton.target = self
@@ -1095,7 +1095,8 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         let lines = raw.components(separatedBy: .newlines)
         for (lineIndex, line) in lines.enumerated() {
             if let parsed = parseChecklistLine(line) {
-                let checkbox = FirstMouseButton(checkboxWithTitle: parsed.title, target: self, action: #selector(handleCheckboxToggle(_:)))
+                let checkbox: FirstMouseButton = NotchGlass.isOn ? NotchCheckButton(checkboxWithTitle: parsed.title, target: self, action: #selector(handleCheckboxToggle(_:)))
+                    : FirstMouseButton(checkboxWithTitle: parsed.title, target: self, action: #selector(handleCheckboxToggle(_:)))
                 checkbox.tag = checklistLineMapping.count
                 checklistLineMapping.append(lineIndex)
                 checkbox.state = parsed.isChecked ? .on : .off
@@ -1110,7 +1111,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
                     .font: NSFont.systemFont(ofSize: 12.5, weight: .regular),
                 ]
                 checkbox.attributedTitle = NSAttributedString(string: parsed.title, attributes: attrs)
-                if NotchGlass.isOn { (checkbox.image, checkbox.alternateImage) = (NotchPopoverStyle.ring(done: false), NotchPopoverStyle.ring(done: true)) }
+                (checkbox as? NotchCheckButton)?.wearCircles()
                 checklistStack.addArrangedSubview(checkbox)
                 checkbox.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -24).isActive = true
             } else if line.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -3280,7 +3281,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
     private let playerBadgeView = NSView()
     private let elapsedLabel = NSTextField(labelWithString: "0:00")
     private let durationLabel = NSTextField(labelWithString: "0:00")
-    private let progressSlider = FirstMouseSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let progressSlider = FirstMouseSlider.make(value: 0)
     private let prevButton = FirstMouseButton(title: "", target: nil, action: nil)
     private let playPauseButton = FirstMouseButton(title: "", target: nil, action: nil)
     private let nextButton = FirstMouseButton(title: "", target: nil, action: nil)
@@ -3366,25 +3367,24 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         root.addSubview(playerBadgeView)
 
         artistLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-        artistLabel.textColor = NSColor(white: 1.0, alpha: 0.64)
+        artistLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.64)
         artistLabel.lineBreakMode = .byTruncatingTail
         artistLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(artistLabel)
 
         elapsedLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
-        elapsedLabel.textColor = NSColor(white: 1.0, alpha: 0.62)
+        elapsedLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.62)
         elapsedLabel.alignment = .left
         elapsedLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(elapsedLabel)
 
         durationLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
-        durationLabel.textColor = NSColor(white: 1.0, alpha: 0.62)
+        durationLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.62)
         durationLabel.alignment = .right
         durationLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(durationLabel)
 
         progressSlider.translatesAutoresizingMaskIntoConstraints = false
-        NotchPopoverStyle.dress(progressSlider)
         progressSlider.isContinuous = true
         progressSlider.isEnabled = false
         progressSlider.controlSize = .small

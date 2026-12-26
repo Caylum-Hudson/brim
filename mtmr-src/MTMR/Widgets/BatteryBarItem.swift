@@ -348,7 +348,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         guard snapshot.hasBattery else {
             let empty = NSTextField(labelWithString: "No internal battery detected")
             empty.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-            empty.textColor = NSColor(white: 1.0, alpha: 0.65)
+            empty.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.65)
             stack.addArrangedSubview(empty)
             stack.addArrangedSubview(footer)
             fit()

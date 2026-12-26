@@ -853,7 +853,7 @@ final class ColorPickerPopoverViewController: NSViewController {
 
         let nameLabel = NSTextField(labelWithString: label)
         nameLabel.font = NSFont.monospacedSystemFont(ofSize: 9.8, weight: .regular)
-        nameLabel.textColor = NSColor(white: 1.0, alpha: 0.78)
+        nameLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.78)
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
 

@@ -2993,7 +2993,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
     private var apps: [AudioAppEntry]
     private var masterMuted: Bool
     private let initialNote: String?
-    private let masterSlider = FirstMouseSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let masterSlider = FirstMouseSlider.make(value: 0.5)
     private let masterMuteBtn = FirstMouseButton(title: "", target: nil, action: nil)
     private let masterPercentLabel = NSTextField(labelWithString: "50%")
     private let noteButton = FirstMouseButton(title: "", target: nil, action: nil)
@@ -3135,7 +3135,6 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         masterSlider.target = self
         masterSlider.action = #selector(masterSliderChanged)
         masterSlider.translatesAutoresizingMaskIntoConstraints = false
-        NotchPopoverStyle.dress(masterSlider)
         updateMasterPercentLabel()
 
         masterMuteBtn.bezelStyle = .inline
@@ -3528,11 +3527,10 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         ])
 
         if app.supportsVolumeSlider {
-            let slider = FirstMouseSlider(value: Double(app.volume), minValue: 0, maxValue: 1, target: self, action: #selector(handleAppSlider(_:)))
+            let slider = FirstMouseSlider.make(value: Double(app.volume), target: self, action: #selector(handleAppSlider(_:)))
             slider.isContinuous = true
             slider.tag = index
             slider.translatesAutoresizingMaskIntoConstraints = false
-            NotchPopoverStyle.dress(slider)
             appSliders[index] = slider
             row.addSubview(slider)
             NSLayoutConstraint.activate([
@@ -4559,16 +4557,16 @@ struct SystemHealthSnapshot {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal:
             thermalLabel = "Normal"
-            thermalColor = NotchPopoverStyle.state(.systemGreen)
+            thermalColor = .systemGreen
         case .fair:
             thermalLabel = "Warm"
-            thermalColor = NotchPopoverStyle.state(.systemYellow)
+            thermalColor = .systemYellow
         case .serious:
             thermalLabel = "Hot"
-            thermalColor = NotchPopoverStyle.state(.systemOrange)
+            thermalColor = .systemOrange
         case .critical:
             thermalLabel = "Very Hot"
-            thermalColor = NotchPopoverStyle.state(.systemRed)
+            thermalColor = .systemRed
         @unknown default:
             thermalLabel = "Unknown"
             thermalColor = NSColor(white: 1.0, alpha: 0.6)
@@ -4590,17 +4588,17 @@ struct SystemHealthSnapshot {
             let usedRatio = used / total
             if usedRatio >= 0.88 {
                 memoryLabel = "High"
-                memoryColor = NotchPopoverStyle.state(.systemRed)
+                memoryColor = .systemRed
             } else if usedRatio >= 0.72 {
                 memoryLabel = "Elevated"
-                memoryColor = NotchPopoverStyle.state(.systemYellow)
+                memoryColor = .systemYellow
             } else {
                 memoryLabel = "Normal"
-                memoryColor = NotchPopoverStyle.state(.systemGreen)
+                memoryColor = .systemGreen
             }
         } else {
             memoryLabel = "Normal"
-            memoryColor = NotchPopoverStyle.state(.systemGreen)
+            memoryColor = .systemGreen
         }
 
         return SystemHealthSnapshot(

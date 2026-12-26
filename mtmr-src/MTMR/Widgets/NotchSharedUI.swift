@@ -193,7 +193,31 @@ private final class NotchGlassSliderCell: NSSliderCell {
 private final class NotchSelectionColor: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        (window?.fieldEditor(true, for: nil) as? NSTextView)?.selectedTextAttributes = NotchPopoverStyle.selection
+        NotchPopoverStyle.accentSelection(window?.fieldEditor(true, for: nil) as? NSTextView)
+    }
+}
+
+/// macOS paints selected words gray in a window that is not key. Only the older text system asks
+/// what color to use, and in these fields nothing but the selection has a background.
+private final class NotchSelectionLayout: NSLayoutManager {
+    override func fillBackgroundRectArray(_ rects: UnsafePointer<NSRect>, count: Int, forCharacterRange range: NSRange, color: NSColor) {
+        let accent = NotchGlass.accent.withAlphaComponent(0.75)
+        accent.setFill()
+        super.fillBackgroundRectArray(rects, count: count, forCharacterRange: range, color: accent)
+    }
+}
+
+/// Reminders' round box in glass, a little apart from its words and beside their first line.
+final class NotchCheckButton: FirstMouseButton {
+    func wearCircles(height: CGFloat = 16) {
+        (image, alternateImage) = (NotchPopoverStyle.ring(done: false, height: height), NotchPopoverStyle.ring(done: true, height: height))
+        // A long item wraps; it never widens the pop-up.
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+    override func layout() {
+        super.layout()
+        // macOS centers the image on all the lines, so for two it is as tall as both, its circle on top.
+        if let height = image?.size.height, bounds.height > height + 1 { wearCircles(height: bounds.height) }
     }
 }
 
@@ -213,8 +237,21 @@ private var overflowMenuHandlerKey: UInt8 = 0
 
 /// Sliders inside popovers attached to StudioSimulator (.nonactivatingPanel) must accept first mouse
 /// so dragging works immediately on the first click even when another app is frontmost.
-final class FirstMouseSlider: NSSlider {
+class FirstMouseSlider: NSSlider {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    /// In glass it draws its own track, which macOS would gray in a window that is not key.
+    static func make(value: Double, target: AnyObject? = nil, action: Selector? = nil) -> FirstMouseSlider {
+        NotchGlass.isOn ? GlassSlider(value: value, minValue: 0, maxValue: 1, target: target, action: action)
+            : FirstMouseSlider(value: value, minValue: 0, maxValue: 1, target: target, action: action)
+    }
+}
+
+/// Named as the slider's cell class, or macOS draws it with a view of its own.
+private final class GlassSlider: FirstMouseSlider {
+    override class var cellClass: AnyClass? {
+        get { NotchGlassSliderCell.self }
+        set {}
+    }
 }
 
 /// Search field inside a non-activating popover that activates Brim on click so typing works immediately.
@@ -494,7 +531,7 @@ enum NotchPopoverStyle {
             return
         }
         var module = NotchGlassModule(.plain)
-        module.radius = glassRadius
+        (module.radius, module.dense) = (glassRadius, true)
         let glass = NotchGlass.show(module, in: root)
         root.addSubview(NotchSelectionColor())
         // Pinned, as a pop-up that sizes itself can leave a resizing mask behind.
@@ -509,19 +546,19 @@ enum NotchPopoverStyle {
     static var surfaceHoverFill: NSColor { NSColor(white: 1.0, alpha: 0.13) }
     static var cardBorderColor: NSColor { outline(NSColor(white: 1.0, alpha: 0.10)) }
     static var activeFill: NSColor { accent.withAlphaComponent(NotchGlass.isOn ? 0.16 : 0.22) }
-    /// A glass pop-up's sliders have the bar's track: white as far as the knob, faint beyond.
-    static func dress(_ slider: NSSlider) {
-        if NotchGlass.isOn, let cell = slider.cell, type(of: cell) == NSSliderCell.self { object_setClass(cell, NotchGlassSliderCell.self) }
-    }
     /// A few choices of which one is on: one segmented control in glass, the buttons themselves elsewhere.
     static func choices(_ buttons: [FirstMouseButton]) -> [NSView] {
         NotchGlass.isOn ? [NotchSegments(buttons)] : buttons
     }
-    /// Selected words wear the accent, not a dark box.
-    static var selection: [NSAttributedString.Key: Any] { [.backgroundColor: NotchGlass.accent.withAlphaComponent(0.5)] }
-    /// Reminders' round box: a ring, or a white disc with a dark check.
-    static func ring(done: Bool) -> NSImage {
-        NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+    /// Selected words wear the accent in any window, not a gray box.
+    static func accentSelection(_ textView: NSTextView?) {
+        guard let textView, let container = textView.textContainer, !(textView.layoutManager is NotchSelectionLayout) else { return }
+        container.replaceLayoutManager(NotchSelectionLayout())
+    }
+    /// A ring, or a white disc with a dark check. The clear strip after it parts it from the words.
+    fileprivate static func ring(done: Bool, height: CGFloat) -> NSImage {
+        NSImage(size: NSSize(width: 21, height: height), flipped: true) { _ in
+            let rect = NSRect(x: 0, y: 0, width: 16, height: 16)
             guard done else {
                 NSColor(white: 1, alpha: 0.55).setStroke()
                 let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 1.25, dy: 1.25))
@@ -533,9 +570,9 @@ enum NotchPopoverStyle {
             NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
             NSColor(white: 0.12, alpha: 1).setStroke()
             let check = NSBezierPath()
-            check.move(to: NSPoint(x: 4.5, y: 8.2))
-            check.line(to: NSPoint(x: 7, y: 5.6))
-            check.line(to: NSPoint(x: 11.5, y: 10.6))
+            check.move(to: NSPoint(x: 4.5, y: 7.8))
+            check.line(to: NSPoint(x: 7, y: 10.4))
+            check.line(to: NSPoint(x: 11.5, y: 5.4))
             (check.lineWidth, check.lineCapStyle, check.lineJoinStyle) = (1.8, .round, .round)
             check.stroke()
             return true
@@ -545,9 +582,13 @@ enum NotchPopoverStyle {
     static var selectedStroke: NSColor { outline(accent.withAlphaComponent(0.90)) }
     /// Nothing in a Liquid Glass pop-up is an outlined box.
     static func outline(_ color: NSColor) -> NSColor { NotchGlass.isOn ? .clear : color }
-    /// Small words in red, orange or green, lightened enough to read on glass.
+    /// Small words in red, orange or green, as light as they must be to read on glass over white.
     static func state(_ color: NSColor) -> NSColor {
-        NotchGlass.isOn ? color.usingColorSpace(.sRGB)?.blended(withFraction: 0.62, of: .white) ?? color : color
+        guard NotchGlass.isOn, let base = color.usingColorSpace(.sRGB) else { return color }
+        for share in stride(from: 0.6, to: 1, by: 0.04) {
+            if let made = base.blended(withFraction: share, of: .white), NotchGlass.luminance(made) >= 0.79 { return made }
+        }
+        return .white
     }
     /// Fills the one button that is the thing to do.
     static var prominent: NSColor { NotchGlass.isOn ? NotchGlass.accent : accent }
@@ -565,8 +606,8 @@ enum NotchPopoverStyle {
     /// Glass over a white page is a middling gray, so words on it are whiter than elsewhere.
     static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 1 : 0.94) }
     // Over a white page a glass pop-up is mid gray, where 0.62 would not read.
-    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.85 : 0.62) }
-    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.8 : 0.56) }
+    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.9 : 0.62) }
+    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.88 : 0.56) }
     static var destructiveTint: NSColor { NSColor.systemRed.withAlphaComponent(0.92) }
     static var destructiveFill: NSColor { NSColor.systemRed.withAlphaComponent(0.16) }
 
@@ -1083,7 +1124,7 @@ enum NotchPopoverStyle {
         if let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: title) {
             let cfg = NSImage.SymbolConfiguration(pointSize: 20, weight: .regular)
             let iv = NSImageView(image: img.withSymbolConfiguration(cfg) ?? img)
-            iv.contentTintColor = NSColor(white: 1.0, alpha: 0.36)
+            iv.contentTintColor = NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.8 : 0.36)
             stack.addArrangedSubview(iv)
         }
 
