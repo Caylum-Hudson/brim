@@ -81,9 +81,6 @@
 .mini-notch[data-look=glass] [data-shape=label] s::after { width: 72%; }
 /* A shelf with files shows them stacked. */
 .mini-notch[data-look=glass] [data-shape=files] b { margin-left: calc(var(--u) * .14); width: calc(var(--u) * .56); border-radius: 18%; background: linear-gradient(150deg, #fff, #9fd0ff 45%, #2f86f0); box-shadow: calc(var(--u) * -.07) 0 0 #e8eef6, calc(var(--u) * -.14) 0 0 #f2c84b; }
-.mini-notch[data-look=glass] .mini-piece i[data-shape=circle][data-name=battery] { flex-direction: column; gap: calc(var(--u) * .02); }
-.mini-notch[data-look=glass] [data-shape=circle] s { flex: none; width: 42%; margin: 0; }
-.mini-notch[data-look=glass] [data-shape=circle] s::after { content: none; }
 .mini-notch[data-look=glass] em { flex: none; width: calc(var(--u) * .28); height: calc(var(--u) * .32); margin-right: calc(var(--u) * .16); background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .mini-notch[data-look=glass] .mini-piece .mini-gap { border: 1.5px dashed #ffffffd9; background: none; }
 .keyboard-scene { background: #63676d; }

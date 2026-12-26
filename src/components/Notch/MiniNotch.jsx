@@ -1,4 +1,5 @@
 import WidgetSymbol from '../WidgetSymbol';
+import GlassGlyph from './GlassGlyph';
 
 // The glass look is one row of separate bubbles, sized like the real notch in 64 pt circles:
 // capsules are 140 and 216 wide, with 12 between bubbles and 24 between sections.
@@ -16,27 +17,13 @@ const TIMER = <svg width="100%" height="100%" viewBox="-2 -2 40 40" fill="none" 
   <path d="M15.5 9.5h5M18 19.5V16" strokeWidth="2.2"/>
 </svg>;
 
-// Where the bar draws another symbol than the editor does: AirDrop's rings, and a battery filled to its level.
-const GLYPHS = {
-  notchAirDrop: <svg width="66%" height="66%" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-    <path d="M5.6 19.7a10 10 0 1 1 12.8 0M7.8 17a6.5 6.5 0 1 1 8.4 0M10.1 14.3a3 3 0 1 1 3.8 0"/>
-    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
-  </svg>,
-  battery: <svg width="62%" height="50%" viewBox="0 0 24 24" fill="currentColor">
-    <path d="M4.5 6.5h14a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-14a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM22.5 9.8a2.4 2.4 0 0 1 0 4.4z" opacity=".35"/>
-    <path d="M4.5 6.5H17v11H4.5a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3z"/>
-  </svg>,
-};
-
 function Bubble({shape, name, on}) {
   if (name === 'gap') return <i className="mini-gap"/>;
   return <i data-shape={shape} data-name={name} data-on={on || undefined}>
-    {shape === 'circle' && (GLYPHS[name] ?? <WidgetSymbol name={name} size="62%"/>)}
-    {/* The battery's charge sits under its glyph, as on the real notch. */}
-    {shape === 'circle' && name === 'battery' && <s/>}
+    {shape === 'circle' && <GlassGlyph name={name}/>}
     {shape === 'files' && <><b/><s/></>}
     {shape === 'timer' && <><b>{TIMER}</b><s/></>}
-    {shape === 'capsule' && <><b><WidgetSymbol name={name} size="70%"/></b><s/></>}
+    {shape === 'capsule' && <><b><GlassGlyph name={name} size="70%"/></b><s/></>}
     {shape === 'label' && <s/>}
     {shape === 'player' && <><b/><s/><em/></>}
   </i>;
