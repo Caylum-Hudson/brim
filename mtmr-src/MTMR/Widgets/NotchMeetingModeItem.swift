@@ -1406,8 +1406,11 @@ final class MeetingModePopoverViewController: NSViewController {
     private let safeModeButton = NotchPopoverStyle.makeActionButton(title: "On", style: .compact)
     private let safeModeDetailLabel = NSTextField(wrappingLabelWithString: "")
     private var safeCardHeightConstraint: NSLayoutConstraint!
-    private let autoPauseCheckbox = FirstMouseButton(checkboxWithTitle: "Auto-pause Music/Spotify on calls", target: nil, action: nil)
-    private let micHotkeyCheckbox = FirstMouseButton(checkboxWithTitle: "Mic-mute hotkey (⌥⇧M)", target: nil, action: nil)
+    private let autoPauseCheckbox = NotchPopoverStyle.checkbox("Auto-pause Music/Spotify on calls")
+    private let micHotkeyCheckbox = NotchPopoverStyle.checkbox("Mic-mute hotkey (⌥⇧M)")
+    private static var bannerHeight: CGFloat { NotchPopoverStyle.tallLine(46) }
+    private static var callHeight: CGFloat { NotchPopoverStyle.line(40) }
+    private static var safeHeight: CGFloat { NotchPopoverStyle.tallLine(48) }
     private var showMore: NotchShowMore!
     private let meetingsStack = NSStackView()
     private let calendarHintLabel = NSTextField(wrappingLabelWithString: "")
@@ -1510,8 +1513,8 @@ final class MeetingModePopoverViewController: NSViewController {
         joinBannerCard.addSubview(joinBannerSubtitle)
         joinBannerCard.addSubview(joinBannerButton)
         NSLayoutConstraint.activate([
-            joinBannerCard.heightAnchor.constraint(equalToConstant: 46),
-            joinBannerTitle.topAnchor.constraint(equalTo: joinBannerCard.topAnchor, constant: 8),
+            joinBannerCard.heightAnchor.constraint(equalToConstant: Self.bannerHeight),
+            joinBannerTitle.topAnchor.constraint(equalTo: joinBannerCard.topAnchor, constant: NotchGlass.isOn ? 7 : 8),
             joinBannerTitle.leadingAnchor.constraint(equalTo: joinBannerCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             joinBannerTitle.trailingAnchor.constraint(lessThanOrEqualTo: joinBannerButton.leadingAnchor, constant: -8),
             joinBannerSubtitle.topAnchor.constraint(equalTo: joinBannerTitle.bottomAnchor, constant: 1),
@@ -1538,7 +1541,7 @@ final class MeetingModePopoverViewController: NSViewController {
         callCard.addSubview(hardwareStatusLabel)
         callCard.addSubview(micMuteButton)
         NSLayoutConstraint.activate([
-            callCard.heightAnchor.constraint(equalToConstant: 40),
+            callCard.heightAnchor.constraint(equalToConstant: Self.callHeight),
             hardwareDot.leadingAnchor.constraint(equalTo: callCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             hardwareDot.centerYAnchor.constraint(equalTo: callCard.centerYAnchor),
             hardwareDot.widthAnchor.constraint(equalToConstant: 6),
@@ -1570,10 +1573,10 @@ final class MeetingModePopoverViewController: NSViewController {
         safeCard.addSubview(safeTitle)
         safeCard.addSubview(safeModeDetailLabel)
         safeCard.addSubview(safeModeButton)
-        safeCardHeightConstraint = safeCard.heightAnchor.constraint(equalToConstant: 48)
+        safeCardHeightConstraint = safeCard.heightAnchor.constraint(equalToConstant: Self.safeHeight)
         NSLayoutConstraint.activate([
             safeCardHeightConstraint,
-            safeTitle.topAnchor.constraint(equalTo: safeCard.topAnchor, constant: 8),
+            safeTitle.topAnchor.constraint(equalTo: safeCard.topAnchor, constant: NotchGlass.isOn ? 6 : 8),
             safeTitle.leadingAnchor.constraint(equalTo: safeCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             safeModeDetailLabel.topAnchor.constraint(equalTo: safeTitle.bottomAnchor, constant: 2),
             safeModeDetailLabel.leadingAnchor.constraint(equalTo: safeTitle.leadingAnchor),
@@ -1589,6 +1592,12 @@ final class MeetingModePopoverViewController: NSViewController {
         autoPauseCheckbox.target = self
         autoPauseCheckbox.action = #selector(toggleAutoPause)
         autoPauseCheckbox.font = NotchPopoverStyle.secondaryFont
+        if NotchGlass.isOn {
+            for box in [autoPauseCheckbox, micHotkeyCheckbox] {
+                box.attributedTitle = NotchPopoverStyle.checkboxWords(box.title)
+                (box as? NotchCheckButton)?.wearCircles()
+            }
+        }
         autoPauseCheckbox.translatesAutoresizingMaskIntoConstraints = false
 
         micHotkeyCheckbox.target = self
@@ -1598,14 +1607,21 @@ final class MeetingModePopoverViewController: NSViewController {
 
         optionsCard.addSubview(autoPauseCheckbox)
         optionsCard.addSubview(micHotkeyCheckbox)
-        NSLayoutConstraint.activate([
+        // On glass each checkbox is a row of the pop-up's rhythm.
+        NSLayoutConstraint.activate(NotchGlass.isOn ? [
+            autoPauseCheckbox.centerYAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 15),
+            micHotkeyCheckbox.centerYAnchor.constraint(equalTo: autoPauseCheckbox.centerYAnchor, constant: 30),
+            optionsCard.bottomAnchor.constraint(equalTo: micHotkeyCheckbox.centerYAnchor, constant: 15),
+        ] : [
             autoPauseCheckbox.topAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 8),
+            micHotkeyCheckbox.topAnchor.constraint(equalTo: autoPauseCheckbox.bottomAnchor, constant: 5),
+            micHotkeyCheckbox.bottomAnchor.constraint(equalTo: optionsCard.bottomAnchor, constant: -8),
+        ])
+        NSLayoutConstraint.activate([
             autoPauseCheckbox.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             autoPauseCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
-            micHotkeyCheckbox.topAnchor.constraint(equalTo: autoPauseCheckbox.bottomAnchor, constant: 5),
             micHotkeyCheckbox.leadingAnchor.constraint(equalTo: autoPauseCheckbox.leadingAnchor),
             micHotkeyCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
-            micHotkeyCheckbox.bottomAnchor.constraint(equalTo: optionsCard.bottomAnchor, constant: -8),
         ])
 
         let sectionDivider = NotchPopoverStyle.makeDivider()
@@ -1618,7 +1634,7 @@ final class MeetingModePopoverViewController: NSViewController {
 
         meetingsStack.orientation = .vertical
         meetingsStack.alignment = .leading
-        meetingsStack.spacing = 6
+        meetingsStack.spacing = NotchPopoverStyle.rowGap(6)
         meetingsStack.translatesAutoresizingMaskIntoConstraints = false
 
         calendarHintLabel.font = NotchPopoverStyle.secondaryFont
@@ -1688,11 +1704,12 @@ final class MeetingModePopoverViewController: NSViewController {
             safeCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             safeCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
-            sectionDivider.topAnchor.constraint(equalTo: safeCard.bottomAnchor, constant: 10),
+            // Glass shows no line here, so it is only the space between two sections.
+            sectionDivider.topAnchor.constraint(equalTo: safeCard.bottomAnchor, constant: NotchGlass.isOn ? NotchPopoverStyle.sectionSpacing : 10),
             sectionDivider.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             sectionDivider.trailingAnchor.constraint(equalTo: root.trailingAnchor),
 
-            upNextHeader.topAnchor.constraint(equalTo: sectionDivider.bottomAnchor, constant: 9),
+            upNextHeader.topAnchor.constraint(equalTo: sectionDivider.bottomAnchor, constant: NotchGlass.isOn ? 0 : 9),
             upNextHeader.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
 
             meetingsStack.topAnchor.constraint(equalTo: upNextHeader.bottomAnchor, constant: 6),
@@ -1706,11 +1723,11 @@ final class MeetingModePopoverViewController: NSViewController {
 
             calendarSettingsTopConstraint,
             calendarSettingsHeightConstraint,
-            calendarSettingsButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            calendarSettingsButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
 
             mediaHintTopConstraint,
             mediaHintHiddenConstraint,
-            mediaHint.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            mediaHint.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
             mediaHint.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
             showMore.topAnchor.constraint(equalTo: mediaHint.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
@@ -1737,9 +1754,10 @@ final class MeetingModePopoverViewController: NSViewController {
         let inset = NotchPopoverStyle.contentInset
         let section = NotchPopoverStyle.sectionSpacing
         // Added up section by section: the root view's fitting size sticks at the last size set.
-        let banner: CGFloat = joinBannerCard.isHidden ? inset : inset + 46 + section
-        let cards: CGFloat = 40 + section + safeCardHeightConstraint.constant
-        let upNext: CGFloat = 10 + NotchPopoverStyle.separatorHeight + 9 + 13 + 6 + meetingsStack.fittingSize.height
+        let banner: CGFloat = joinBannerCard.isHidden ? inset : inset + Self.bannerHeight + section
+        let cards: CGFloat = Self.callHeight + section + safeCardHeightConstraint.constant
+        let above: CGFloat = NotchGlass.isOn ? section + NotchPopoverStyle.separatorHeight : 10 + NotchPopoverStyle.separatorHeight + 9
+        let upNext: CGFloat = above + 13 + 6 + meetingsStack.fittingSize.height
         let hint = calendarHintLabel.isHidden ? 0 : calendarHintTopConstraint.constant + ceil(calendarHintLabel.intrinsicContentSize.height)
             + calendarSettingsTopConstraint.constant + calendarSettingsHeightConstraint.constant
         let media = mediaHintLabel.isHidden ? 0 : section + ceil(mediaHintLabel.intrinsicContentSize.height)
@@ -1829,7 +1847,7 @@ final class MeetingModePopoverViewController: NSViewController {
         let buttonWidth = max(58, safeModeButton.intrinsicContentSize.width)
         safeModeDetailLabel.preferredMaxLayoutWidth = NotchPopoverStyle.standardWidth - NotchPopoverStyle.contentInset * 2 - 10 - 8 - buttonWidth - 8
         safeModeDetailLabel.invalidateIntrinsicContentSize()
-        safeCardHeightConstraint.constant = max(48, 34 + ceil(safeModeDetailLabel.intrinsicContentSize.height))
+        safeCardHeightConstraint.constant = max(Self.safeHeight, (NotchGlass.isOn ? 30 : 34) + ceil(safeModeDetailLabel.intrinsicContentSize.height))
     }
 
     private func refreshUI() {
@@ -1882,7 +1900,7 @@ final class MeetingModePopoverViewController: NSViewController {
         // Safe Mode state
         if safeMode {
             safeModeDetailLabel.stringValue = "Desktop hidden"
-            safeModeDetailLabel.textColor = meetingAccent
+            safeModeDetailLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : meetingAccent
             safeModeButton.title = "Turn Off"
             NotchPopoverStyle.styleActionButton(safeModeButton, style: .compact, active: true)
         } else {
@@ -1933,7 +1951,7 @@ final class MeetingModePopoverViewController: NSViewController {
             row.addSubview(note)
             row.addSubview(connectBtn)
             NSLayoutConstraint.activate([
-                row.heightAnchor.constraint(equalToConstant: 40),
+                row.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.line(40)),
                 note.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
                 note.trailingAnchor.constraint(lessThanOrEqualTo: connectBtn.leadingAnchor, constant: -8),
                 note.centerYAnchor.constraint(equalTo: row.centerYAnchor),
@@ -1987,7 +2005,7 @@ final class MeetingModePopoverViewController: NSViewController {
             }
             let subLabel = NSTextField(labelWithString: timeText)
             subLabel.font = NotchPopoverStyle.secondaryFont
-            subLabel.textColor = meeting.isImminent ? meetingAccent : NotchPopoverStyle.secondaryText
+            subLabel.textColor = meeting.isImminent && !NotchGlass.isOn ? meetingAccent : NotchPopoverStyle.secondaryText
             subLabel.translatesAutoresizingMaskIntoConstraints = false
 
             row.addSubview(dot)

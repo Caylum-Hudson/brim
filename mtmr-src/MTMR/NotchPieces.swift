@@ -299,7 +299,7 @@ final class NotchSelectionRing: NSView {
                 return
             }
             shape.lineWidth = 2
-            NotchGlass.accent.setStroke()
+            NotchGlass.selection.setStroke()
             shape.stroke()
             return
         }
@@ -1177,8 +1177,8 @@ final class NotchPiecesView: NSView {
     }
 
     private static func growth(at time: CFTimeInterval) -> CGFloat {
-        let done = (time - NotchGlassArrival.module.start) / NotchGlassArrival.module.length
-        return 1 - 0.04 * CGFloat(pow(1 - min(1, max(0, done)), 3))
+        let done = time / NotchGlassArrival.end
+        return 1 - 0.08 * CGFloat(pow(1 - min(1, max(0, done)), 3))
     }
 
     private func setGrowth(_ growth: CGFloat) {

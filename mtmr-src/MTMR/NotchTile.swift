@@ -395,7 +395,8 @@ enum NotchTile {
         let scale = min(frame.width / size.width, frame.height / size.height)
         let fitted = NSRect(x: frame.midX - size.width * scale / 2, y: frame.midY - size.height * scale / 2,
                             width: size.width * scale, height: size.height * scale)
-        shadow.set()
+        // On glass nothing on the bar casts a shadow.
+        if !NotchGlass.isOn { shadow.set() }
         context.imageInterpolation = .high
         image.draw(in: fitted, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }

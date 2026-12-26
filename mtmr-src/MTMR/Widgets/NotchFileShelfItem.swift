@@ -754,8 +754,8 @@ enum NotchShelfItem {
 
 // MARK: - Symbol Tinting Helper
 
-private func tintedShelfSymbol(_ image: NSImage, color: NSColor, pointSize: CGFloat = 13) -> NSImage {
-    let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+private func tintedShelfSymbol(_ image: NSImage, color: NSColor, pointSize: CGFloat = 13, weight: NSFont.Weight = .medium) -> NSImage {
+    let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
     if let configured = image.withSymbolConfiguration(config) {
         return configured
@@ -844,13 +844,14 @@ private final class ShelfActionButton: NSButton {
                 ? accent
                 : NSColor(white: 1.0, alpha: isHovered || glass ? 0.98 : 0.78)
             var rect = NSRect(x: (bounds.width - iconSize) / 2, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
-            var tinted = tintedShelfSymbol(img, color: color, pointSize: iconSize)
-            // On glass all three are drawn equally tall, centered by what can be seen.
+            let weight: NSFont.Weight = glass ? .semibold : .medium
+            var tinted = tintedShelfSymbol(img, color: color, pointSize: iconSize, weight: weight)
+            // On glass all three are drawn equally large, centered by what can be seen.
             if glass {
                 let measured = NotchGlassView.inkBox(tinted)
                 if measured.height > 0 {
-                    iconSize *= 15 / measured.height
-                    tinted = tintedShelfSymbol(img, color: color, pointSize: iconSize)
+                    iconSize *= 16 / max(measured.width, measured.height)
+                    tinted = tintedShelfSymbol(img, color: color, pointSize: iconSize, weight: weight)
                 }
                 let ink = NotchGlassView.inkBox(tinted)
                 // On whole pixels, so that it stays sharp on a 1x screen.
@@ -1046,7 +1047,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             let top = bounds.height - drop.maxY
             NotchTile.logo(isFlashingAccent ? "checkmark.circle.fill" : glass ? "tray.and.arrow.down" : "tray.and.arrow.down.fill",
                            in: NSRect(x: drop.midX - 14, y: top + drop.height / 2 - 26, width: 28, height: 28), color: ink)
-            NotchTile.text(isFlashingAccent ? "Added" : "Drop here", .systemFont(ofSize: 11.5, weight: .medium), glass ? ink : NotchPieceColors.text,
+            NotchTile.text(isFlashingAccent ? "Added" : glass ? "Drop Here" : "Drop here", .systemFont(ofSize: 11.5, weight: .medium), glass ? ink : NotchPieceColors.text,
                            in: NSRect(x: drop.minX, y: top + drop.height / 2 + 9, width: drop.width, height: 16), align: .center)
         }
     }

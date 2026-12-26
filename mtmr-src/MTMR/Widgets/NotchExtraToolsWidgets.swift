@@ -490,7 +490,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         NotchPopoverStyle.surface(root)
 
         toastLabel.font = NSFont.systemFont(ofSize: 10.5, weight: NotchPopoverStyle.weight(.semibold))
-        toastLabel.textColor = NotchPopoverStyle.accent
+        toastLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NotchPopoverStyle.accent
         toastLabel.alignment = .right
         toastLabel.isHidden = true
         toastLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -546,7 +546,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         currentValueCard.addSubview(currentValueLabel)
         currentValueCard.addSubview(currentCopyButton)
         NSLayoutConstraint.activate([
-            currentValueCard.heightAnchor.constraint(equalToConstant: 36),
+            currentValueCard.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.line(36)),
             currentSwatchView.leadingAnchor.constraint(equalTo: currentValueCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             currentSwatchView.centerYAnchor.constraint(equalTo: currentValueCard.centerYAnchor),
             currentSwatchView.widthAnchor.constraint(equalToConstant: 18),
@@ -630,14 +630,14 @@ final class ColorPickerPopoverViewController: NSViewController {
 
         contrastStack.orientation = .vertical
         contrastStack.alignment = .leading
-        contrastStack.spacing = 5
+        contrastStack.spacing = NotchPopoverStyle.rowGap(5)
         contrastStack.translatesAutoresizingMaskIntoConstraints = false
         contrastCard.addSubview(contrastStack)
         NSLayoutConstraint.activate([
-            contrastStack.topAnchor.constraint(equalTo: contrastCard.topAnchor, constant: 8),
+            contrastStack.topAnchor.constraint(equalTo: contrastCard.topAnchor, constant: NotchGlass.isOn ? 0 : 8),
             contrastStack.leadingAnchor.constraint(equalTo: contrastCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             contrastStack.trailingAnchor.constraint(equalTo: contrastCard.trailingAnchor, constant: -10),
-            contrastStack.bottomAnchor.constraint(equalTo: contrastCard.bottomAnchor, constant: -8),
+            contrastStack.bottomAnchor.constraint(equalTo: contrastCard.bottomAnchor, constant: NotchGlass.isOn ? 0 : -8),
         ])
         showMore = NotchShowMore(key: "colorPicker", content: contrastCard) { "Contrast Check" }
         showMore.onToggle = { [weak self] in self?.updatePreferredSize() }
@@ -683,13 +683,14 @@ final class ColorPickerPopoverViewController: NSViewController {
         } else {
             let swatchRows = selectedFormat == "HEX" ? (historyHex.count + 1) / 2 : historyHex.count
             let swatchesHeight = CGFloat(swatchRows) * 26 + CGFloat(max(0, swatchRows - 1)) * 5
-            let around = NotchPopoverStyle.headerHeight + inset * 2 + pickHeight + section + 36 + section + 24
-                + section + section + NotchPopoverStyle.separatorHeight + section + showMore.height
+            let valueHeight = NotchPopoverStyle.line(36)
+            let divider = NotchGlass.isOn ? 0 : NotchPopoverStyle.separatorHeight + section
+            let around = NotchPopoverStyle.headerHeight + inset * 2 + pickHeight + section + valueHeight + section + 24
+                + section + section + divider + showMore.height
             // Five rows and the top of a sixth, so it is plain that there is more.
             historyHeightConstraint.constant = min(swatchesHeight, NotchPopoverStyle.listHeightLimit(168, chrome: around))
-            bodyHeight += section + 36 + section + 24 + section + historyHeightConstraint.constant
-                + section + NotchPopoverStyle.separatorHeight
-                + section + showMore.height
+            bodyHeight += section + valueHeight + section + 24 + section + historyHeightConstraint.constant
+                + divider + section + showMore.height
         }
 
         let totalHeight = NotchPopoverStyle.headerHeight + inset + bodyHeight + inset
@@ -730,7 +731,8 @@ final class ColorPickerPopoverViewController: NSViewController {
         formatStack.isHidden = !hasHistory
         emptyContainer.isHidden = hasHistory
         historyScrollView.isHidden = !hasHistory
-        contrastDivider.isHidden = !hasHistory
+        // Glass shows no line here, so it has none: the sections stand the usual space apart.
+        contrastDivider.isHidden = !hasHistory || NotchGlass.isOn
         showMore.isHidden = !hasHistory
 
         guard hasHistory else {
@@ -848,20 +850,21 @@ final class ColorPickerPopoverViewController: NSViewController {
     ) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
-        row.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        row.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.line(20)).isActive = true
 
         let swatch = NSImageView(image: makeSwatchImage(color: compareColor, size: 11))
         swatch.translatesAutoresizingMaskIntoConstraints = false
 
         let nameLabel = NSTextField(labelWithString: label)
         nameLabel.font = NSFont.monospacedSystemFont(ofSize: 9.8, weight: .regular)
-        nameLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.78)
+        nameLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NSColor(white: 1.0, alpha: 0.78)
+        if NotchGlass.isOn { nameLabel.font = NotchPopoverStyle.bodyFont }
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let ratioLabel = NSTextField(labelWithString: String(format: "%.1f:1", ratio))
         ratioLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.2, weight: NotchPopoverStyle.weight(.semibold))
-        ratioLabel.textColor = NSColor(white: 1.0, alpha: 0.94)
+        ratioLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.94)
         ratioLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let pill = NSTextField(labelWithString: " \(badge.label) ")
@@ -896,7 +899,8 @@ final class ColorPickerPopoverViewController: NSViewController {
 
             pill.trailingAnchor.constraint(equalTo: row.trailingAnchor),
             pill.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            pill.heightAnchor.constraint(equalToConstant: 16),
+            // On glass it has no box, and its own height keeps the words centered.
+            pill.heightAnchor.constraint(equalToConstant: NotchGlass.isOn ? pill.intrinsicContentSize.height : 16),
         ])
 
         return row
@@ -2428,7 +2432,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         } else {
             let entryCount = max(1, BrimQuickConverter.worldClockComparison().count)
             let rows = (entryCount + 2) / 3
-            bodyHeight = CGFloat(rows) * 42 + CGFloat(max(0, rows - 1)) * 5
+            bodyHeight = CGFloat(rows) * NotchPopoverStyle.tallLine(42) + CGFloat(max(0, rows - 1)) * 5
         }
         let totalHeight = ceil(NotchPopoverStyle.headerHeight + inset + bodyHeight + inset)
         NotchPopoverStyle.updatePopoverSize(
@@ -2529,8 +2533,8 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
                 card.addSubview(cityLabel)
                 card.addSubview(timeLabel)
                 NSLayoutConstraint.activate([
-                    card.heightAnchor.constraint(equalToConstant: 42),
-                    cityLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 6),
+                    card.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.tallLine(42)),
+                    cityLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: NotchGlass.isOn ? 7 : 6),
                     cityLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 8),
                     cityLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -6),
                     timeLabel.topAnchor.constraint(equalTo: cityLabel.bottomAnchor, constant: 2),

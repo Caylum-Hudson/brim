@@ -436,6 +436,56 @@ final class BrimActivityGate {
     }
 }
 
+/// A row of a glass pop-up that keeps one control at its end at rest. The others show while the
+/// pointer is on it or the keyboard is in it, and stay within reach of the keyboard and VoiceOver
+/// the whole time.
+class NotchQuietRow: NSView {
+    /// As under the pointer.
+    var isPointedAt = false { didSet { show() } }
+    private var hasFocus = false { didSet { show() } }
+    private var quiet: [NSView] = [], covered: [NSView] = []
+    private var shown: [NSLayoutConstraint] = [], resting: [NSLayoutConstraint] = []
+    private var focus: NSKeyValueObservation?
+    private var area: NSTrackingArea?
+
+    /// `views` show only on demand, standing where `covered` rests. `shown` and `resting` are the
+    /// constraints for either state.
+    func keepQuiet(_ views: [NSView], covering covered: [NSView] = [], shown: [NSLayoutConstraint] = [], resting: [NSLayoutConstraint] = []) {
+        (quiet, self.covered, self.shown, self.resting) = (views, covered, shown, resting)
+        show()
+    }
+
+    private func show() {
+        guard !quiet.isEmpty else { return }
+        let on = isPointedAt || hasFocus
+        // Clear, not hidden: the keyboard and VoiceOver go on finding them.
+        quiet.forEach { $0.alphaValue = on ? 1 : 0 }
+        covered.forEach { $0.alphaValue = on ? 0 : 1 }
+        NSLayoutConstraint.deactivate(on ? resting : shown)
+        NSLayoutConstraint.activate(on ? shown : resting)
+        layer?.backgroundColor = NSColor(white: 1, alpha: on ? 0.1 : 0).cgColor
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focus = window?.observe(\.firstResponder, options: [.initial, .new]) { [weak self] window, _ in
+            guard let self else { return }
+            self.hasFocus = (window.firstResponder as? NSView)?.isDescendant(of: self) == true
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        self.area = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isPointedAt = true }
+    override func mouseExited(with event: NSEvent) { isPointedAt = false }
+}
+
 // MARK: - Consistent Notch Popover Design Tokens & Helpers
 
 enum NotchPopoverStyle {
@@ -473,8 +523,15 @@ enum NotchPopoverStyle {
     /// How far in a row or card holds its words: `plain`, or in glass what reaches the one edge.
     static func rowPad(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? bareInset : plain }
     static var headerHeight: CGFloat { NotchGlass.isOn ? 42 : 36 }
-    static let sectionSpacing: CGFloat = 8
-    static let rowHeight: CGFloat = 34
+    // One rhythm in a glass pop-up: a row of one line is 30, of two 44, of a slider 34, and the
+    // sections stand 12 apart. Other looks keep what each pop-up had.
+    static var sectionSpacing: CGFloat { NotchGlass.isOn ? 12 : 8 }
+    static var rowHeight: CGFloat { line(34) }
+    static func line(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? 30 : plain }
+    static func tallLine(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? 44 : plain }
+    static func sliderLine(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? 34 : plain }
+    /// Rows of that rhythm touch.
+    static func rowGap(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? 0 : plain }
     static var footerHeight: CGFloat { NotchGlass.isOn ? 44 : 36 }
     /// What a glass pop-up keeps under its last control or words, as it does beside them.
     static let bottomRoom: CGFloat = 14
@@ -575,6 +632,16 @@ enum NotchPopoverStyle {
         guard let textView, let container = textView.textContainer, !(textView.layoutManager is NotchSelectionLayout) else { return }
         container.replaceLayoutManager(NotchSelectionLayout())
     }
+    /// A checkbox, in glass Reminders' round one once it wears its circles.
+    static func checkbox(_ title: String, target: AnyObject? = nil, action: Selector? = nil) -> FirstMouseButton {
+        NotchGlass.isOn ? NotchCheckButton(checkboxWithTitle: title, target: target, action: action)
+            : FirstMouseButton(checkboxWithTitle: title, target: target, action: action)
+    }
+    /// The words of a row's checkbox: in glass a row like any other, elsewhere a small quiet one.
+    static func checkboxWords(_ title: String) -> NSAttributedString {
+        NSAttributedString(string: title, attributes: [.font: NotchGlass.isOn ? bodyFont : secondaryFont,
+                                                       .foregroundColor: NotchGlass.isOn ? primaryText : secondaryText])
+    }
     /// A ring, or a white disc with a dark check. The clear strip after it parts it from the words.
     fileprivate static func ring(done: Bool, height: CGFloat) -> NSImage {
         NSImage(size: NSSize(width: 21, height: height), flipped: true) { _ in
@@ -652,8 +719,8 @@ enum NotchPopoverStyle {
     /// Glass over a white page is a middling gray, so words on it are whiter than elsewhere.
     static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 1 : 0.94) }
     // Over a white page a glass pop-up is mid gray, where 0.62 would not read.
-    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.95 : 0.62) }
-    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.95 : 0.56) }
+    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.8 : 0.62) }
+    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.8 : 0.56) }
     static var destructiveTint: NSColor { NSColor.systemRed.withAlphaComponent(0.92) }
     static var destructiveFill: NSColor { NSColor.systemRed.withAlphaComponent(0.16) }
 
@@ -1315,7 +1382,7 @@ private final class NotchShowMoreLabels: NSView {
 }
 
 final class NotchShowMore: NSStackView {
-    static let rowHeight: CGFloat = 28
+    static var rowHeight: CGFloat { NotchPopoverStyle.line(28) }
     private static let gap: CGFloat = 6
     /// Open or closed, for as long as Brim runs.
     private static var choices: [String: Bool] = [:]
@@ -1362,7 +1429,7 @@ final class NotchShowMore: NSStackView {
         chevron.contentTintColor = NotchPopoverStyle.secondaryText
         chevron.setAccessibilityElement(false)
         titleLabel.font = NotchPopoverStyle.bodyMediumFont
-        titleLabel.textColor = NotchPopoverStyle.secondaryText
+        titleLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NotchPopoverStyle.secondaryText
         summaryLabel.font = NotchPopoverStyle.secondaryFont
         summaryLabel.textColor = NotchPopoverStyle.mutedHintText
         summaryLabel.alignment = .right

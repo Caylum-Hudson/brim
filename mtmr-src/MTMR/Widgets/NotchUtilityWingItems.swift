@@ -834,7 +834,8 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
 
         checklistStack.orientation = .vertical
         checklistStack.alignment = .leading
-        checklistStack.spacing = 4
+        // On glass a one-line item and the next start 30 apart.
+        checklistStack.spacing = NotchGlass.isOn ? 14 : 4
         checklistStack.edgeInsets = NSEdgeInsets(top: 8, left: NotchPopoverStyle.textInset, bottom: 8, right: NotchPopoverStyle.textInset)
         checklistStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -854,7 +855,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         shareExportButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
 
         statusLabel.font = NotchPopoverStyle.secondaryFont
-        statusLabel.textColor = NotchPopoverStyle.accent
+        statusLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NotchPopoverStyle.accent
         statusLabel.alignment = .right
         statusLabel.setContentHuggingPriority(.required, for: .horizontal)
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -1142,7 +1143,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             } else {
                 let label = NSTextField(wrappingLabelWithString: line)
                 label.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-                label.textColor = NSColor(white: 1.0, alpha: 0.84)
+                label.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NSColor(white: 1.0, alpha: 0.84)
                 checklistStack.addArrangedSubview(label)
                 label.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -24).isActive = true
             }
@@ -2301,9 +2302,9 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
     private static let popoverWidth: CGFloat = NotchPopoverStyle.listWidth
     private static let searchTopGap: CGFloat = 8
     private static let searchHeight: CGFloat = 24
-    private static let searchBottomGap: CGFloat = 8
+    private static var searchBottomGap: CGFloat { NotchGlass.isOn ? NotchPopoverStyle.sectionSpacing : 8 }
     private static let scrollBottomGap: CGFloat = 6
-    private static let rowSpacing: CGFloat = 4
+    private static var rowSpacing: CGFloat { NotchPopoverStyle.rowGap(4) }
     private static let baseRowHeight: CGFloat = 30
     private static let chipRowExtraHeight: CGFloat = 23
     private static let emptyStateHeight: CGFloat = 104
@@ -2456,14 +2457,14 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
         scrollView.documentView = docView
 
         feedbackLabel.font = NotchPopoverStyle.secondaryFont
-        feedbackLabel.textColor = NotchPopoverStyle.accent
+        feedbackLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NotchPopoverStyle.accent
         feedbackLabel.alignment = .right
         feedbackLabel.setContentHuggingPriority(.required, for: .horizontal)
         feedbackLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let hintStack = NSStackView(views: [
             NotchPopoverStyle.makeKeyHint("↩ Copy"),
-            NotchPopoverStyle.makeKeyHint("⌘1–9 Quick copy"),
+            NotchPopoverStyle.makeKeyHint(NotchGlass.isOn ? "⌘1–9 Quick Copy" : "⌘1–9 Quick copy"),
         ])
         hintStack.orientation = .horizontal
         hintStack.alignment = .centerY
@@ -2683,7 +2684,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
             NotchPopoverStyle.styleActionButton(settingsButton, style: .ghost, active: true)
         } else if persistPinned {
             statusBadge.stringValue = "Keeps pinned"
-            statusBadge.textColor = NotchPopoverStyle.accent
+            statusBadge.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NotchPopoverStyle.accent
             NotchPopoverStyle.styleActionButton(settingsButton, style: .ghost, active: false)
         } else {
             statusBadge.stringValue = "Clears at sleep"
@@ -2890,7 +2891,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
         case .link(let raw):
             chips.append(makeChipButton(title: "Open", symbol: "safari", entryID: entry.id, action: #selector(handleOpenURL(_:))))
             if NotchClipSmartActions.strippingTrackingParams(from: raw) != nil {
-                chips.append(makeChipButton(title: "Remove tracking", symbol: "wand.and.stars", entryID: entry.id, action: #selector(handleStripTracking(_:))))
+                chips.append(makeChipButton(title: NotchGlass.isOn ? "Remove Tracking" : "Remove tracking", symbol: "wand.and.stars", entryID: entry.id, action: #selector(handleStripTracking(_:))))
             }
         case .color:
             chips.append(makeChipButton(title: "HEX", entryID: entry.id, action: #selector(handleCopyHEX(_:))))
@@ -2901,7 +2902,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
                 chips.append(makeChipButton(title: "Open", symbol: "safari", entryID: entry.id, action: #selector(handleOpenURL(_:))))
             }
             if NotchClipSmartActions.strippingTrackingParams(from: raw) != nil {
-                chips.append(makeChipButton(title: "Remove tracking", symbol: "wand.and.stars", entryID: entry.id, action: #selector(handleStripTracking(_:))))
+                chips.append(makeChipButton(title: NotchGlass.isOn ? "Remove Tracking" : "Remove tracking", symbol: "wand.and.stars", entryID: entry.id, action: #selector(handleStripTracking(_:))))
             }
             if NotchClipSmartActions.prettyPrintedJSON(from: raw) != nil {
                 chips.append(makeChipButton(title: "Format JSON", symbol: "curlybraces", entryID: entry.id, action: #selector(handleFormatJSON(_:))))
@@ -3356,14 +3357,17 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         playerBadgeView.setContentHuggingPriority(.required, for: .horizontal)
         playerBadgeView.wantsLayer = true
         playerBadgeView.layer?.cornerRadius = 4
-        playerBadgeView.layer?.backgroundColor = NotchPalette.current.rim.withAlphaComponent(NotchGlass.isOn ? 0.12 : 0.18).cgColor
+        // On glass the player is a status in plain words, not something to press.
+        playerBadgeView.layer?.backgroundColor = NotchPalette.current.rim.withAlphaComponent(NotchGlass.isOn ? 0 : 0.18).cgColor
         playerBadgeView.layer?.borderWidth = 0.6
         playerBadgeView.layer?.borderColor = NotchPopoverStyle.outline(NotchPalette.current.rim.withAlphaComponent(0.42)).cgColor
-        if NotchGlass.isOn { playerBadgeView.layer?.cornerRadius = 8 }
         playerBadgeView.isHidden = true
 
         playerBadgeLabel.font = NSFont.systemFont(ofSize: 9.5, weight: NotchPopoverStyle.weight(.semibold, glass: .medium))
         playerBadgeLabel.textColor = NotchPalette.current.rim
+        if NotchGlass.isOn {
+            (playerBadgeLabel.font, playerBadgeLabel.textColor) = (NotchPopoverStyle.secondaryFont, NotchPopoverStyle.secondaryText)
+        }
         playerBadgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         playerBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
         playerBadgeView.addSubview(playerBadgeLabel)
@@ -3429,7 +3433,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             playerBadgeView.heightAnchor.constraint(equalToConstant: 16),
 
             playerBadgeLabel.leadingAnchor.constraint(equalTo: playerBadgeView.leadingAnchor, constant: 5),
-            playerBadgeLabel.trailingAnchor.constraint(equalTo: playerBadgeView.trailingAnchor, constant: -5),
+            playerBadgeLabel.trailingAnchor.constraint(equalTo: playerBadgeView.trailingAnchor, constant: NotchGlass.isOn ? 0 : -5),
             playerBadgeLabel.centerYAnchor.constraint(equalTo: playerBadgeView.centerYAnchor),
 
             titleLabel.topAnchor.constraint(equalTo: artworkView.topAnchor, constant: 6),
@@ -3458,8 +3462,14 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
 
             openPlayerButton.centerYAnchor.constraint(equalTo: controlsStack.centerYAnchor),
             openPlayerButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
-            openPlayerButton.heightAnchor.constraint(equalToConstant: 22),
+            openPlayerButton.heightAnchor.constraint(equalToConstant: NotchGlass.isOn ? NotchPopoverStyle.compactButtonHeight : 22),
         ])
+        if NotchGlass.isOn {
+            openPlayerButton.isBordered = false
+            openPlayerButton.imageHugsTitle = true
+            (openPlayerButton.horizontalPadding, openPlayerButton.buttonHeight) = (10, NotchPopoverStyle.compactButtonHeight)
+            NotchPopoverStyle.styleActionButton(openPlayerButton, style: .compact)
+        }
 
         view = root
     }
@@ -3710,8 +3720,8 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
 
     private func setOpenPlayerTitle(_ title: String) {
         openPlayerButton.title = title
-        guard NotchGlass.isOn, let font = openPlayerButton.font else { return }
-        openPlayerButton.attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NotchPopoverStyle.primaryText])
+        // A new title needs the capsule's words again.
+        if NotchGlass.isOn { NotchPopoverStyle.styleActionButton(openPlayerButton, style: .compact) }
     }
 
     private func loadArtwork(for snap: NowPlayingSnapshot) {

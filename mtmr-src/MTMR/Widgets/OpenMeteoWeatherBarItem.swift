@@ -767,8 +767,8 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
     weak var host: NSPopover?
 
     static let typingPause: TimeInterval = 0.25
-    private static let rowHeight: CGFloat = 28
-    private static let rowGap: CGFloat = 2
+    private static var rowHeight: CGFloat { NotchPopoverStyle.line(28) }
+    private static var rowGap: CGFloat { NotchPopoverStyle.rowGap(2) }
 
     let field = FirstMouseTextField.make()
     private(set) lazy var setButton = NotchPopoverStyle.makeActionButton(title: "Set", style: .primary, target: self, action: #selector(submit))
@@ -790,7 +790,7 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
         let width = NotchPopoverStyle.compactWidth
         let inset = NotchPopoverStyle.contentInset
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 140))
-        header = NotchPopoverStyle.makeHeader(title: "Weather city", showsDivider: true)
+        header = NotchPopoverStyle.makeHeader(title: NotchGlass.isOn ? "Weather City" : "Weather city", showsDivider: true)
 
         field.placeholderString = "City, such as Auckland"
         field.bezelStyle = .roundedBezel
@@ -818,7 +818,7 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
         status.isHidden = true
 
         let row = NSStackView(views: [field, setButton])
-        row.spacing = NotchPopoverStyle.sectionSpacing
+        row.spacing = 8
         content.setViews([row, list, status, locationButton], in: .top)
         content.orientation = .vertical
         // On glass, the field and the buttons stand on the pop-up's one margin; the suggestions'

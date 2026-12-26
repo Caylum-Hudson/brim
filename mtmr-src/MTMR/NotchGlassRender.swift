@@ -594,6 +594,22 @@ extension NotchPieceChecks {
                 NotchGlassStage.save(image, folder, "popover-" + name + suffix)
                 if suffix.isEmpty { all.append((name, image)) }
             }
+            // With "Show More" opened.
+            if ["keep-awake", "meeting", "mixer", "battery", "color-picker"].contains(name) {
+                let controller = make()
+                let rows = NotchPopoverChecks.descendants(controller.view).compactMap { $0 as? NotchShowMore }.filter { !$0.isExpanded }
+                rows.forEach { $0.button.performClick(nil) }
+                NotchGlassStage.save(picture(of: controller, over: .color), folder, "popover-" + name + "-more")
+                // What was chosen is remembered, and the next picture is of it closed.
+                rows.forEach { $0.button.performClick(nil) }
+            }
+            // One row as it is under the pointer.
+            if ["recents", "busy-apps"].contains(name) {
+                let controller = make()
+                let rows = NotchPopoverChecks.descendants(controller.view).compactMap { $0 as? NotchQuietRow }
+                rows.dropFirst().first?.isPointedAt = true
+                NotchGlassStage.save(picture(of: controller, over: .color), folder, "popover-" + name + "-hover")
+            }
         }
         sheet(all, to: folder)
     }

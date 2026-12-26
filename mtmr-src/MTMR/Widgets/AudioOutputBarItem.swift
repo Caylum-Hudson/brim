@@ -547,7 +547,7 @@ final class AudioOutputPickerViewController: NSViewController {
         let width: CGFloat = NotchPopoverStyle.compactWidth
         let inset: CGFloat = NotchPopoverStyle.contentInset
         let rowHeight: CGFloat = NotchPopoverStyle.rowHeight
-        let rowSpacing: CGFloat = 4
+        let rowSpacing: CGFloat = NotchPopoverStyle.rowGap(4)
         let maxListHeight = NotchPopoverStyle.listHeightLimit(268, chrome: NotchPopoverStyle.headerHeight + inset * 2)
 
         let headerSubtitle = devices.isEmpty ? nil : "\(devices.count) device\(devices.count == 1 ? "" : "s")"

@@ -96,6 +96,7 @@ enum NotchPopoverChecks {
         NotchPopoverStyle.checksScreen = (screens[0].frame, screens[0].visible)
         checkShowMore()
         checkNothingRemoved()
+        checkQuietRows()
         writeSheet(rendered, to: folder.appendingPathComponent("sheet.png"))
         precondition(problems.isEmpty, "Pop-up layout: " + problems.joined(separator: "\n"))
         print("PASS: \(rendered.count) pop-up states fit 1280×800, 1440×900 and 1512×982 from either end of the notch, clip nothing, and keep every control behind Show More.")
@@ -173,6 +174,33 @@ enum NotchPopoverChecks {
                 ($0 as? NSPopUpButton)?.titleOfSelectedItem ?? ($0 as? NSButton)?.title ?? ($0 as? NSTextField)?.stringValue
             }
             for word in words { precondition(shown.contains(word), "\(name) lost “\(word)”") }
+        }
+    }
+
+    /// A glass row rests with one control. The keyboard brings out the others, which VoiceOver
+    /// finds all along, and the menu offers them too.
+    private static func checkQuietRows() {
+        let look = AppSettings.notchLook
+        AppSettings.notchLook = NotchLook.glass.rawValue
+        defer { AppSettings.notchLook = look }
+        for name in ["recent-typical", "cpu-guard-full"] {
+            let controller = samples().first { $0.name == name }!.make()
+            let window = NSWindow(contentRect: controller.view.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+            window.contentView = controller.view
+            defer { window.contentView = nil }
+            guard let row = descendants(controller.view).compactMap({ $0 as? NotchQuietRow }).first else { preconditionFailure("\(name): no rows") }
+            let buttons = descendants(row).compactMap { $0 as? NSButton }
+            guard let extra = buttons.first(where: { $0.alphaValue == 0 || $0.superview?.alphaValue == 0 }) else { preconditionFailure("\(name): nothing rests") }
+            precondition(!extra.isHiddenOrHasHiddenAncestor && extra.cell?.isAccessibilityElement() == true && !extra.title.isEmpty, "\(name): out of reach")
+            precondition(window.makeFirstResponder(extra) && extra.alphaValue == 1, "\(name): the keyboard should bring \(extra.title) out")
+            window.makeFirstResponder(nil)
+            precondition(extra.alphaValue == 0, "\(name): \(extra.title) should rest again")
+            if name == "recent-typical" {
+                let event = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                               context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
+                let items = row.menu(for: event)?.items.map(\.title) ?? []
+                precondition(items.contains(extra.title) && items.contains("Pin File"), "\(name): the menu lacks what rests (\(items))")
+            }
         }
     }
 

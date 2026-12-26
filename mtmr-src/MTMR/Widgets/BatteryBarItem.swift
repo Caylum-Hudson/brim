@@ -275,7 +275,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
 
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
+        stack.spacing = NotchPopoverStyle.rowGap(6)
         stack.translatesAutoresizingMaskIntoConstraints = false
         // On glass it has the header every pop-up has, with Refresh as a small round button.
         if NotchGlass.isOn {
@@ -341,8 +341,8 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         showMore = nil
 
-        let footer = NSTextField(labelWithString: "On-demand IOKit read · 0% idle CPU")
-        footer.font = NSFont.systemFont(ofSize: 9.5, weight: .regular)
+        let footer = NSTextField(labelWithString: NotchGlass.isOn ? "Updates when opened" : "On-demand IOKit read · 0% idle CPU")
+        footer.font = NotchGlass.isOn ? NotchPopoverStyle.secondaryFont : NSFont.systemFont(ofSize: 9.5, weight: .regular)
         footer.textColor = NotchGlass.isOn ? NotchPopoverStyle.mutedHintText : NSColor(white: 1.0, alpha: 0.40)
         // On glass, in from the list's edge to where the other words start.
         var foot: NSView = footer
@@ -356,7 +356,15 @@ final class BatteryInspectorPopoverViewController: NSViewController {
             let empty = NSTextField(labelWithString: "No internal battery detected")
             empty.font = NSFont.systemFont(ofSize: 11.5, weight: NotchPopoverStyle.weight(.medium))
             empty.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.65)
-            stack.addArrangedSubview(empty)
+            var note: NSView = empty
+            if NotchGlass.isOn {
+                // On the same margin as the rest, the footer a little under it.
+                let indented = NSStackView(views: [empty])
+                indented.edgeInsets.left = NotchPopoverStyle.bareInset
+                note = indented
+            }
+            stack.addArrangedSubview(note)
+            if NotchGlass.isOn { stack.setCustomSpacing(6, after: note) }
             stack.addArrangedSubview(foot)
             fit()
             return
@@ -401,7 +409,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         let details = NSStackView()
         details.orientation = .vertical
         details.alignment = .leading
-        details.spacing = 6
+        details.spacing = NotchPopoverStyle.rowGap(6)
         // Open, the last line keeps the usual room under it.
         if NotchGlass.isOn { details.edgeInsets.bottom = NotchPopoverStyle.bottomRoom - NotchPopoverStyle.contentInset }
         let needsAttention = (snapshot.healthPercent ?? 100) < 70 || (snapshot.temperatureCelsius ?? 0) >= 42
@@ -429,6 +437,8 @@ final class BatteryInspectorPopoverViewController: NSViewController {
             addRow(label: "Temp", value: String(format: "%.1f °C", tempC), valueColor: tempColor, to: details)
         }
 
+        // The footer is not another row.
+        if NotchGlass.isOn, let last = details.arrangedSubviews.last { details.setCustomSpacing(6, after: last) }
         details.addArrangedSubview(foot)
         let showMore = NotchShowMore(key: "battery", content: details, needsAttention: needsAttention)
         showMore.onToggle = { [weak self] in self?.fit() }
@@ -454,15 +464,15 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         row.wantsLayer = true
         row.layer?.cornerRadius = 6
         row.layer?.backgroundColor = NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0 : 0.055).cgColor
-        row.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        row.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.line(24)).isActive = true
 
         let keyLabel = NSTextField(labelWithString: label)
-        keyLabel.font = NSFont.systemFont(ofSize: 11, weight: NotchPopoverStyle.weight(.medium))
+        keyLabel.font = NotchGlass.isOn ? NotchPopoverStyle.bodyFont : NSFont.systemFont(ofSize: 11, weight: .medium)
         keyLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NSColor(white: 1.0, alpha: 0.56)
         keyLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let valLabel = NSTextField(labelWithString: value)
-        valLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: NotchPopoverStyle.weight(.semibold))
+        valLabel.font = NSFont.monospacedDigitSystemFont(ofSize: NotchGlass.isOn ? 12 : 11, weight: NotchPopoverStyle.weight(.semibold))
         // In glass a value stands back from its name, unless its color is a warning.
         let isPlain = NotchGlass.isOn && (valueColor == NotchPopoverStyle.accent
             || valueColor.type == .componentBased && valueColor.colorSpace.colorSpaceModel == .gray)
