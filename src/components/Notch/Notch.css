@@ -44,14 +44,17 @@
 [data-palette] { --wall: radial-gradient(48% 130% at 16% 24%, #3f9e90, transparent), radial-gradient(46% 120% at 50% 6%, #6a6f9c, transparent), radial-gradient(52% 140% at 86% 30%, #48799f, transparent); }
 [data-palette=iris] { --wall: radial-gradient(48% 130% at 16% 24%, #9a70b4, transparent), radial-gradient(46% 120% at 50% 6%, #a8708f, transparent), radial-gradient(52% 140% at 86% 30%, #5f6cab, transparent); }
 [data-palette=daybreak] { --wall: radial-gradient(48% 130% at 16% 24%, #e39a6e, transparent), radial-gradient(46% 120% at 50% 6%, #d8b07c, transparent), radial-gradient(52% 140% at 86% 30%, #ae90c2, transparent), linear-gradient(#e6b48e 0 0); }
-.scene:has(> .mini-notch[data-look=glass]) { background: var(--wall), var(--scene); }
+/* Each picture is its own blending group, so the glass blends with its wallpaper and nothing further back. */
+.scene:has(> .mini-notch[data-look=glass]) { isolation: isolate; background: var(--wall), var(--scene); }
 .mini-notch[data-look=glass] { --u: min(11cqw, var(--fit, 94cqw) / var(--units)); }
 .mini-notch[data-look=glass] .mini-pieces { gap: calc(var(--u) * .375); margin-top: 2.4cqw; padding: 0; }
 .mini-notch[data-look=glass] .mini-piece { flex: none; gap: calc(var(--u) * .1875); padding: 0; overflow: visible; background: none; box-shadow: none; }
 .mini-notch[data-look=glass] .mini-piece i {
   position: relative; display: flex; flex: none; box-sizing: border-box; align-items: center; justify-content: center; width: var(--u); height: var(--u); border-radius: 99px; color: #fff; --cut: #2e2e2e;
-  background: rgb(23 23 23 / calc(.27 + var(--tint, 0) * .69));
+  background: rgb(23 23 23 / calc(.14 + var(--tint, 0) * .82));
 }
+/* Clear glass is the picture behind it, deeper and richer. A blend, because WKWebView's snapshots don't draw backdrop-filter. */
+.mini-notch[data-look=glass] .mini-piece i:not(.mini-gap)::before { content: ""; position: absolute; z-index: -1; inset: 0; clip-path: inset(0 round 99px); background: #d9d9d9; mix-blend-mode: color-burn; }
 /* A hairline of light along the top and bottom, with nothing at the sides. */
 .mini-notch[data-look=glass] .mini-piece i:not(.mini-gap)::after {
   --rim: calc(.85 - var(--tint, 0) * .45);
