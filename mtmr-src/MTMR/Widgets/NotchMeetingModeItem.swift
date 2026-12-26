@@ -1502,7 +1502,7 @@ final class MeetingModePopoverViewController: NSViewController {
             string: "Join",
             attributes: [
                 .foregroundColor: NotchGlass.isOn ? NotchGlass.onAccent : NSColor.black,
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+                .font: NSFont.systemFont(ofSize: 11.5, weight: NotchPopoverStyle.weight(.semibold, glass: .medium)),
             ]
         )
 
@@ -1612,8 +1612,8 @@ final class MeetingModePopoverViewController: NSViewController {
 
         // 3. Up Next Meetings Section
         let upNextHeader = NSTextField(labelWithString: NotchGlass.isOn ? "Up Next" : "UP NEXT")
-        upNextHeader.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
-        upNextHeader.textColor = NotchPopoverStyle.mutedHintText
+        upNextHeader.font = NSFont.systemFont(ofSize: NotchGlass.isOn ? 11 : 10, weight: NotchPopoverStyle.weight(.semibold, glass: .medium))
+        upNextHeader.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NotchPopoverStyle.mutedHintText
         upNextHeader.translatesAutoresizingMaskIntoConstraints = false
 
         meetingsStack.orientation = .vertical

@@ -473,6 +473,8 @@ extension NotchPieceChecks {
                                                    context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
                 pin.mouseEntered(with: enter)
                 NotchGlassStage.wait(0.7)
+                // Unseen, its fade is slow to finish.
+                NotchGlassStage.wait(1)
                 shot("hover")
                 pin.mouseExited(with: enter)
             }
@@ -493,12 +495,33 @@ extension NotchPieceChecks {
                 panel.pieces.holdOpening(at: nil, since: start)
             }
 
+            // The stand-in's material blurs what is behind its window, but the window server gives a
+            // flat gray for that in a space nobody sees. So the pictures use the same material
+            // blurring within the window, over the scenery in that window.
             NotchGlass.forcesFallback = true
-            for kind in [NotchGlassStage.Backdrop.color, .light] {
+            func standingIn(_ name: String, over kind: NotchGlassStage.Backdrop, tall: CGFloat? = nil, after: () -> Void = {}) {
                 open("everyday", over: kind)
                 NotchGlass.remove(from: panel.pieces)
                 settleGlass()
-                shot(kind == .color ? "fallback" : "fallback-light")
+                after()
+                shot(name, height: tall)
+            }
+            standingIn("fallback", over: .color)
+            standingIn("fallback-light", over: .light)
+            var pointed: (NSView, NSEvent)?
+            standingIn("fallback-label", over: .color) {
+                guard let pin = retained.last?.left.first?.view else { return }
+                let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                                                   context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+                pin.mouseEntered(with: enter)
+                pointed = (pin, enter)
+                NotchGlassStage.wait(1.7)
+            }
+            if let (pin, event) = pointed { pin.mouseExited(with: event) }
+            standingIn("fallback-tray", over: .color, tall: panel.pieces.metrics.menuHeight + NotchPieceLayout.trayHeight + 86) {
+                panel.openShelfTray()
+                NotchGlassStage.wait(0.8)
+                settleGlass()
             }
             NotchGlass.forcesFallback = false
 

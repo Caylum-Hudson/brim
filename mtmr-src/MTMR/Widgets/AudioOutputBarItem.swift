@@ -590,7 +590,7 @@ final class AudioOutputPickerViewController: NSViewController {
                 empty.centerYAnchor.constraint(equalTo: root.centerYAnchor, constant: NotchPopoverStyle.headerHeight / 2),
             ])
         } else {
-            let scrollView = NSScrollView()
+            let scrollView = NotchFadingScrollView()
             scrollView.drawsBackground = false
             scrollView.hasVerticalScroller = true
             scrollView.hasHorizontalScroller = false
@@ -728,7 +728,7 @@ final class AudioOutputPickerViewController: NSViewController {
                 pill.translatesAutoresizingMaskIntoConstraints = false
 
                 let label = NSTextField(labelWithString: "\(battery) Low")
-                label.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+                label.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: NotchPopoverStyle.weight(.semibold, glass: .medium))
                 label.textColor = alertColor
                 label.translatesAutoresizingMaskIntoConstraints = false
                 pill.addSubview(label)

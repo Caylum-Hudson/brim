@@ -347,7 +347,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
 
         guard snapshot.hasBattery else {
             let empty = NSTextField(labelWithString: "No internal battery detected")
-            empty.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+            empty.font = NSFont.systemFont(ofSize: 11.5, weight: NotchPopoverStyle.weight(.medium))
             empty.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.65)
             stack.addArrangedSubview(empty)
             stack.addArrangedSubview(footer)
@@ -395,6 +395,8 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         details.orientation = .vertical
         details.alignment = .leading
         details.spacing = 6
+        // Open, the last line keeps the usual room under it.
+        if NotchGlass.isOn { details.edgeInsets.bottom = NotchPopoverStyle.bottomRoom - NotchPopoverStyle.contentInset }
         let needsAttention = (snapshot.healthPercent ?? 100) < 70 || (snapshot.temperatureCelsius ?? 0) >= 42
 
         if let health = snapshot.healthPercent {
@@ -448,13 +450,16 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         row.heightAnchor.constraint(equalToConstant: 24).isActive = true
 
         let keyLabel = NSTextField(labelWithString: label)
-        keyLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        keyLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.56)
+        keyLabel.font = NSFont.systemFont(ofSize: 11, weight: NotchPopoverStyle.weight(.medium))
+        keyLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NSColor(white: 1.0, alpha: 0.56)
         keyLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let valLabel = NSTextField(labelWithString: value)
-        valLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
-        valLabel.textColor = valueColor
+        valLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: NotchPopoverStyle.weight(.semibold))
+        // In glass a value stands back from its name, unless its color is a warning.
+        let isPlain = NotchGlass.isOn && (valueColor == NotchPopoverStyle.accent
+            || valueColor.type == .componentBased && valueColor.colorSpace.colorSpaceModel == .gray)
+        valLabel.textColor = isPlain ? NotchPopoverStyle.secondaryText : valueColor
         valLabel.alignment = .right
         valLabel.lineBreakMode = .byTruncatingTail
         valLabel.translatesAutoresizingMaskIntoConstraints = false

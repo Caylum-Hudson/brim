@@ -846,7 +846,7 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
         if NotchGlass.isOn {
             NotchPopoverStyle.surface(root)
             // The same room under the last button as beside it.
-            content.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -inset).isActive = true
+            content.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -NotchPopoverStyle.bottomRoom).isActive = true
         }
         view = root
     }
@@ -854,7 +854,8 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
     /// Sizes the pop-up to what it holds, growing and shrinking with messages and suggestions.
     func fit() {
         view.layoutSubtreeIfNeeded()
-        let height = header.fittingSize.height + content.fittingSize.height + NotchPopoverStyle.contentInset * 2
+        let height = header.fittingSize.height + content.fittingSize.height + NotchPopoverStyle.contentInset
+            + (NotchGlass.isOn ? NotchPopoverStyle.bottomRoom : NotchPopoverStyle.contentInset)
         NotchPopoverStyle.resize(self, popover: host,
                                  to: NSSize(width: NotchPopoverStyle.compactWidth, height: ceil(height)))
     }

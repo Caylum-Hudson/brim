@@ -446,7 +446,7 @@ final class ColorPickerPopoverViewController: NSViewController {
     private let swatchesContainer = NSStackView()
     private let contrastDivider = NotchPopoverStyle.makeDivider()
     private var showMore: NotchShowMore!
-    private let historyScrollView = NSScrollView()
+    private let historyScrollView = NotchFadingScrollView()
     private var historyHeightConstraint: NSLayoutConstraint!
     private let contrastCard = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.groupRadius)
     private let contrastStack = NSStackView()
@@ -489,7 +489,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         root.wantsLayer = true
         NotchPopoverStyle.surface(root)
 
-        toastLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        toastLabel.font = NSFont.systemFont(ofSize: 10.5, weight: NotchPopoverStyle.weight(.semibold))
         toastLabel.textColor = NotchPopoverStyle.accent
         toastLabel.alignment = .right
         toastLabel.isHidden = true
@@ -786,7 +786,7 @@ final class ColorPickerPopoverViewController: NSViewController {
                         string: " \(labelText)",
                         attributes: [
                             .foregroundColor: isSelected ? NSColor.white : NotchPopoverStyle.primaryText,
-                            .font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: isSelected ? .semibold : .medium),
+                            .font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: NotchPopoverStyle.weight(isSelected ? .semibold : .medium)),
                             .paragraphStyle: paragraph,
                         ]
                     )
@@ -858,12 +858,12 @@ final class ColorPickerPopoverViewController: NSViewController {
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let ratioLabel = NSTextField(labelWithString: String(format: "%.1f:1", ratio))
-        ratioLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.2, weight: .semibold)
+        ratioLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.2, weight: NotchPopoverStyle.weight(.semibold))
         ratioLabel.textColor = NSColor(white: 1.0, alpha: 0.94)
         ratioLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let pill = NSTextField(labelWithString: " \(badge.label) ")
-        pill.font = NSFont.systemFont(ofSize: 8.8, weight: .bold)
+        pill.font = NSFont.systemFont(ofSize: 8.8, weight: NotchPopoverStyle.weight(.bold, glass: .medium))
         pill.textColor = NotchPopoverStyle.state(badge.color)
         pill.wantsLayer = true
         pill.layer?.cornerRadius = 4
@@ -2191,7 +2191,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         resultCard.addSubview(copyButton)
 
         NSLayoutConstraint.activate([
-            resultCard.heightAnchor.constraint(equalToConstant: 60),
+            resultCard.heightAnchor.constraint(equalToConstant: NotchGlass.isOn ? 54 : 60),
             resultValueLabel.topAnchor.constraint(equalTo: resultCard.topAnchor, constant: 10),
             resultValueLabel.leadingAnchor.constraint(equalTo: resultCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(12)),
             resultValueLabel.trailingAnchor.constraint(lessThanOrEqualTo: copyButton.leadingAnchor, constant: -8),
@@ -2286,7 +2286,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         fxRow.translatesAutoresizingMaskIntoConstraints = false
         fxRow.isHidden = true
 
-        rateStatusPill.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+        rateStatusPill.font = NSFont.systemFont(ofSize: 10, weight: NotchPopoverStyle.weight(.medium))
         rateStatusPill.wantsLayer = true
         rateStatusPill.layer?.cornerRadius = NotchPopoverStyle.compactRadius
         rateStatusPill.layer?.cornerCurve = .continuous
@@ -2409,7 +2409,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         if mode == .convert {
             var h: CGFloat = 26 // searchField
             if !resultCard.isHidden {
-                h += section + 60
+                h += section + (NotchGlass.isOn ? 54 : 60)
             } else if !examplesContainer.isHidden {
                 h += section + 58 // 2×26 + 6
             } else if !emptyHintLabel.isHidden {
@@ -2513,7 +2513,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
                 let card = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.controlRadius)
 
                 let cityLabel = NSTextField(labelWithString: "\(entry.label) · \(entry.offset)")
-                cityLabel.font = NSFont.systemFont(ofSize: 9, weight: .medium)
+                cityLabel.font = NSFont.systemFont(ofSize: 9, weight: NotchPopoverStyle.weight(.medium))
                 cityLabel.textColor = NotchPopoverStyle.secondaryText
                 cityLabel.lineBreakMode = .byTruncatingTail
                 cityLabel.translatesAutoresizingMaskIntoConstraints = false

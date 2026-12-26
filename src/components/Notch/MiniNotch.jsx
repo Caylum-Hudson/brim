@@ -16,10 +16,22 @@ const TIMER = <svg width="100%" height="100%" viewBox="-2 -2 40 40" fill="none" 
   <path d="M15.5 9.5h5M18 19.5V16" strokeWidth="2.2"/>
 </svg>;
 
-function Bubble({shape, name}) {
+// Where the bar draws another symbol than the editor does: AirDrop's rings, and a battery filled to its level.
+const GLYPHS = {
+  notchAirDrop: <svg width="66%" height="66%" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+    <path d="M5.6 19.7a10 10 0 1 1 12.8 0M7.8 17a6.5 6.5 0 1 1 8.4 0M10.1 14.3a3 3 0 1 1 3.8 0"/>
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+  </svg>,
+  battery: <svg width="62%" height="50%" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M4.5 6.5h14a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-14a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM22.5 9.8a2.4 2.4 0 0 1 0 4.4z" opacity=".35"/>
+    <path d="M4.5 6.5H17v11H4.5a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3z"/>
+  </svg>,
+};
+
+function Bubble({shape, name, on}) {
   if (name === 'gap') return <i className="mini-gap"/>;
-  return <i data-shape={shape} data-name={name}>
-    {shape === 'circle' && <WidgetSymbol name={name} size={name === 'battery' ? '58%' : '62%'}/>}
+  return <i data-shape={shape} data-name={name} data-on={on || undefined}>
+    {shape === 'circle' && (GLYPHS[name] ?? <WidgetSymbol name={name} size="62%"/>)}
     {/* The battery's charge sits under its glyph, as on the real notch. */}
     {shape === 'circle' && name === 'battery' && <s/>}
     {shape === 'files' && <><b/><s/></>}
@@ -37,6 +49,8 @@ export default function MiniNotch({left = [], main = [], right = [], icons = fal
   // A crowded row gives up its readout capsules first, as the real notch does, so the bubbles stay readable.
   const crowded = left.length + main.length + right.length > 10;
   const shaped = (side, key) => crowded && ['capsule', 'label', 'files'].includes(shapeOf(side, key)) ? 'circle' : shapeOf(side, key);
+  // One module is switched on, the look's white disc.
+  const on = [...left, ...main, ...right].includes('notchKeepAwake') ? 'notchKeepAwake' : 'notchPin';
   // The whole row's width in circles, so the picture can scale it to fit.
   const units = pieces.reduce((total, [side, list]) =>
     total + SECTION + list.reduce((width, key) => width + GAP + WIDTHS[shaped(side, key)], -GAP), -SECTION);
@@ -45,7 +59,7 @@ export default function MiniNotch({left = [], main = [], right = [], icons = fal
     <span className="mini-strip"/>
     <span className="mini-pieces">{pieces.map(([side, list]) => <span key={side} className={'mini-piece mini-' + side}>
       {list.map((key, index) => glass
-        ? <Bubble key={index} name={key} shape={shaped(side, key)}/>
+        ? <Bubble key={index} name={key} shape={shaped(side, key)} on={key === on}/>
         : icons
           ? <i key={index} className={key === 'gap' ? 'mini-gap' : undefined}>{key !== 'gap' && <WidgetSymbol name={key} size="62%"/>}</i>
           : <i key={index}/>)}

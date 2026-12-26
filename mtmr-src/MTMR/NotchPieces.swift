@@ -892,7 +892,11 @@ final class NotchPiecesView: NSView {
         }
         // Full up to the modules' own edges, and gone a little past them.
         let union = (frames.dropFirst() + leaving).reduce(first) { $0.union($1) }
-        blur?.cover(union.insetBy(dx: NotchPieceLayout.padding, dy: NotchPieceLayout.padding), below: bounds.height - metrics.menuHeight)
+        // The tray's panels fill their pieces, and a stand-in's panel has less room above them.
+        let tray = mode == .tray && blur?.isPanel == true
+        blur?.margin = tray ? 6 : 12
+        let inset = tray ? 0 : NotchPieceLayout.padding
+        blur?.cover(union.insetBy(dx: inset, dy: inset), below: bounds.height - metrics.menuHeight)
     }
 
     private func hideBlur(after delay: CFTimeInterval = 0) {
@@ -1321,6 +1325,8 @@ final class NotchPiecesView: NSView {
             // Under the modules, which it must not soften.
             addSubview(made, positioned: blur == nil ? .below : .above, relativeTo: blur)
             made.appear()
+            // A stand-in's panel is the label's own shape, clear of the row's.
+            made.margin = 0
             labelBlur = made
         }
         labelBlur?.cover(label.frame, below: bounds.height - metrics.menuHeight)

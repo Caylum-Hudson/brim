@@ -656,7 +656,7 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
     private var activeFilter: NotchRecentFilter = .all
     private let onStageToShelf: ((URL) -> Void)?
     private let onDismiss: () -> Void
-    private let scrollView = NSScrollView()
+    private let scrollView = NotchFadingScrollView()
     private let docView = PowerFlippedDocumentView()
     private let stack = NSStackView()
     private var scrollHeightConstraint: NSLayoutConstraint?
@@ -678,8 +678,11 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
             + filterBarHeight
             + NotchPopoverStyle.sectionSpacing
             + listHeight(forDisplayedCount: count)
-            + inset
+            + bottomGap
     }
+
+    /// In glass the last row's picture, not its highlight, stands as far from the edge as from the side.
+    private static var bottomGap: CGFloat { NotchGlass.isOn ? 12 : NotchPopoverStyle.contentInset }
 
     init(files: [NotchRecentFile], onStageToShelf: ((URL) -> Void)? = nil, onDismiss: @escaping () -> Void) {
         self.files = files
@@ -770,7 +773,7 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
             scrollView.topAnchor.constraint(equalTo: filterRow.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
+            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Self.bottomGap),
             heightConstraint,
 
             stack.topAnchor.constraint(equalTo: docView.topAnchor),
@@ -3120,7 +3123,8 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         refreshOutputRouteLabel()
         installOutputRouteListener()
 
-        masterPercentLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        masterPercentLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: NotchPopoverStyle.weight(.medium))
+        if NotchGlass.isOn { masterPercentLabel.textColor = NotchPopoverStyle.secondaryText }
         masterPercentLabel.alignment = .right
         masterPercentLabel.setContentHuggingPriority(.required, for: .horizontal)
         masterPercentLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -3199,7 +3203,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         root.addSubview(listDivider)
 
         // Scrollable, height-bounded per-app list
-        let scrollView = NSScrollView()
+        let scrollView = NotchFadingScrollView()
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
@@ -3238,6 +3242,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         more.orientation = .vertical
         more.alignment = .leading
         more.spacing = sectionSpacing
+        if NotchGlass.isOn { more.edgeInsets.bottom = NotchPopoverStyle.bottomRoom - sectionSpacing }
         controlsRow.widthAnchor.constraint(equalTo: more.widthAnchor).isActive = true
         controlsRow.heightAnchor.constraint(equalToConstant: controlsRowHeight).isActive = true
         // Anything lowered or a scene in use has to be seen, with its way back.
@@ -3546,7 +3551,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             pill.translatesAutoresizingMaskIntoConstraints = false
 
             let playing = NSTextField(labelWithString: app.isMuted ? "Silenced" : "Playing")
-            playing.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+            playing.font = NSFont.systemFont(ofSize: 10.5, weight: NotchPopoverStyle.weight(.medium))
             playing.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : tint
             playing.translatesAutoresizingMaskIntoConstraints = false
             pill.addSubview(playing)
@@ -3608,7 +3613,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             noteButton.attributedTitle = NSAttributedString(
                 string: display,
                 attributes: [
-                    .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+                    .font: NSFont.systemFont(ofSize: 10.5, weight: NotchPopoverStyle.weight(.semibold, glass: .medium)),
                     .foregroundColor: NotchPopoverStyle.accent,
                     .underlineStyle: NSUnderlineStyle.single.rawValue,
                 ]
@@ -4244,7 +4249,7 @@ final class KeepAwakePopoverViewController: NSViewController {
             pill.layer?.backgroundColor = NotchPopoverStyle.accent.withAlphaComponent(0.20).cgColor
             pill.translatesAutoresizingMaskIntoConstraints = false
             let lbl = NSTextField(labelWithString: "Active")
-            lbl.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+            lbl.font = NSFont.systemFont(ofSize: 10, weight: NotchPopoverStyle.weight(.semibold, glass: .medium))
             lbl.textColor = NotchPopoverStyle.accent
             lbl.translatesAutoresizingMaskIntoConstraints = false
             pill.addSubview(lbl)
@@ -5087,7 +5092,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
     private let onForceQuit: (RunawayAppReading) -> Bool
     private let onRefreshRequested: () -> Void
     private let onAllowlistChanged: () -> Void
-    private let scrollView = NSScrollView()
+    private let scrollView = NotchFadingScrollView()
     private let docView = PowerFlippedDocumentView()
     private let stack = NSStackView()
     private var scrollHeightConstraint: NSLayoutConstraint?
@@ -5336,8 +5341,8 @@ final class RunawayAppsPopoverViewController: NSViewController {
         dot.translatesAutoresizingMaskIntoConstraints = false
 
         let label = NSTextField(labelWithString: "\(prefix): \(value)")
-        label.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-        label.textColor = NotchPopoverStyle.primaryText.withAlphaComponent(0.86)
+        label.font = NSFont.systemFont(ofSize: 10.5, weight: NotchPopoverStyle.weight(.medium))
+        label.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NotchPopoverStyle.primaryText.withAlphaComponent(0.86)
         label.translatesAutoresizingMaskIntoConstraints = false
 
         pill.addSubview(dot)
@@ -5430,8 +5435,16 @@ final class RunawayAppsPopoverViewController: NSViewController {
             energyPill.layer?.backgroundColor = item.energyImpact.color.withAlphaComponent(NotchGlass.isOn ? 0 : 0.16).cgColor
             energyPill.translatesAutoresizingMaskIntoConstraints = false
             let energyLabel = NSTextField(labelWithString: item.energyImpact.rawValue)
-            energyLabel.font = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
-            energyLabel.textColor = NotchPopoverStyle.state(item.energyImpact.color)
+            energyLabel.font = NSFont.systemFont(ofSize: 9.5, weight: NotchPopoverStyle.weight(.semibold))
+            energyLabel.textColor = item.energyImpact.color
+            // In glass the words stay white, and a dot says the level in the system's own color.
+            if NotchGlass.isOn {
+                let level = item.isSustainedSpike ? .systemRed : item.energyImpact.color
+                let words = NSMutableAttributedString(string: "\u{25CF} ", attributes: [.foregroundColor: level, .font: NSFont.systemFont(ofSize: 7), .baselineOffset: 1])
+                words.append(NSAttributedString(string: item.energyImpact.rawValue, attributes: [.foregroundColor: NotchPopoverStyle.secondaryText, .font: energyLabel.font!]))
+                if item.energyImpact == .low && !item.isSustainedSpike { words.deleteCharacters(in: NSRange(location: 0, length: 2)) }
+                energyLabel.attributedStringValue = words
+            }
             energyLabel.alignment = .center
             energyLabel.translatesAutoresizingMaskIntoConstraints = false
             energyPill.addSubview(energyLabel)
@@ -5444,7 +5457,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
 
             let pct = NSTextField(labelWithString: String(format: "%.0f%%", item.cpuPercent))
             pct.font = NotchPopoverStyle.monoMetricFont
-            pct.textColor = item.isSustainedSpike ? NotchPopoverStyle.state(.systemOrange) : NotchPopoverStyle.accent
+            pct.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : item.isSustainedSpike ? .systemOrange : NotchPopoverStyle.accent
             pct.alignment = .right
             pct.translatesAutoresizingMaskIntoConstraints = false
 
@@ -5480,7 +5493,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
 
             if isStillRunning {
                 let status = NSTextField(labelWithString: "Still running")
-                status.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+                status.font = NSFont.systemFont(ofSize: 10, weight: NotchPopoverStyle.weight(.medium))
                 status.textColor = NotchPopoverStyle.secondaryText
                 status.lineBreakMode = .byTruncatingTail
                 status.translatesAutoresizingMaskIntoConstraints = false

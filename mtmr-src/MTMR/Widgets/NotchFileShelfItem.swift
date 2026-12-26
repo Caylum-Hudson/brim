@@ -774,8 +774,6 @@ private func tintedShelfSymbol(_ image: NSImage, color: NSColor, pointSize: CGFl
 private final class ShelfActionButton: NSButton {
     /// A plainer symbol for Liquid Glass, where the usual one reads as a solid shape.
     var glassImage: NSImage?
-    /// A tall symbol takes fewer points, to look the size of the other two.
-    var glassSize: CGFloat = 13.5
     var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
 
@@ -841,7 +839,7 @@ private final class ShelfActionButton: NSButton {
 
         if let img = glass ? glassImage ?? image : image {
             // One size and weight for all three, so that none looks heavier than the others.
-            let iconSize: CGFloat = glass ? glassSize : 13
+            let iconSize: CGFloat = glass ? 14 : 13
             var rect = NSRect(
                 x: (bounds.width - iconSize) / 2,
                 y: (bounds.height - iconSize) / 2,
@@ -856,6 +854,8 @@ private final class ShelfActionButton: NSButton {
             if glass, tinted.size.width > 0, tinted.size.height > 0 {
                 rect = NSRect(x: (bounds.width - tinted.size.width) / 2, y: (bounds.height - tinted.size.height) / 2,
                               width: tinted.size.width, height: tinted.size.height)
+                // On whole pixels, so that it stays sharp on a 1x screen.
+                rect = backingAlignedRect(rect, options: .alignAllEdgesNearest)
             }
             tinted.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
         }
@@ -1167,7 +1167,6 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         pinButton.isBordered = false
         pinButton.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "Pin clipboard to shelf")
         pinButton.glassImage = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Pin clipboard to shelf")
-        pinButton.glassSize = 11.5
         pinButton.toolTip = "Pin current clipboard item to shelf"
         pinButton.target = self
         pinButton.action = #selector(pinClipboardAction)
@@ -3441,7 +3440,7 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
 
     private let previewImageView = NSImageView()
     private let previewTextView = NSTextView()
-    private let previewScrollView = NSScrollView()
+    private let previewScrollView = NotchFadingScrollView()
     private var missingStateView: NSView?
     private let titleLabel = NSTextField(labelWithString: "")
     private let renameField = FirstMouseTextField.make()
@@ -3666,7 +3665,7 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
             buttonRow.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 8),
             buttonRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             buttonRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            buttonRow.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
+            buttonRow.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: NotchGlass.isOn ? -NotchPopoverStyle.bottomRoom : -inset),
             buttonRow.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight),
         ])
 

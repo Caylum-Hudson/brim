@@ -461,7 +461,9 @@ enum NotchPopoverStyle {
     static var headerHeight: CGFloat { NotchGlass.isOn ? 42 : 36 }
     static let sectionSpacing: CGFloat = 8
     static let rowHeight: CGFloat = 34
-    static let footerHeight: CGFloat = 36
+    static var footerHeight: CGFloat { NotchGlass.isOn ? 44 : 36 }
+    /// What a glass pop-up keeps under its last control or words, as it does beside them.
+    static let bottomRoom: CGFloat = 14
     /// Every labeled button in a popover is one of these two heights.
     static let actionButtonHeight: CGFloat = 28
     static let compactButtonHeight: CGFloat = 24
@@ -509,12 +511,16 @@ enum NotchPopoverStyle {
     static let symbolPointSize: CGFloat = 13
 
     // MARK: Typography
+    /// In a glass pop-up only a title or a big result is heavier than the rest, as in Apple's.
+    static func weight(_ elsewhere: NSFont.Weight, glass: NSFont.Weight = .regular) -> NSFont.Weight {
+        NotchGlass.isOn ? glass : elsewhere
+    }
     static var titleFont: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
     static var bodyFont: NSFont { NSFont.systemFont(ofSize: 12, weight: .regular) }
-    static var bodyMediumFont: NSFont { NSFont.systemFont(ofSize: 12, weight: .medium) }
+    static var bodyMediumFont: NSFont { NSFont.systemFont(ofSize: 12, weight: weight(.medium)) }
     static var secondaryFont: NSFont { NSFont.systemFont(ofSize: 11, weight: .regular) }
     static var hintFont: NSFont { NSFont.systemFont(ofSize: 10.5, weight: .regular) }
-    static var monoMetricFont: NSFont { NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium) }
+    static var monoMetricFont: NSFont { NSFont.monospacedDigitSystemFont(ofSize: 12, weight: weight(.medium)) }
     static var mainActionFont: NSFont { NSFont.systemFont(ofSize: 12, weight: .medium) }
     static var wingLabelFont: NSFont { NSFont.systemFont(ofSize: 11.5, weight: .medium) }
 
@@ -606,8 +612,8 @@ enum NotchPopoverStyle {
     /// Glass over a white page is a middling gray, so words on it are whiter than elsewhere.
     static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 1 : 0.94) }
     // Over a white page a glass pop-up is mid gray, where 0.62 would not read.
-    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.9 : 0.62) }
-    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.88 : 0.56) }
+    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.84 : 0.62) }
+    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.83 : 0.56) }
     static var destructiveTint: NSColor { NSColor.systemRed.withAlphaComponent(0.92) }
     static var destructiveFill: NSColor { NSColor.systemRed.withAlphaComponent(0.16) }
 
@@ -709,7 +715,7 @@ enum NotchPopoverStyle {
         case .primary:
             radius = controlRadius
             fontSize = 12
-            fontWeight = .semibold
+            fontWeight = weight(.semibold, glass: .medium)
             restingBg = prominent
             hoverBg = prominent.blended(withFraction: 0.22, of: .white) ?? prominent
             pressedBg = prominent.blended(withFraction: 0.18, of: .black) ?? prominent
@@ -721,7 +727,7 @@ enum NotchPopoverStyle {
         case .secondary:
             radius = controlRadius
             fontSize = 12
-            fontWeight = active ? .semibold : .medium
+            fontWeight = active ? weight(.semibold, glass: .medium) : .medium
             restingBg = active ? selectedFill : mainRowRestingFill
             hoverBg = active ? accent.withAlphaComponent(0.28) : hoverFill
             pressedBg = active ? accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
@@ -732,7 +738,7 @@ enum NotchPopoverStyle {
         case .compact:
             radius = compactRadius
             fontSize = 11
-            fontWeight = active ? .semibold : .medium
+            fontWeight = active ? weight(.semibold, glass: .medium) : .medium
             restingBg = active ? selectedFill : NSColor(white: 1.0, alpha: 0.07)
             hoverBg = active ? accent.withAlphaComponent(0.28) : hoverFill
             pressedBg = active ? accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
@@ -754,7 +760,7 @@ enum NotchPopoverStyle {
         case .ghost:
             radius = compactRadius
             fontSize = 11.5
-            fontWeight = active ? .semibold : .medium
+            fontWeight = active ? weight(.semibold, glass: .medium) : .medium
             restingBg = active ? NSColor(white: 1.0, alpha: 0.10) : .clear
             hoverBg = NSColor(white: 1.0, alpha: 0.09)
             pressedBg = NSColor(white: 1.0, alpha: 0.14)
@@ -892,7 +898,7 @@ enum NotchPopoverStyle {
         btn.layer?.cornerRadius = controlRadius
         btn.layer?.cornerCurve = .continuous
         btn.layer?.masksToBounds = true
-        btn.font = NSFont.systemFont(ofSize: fontSize, weight: active ? .semibold : .medium)
+        btn.font = NSFont.systemFont(ofSize: fontSize, weight: active ? weight(.semibold, glass: .medium) : .medium)
         btn.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title.isEmpty ? symbol : title) {
             let cfg = NSImage.SymbolConfiguration(pointSize: fontSize, weight: .medium)
@@ -921,7 +927,7 @@ enum NotchPopoverStyle {
         let title = btn.title
         if !title.isEmpty {
             let color = active && !glass ? accent : primaryText
-            let font = btn.font ?? NSFont.systemFont(ofSize: 11, weight: active ? .semibold : .medium)
+            let font = btn.font ?? NSFont.systemFont(ofSize: 11, weight: active ? weight(.semibold, glass: .medium) : .medium)
             btn.attributedTitle = NSAttributedString(
                 string: title,
                 attributes: [.foregroundColor: color, .font: font]
@@ -959,7 +965,7 @@ enum NotchPopoverStyle {
         container.translatesAutoresizingMaskIntoConstraints = false
 
         let label = NSTextField(labelWithString: keys)
-        label.font = NotchGlass.isOn ? NSFont.systemFont(ofSize: 10.5, weight: .medium) : NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
+        label.font = NotchGlass.isOn ? NSFont.systemFont(ofSize: 10.5) : NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
         label.textColor = mutedHintText
         label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -1198,7 +1204,8 @@ enum NotchPopoverStyle {
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: textInset),
             row.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -textInset),
-            row.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            NotchGlass.isOn ? row.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -bottomRoom)
+                : row.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
         ])
         return bar
     }
@@ -1387,6 +1394,42 @@ final class NotchShowMore: NSStackView {
 #if STUDIO_SELF_TEST
     static func checksForgetChoices() { choices = [:] }
 #endif
+}
+
+/// On glass, a list with more below fades out over its last 16 points instead of cutting a line.
+final class NotchFadingScrollView: NSScrollView {
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        fade()
+    }
+
+    override func layout() {
+        super.layout()
+        fade()
+    }
+
+    private func fade() {
+        guard NotchGlass.isOn, let content = documentView, bounds.height > 16 else { return }
+        let seen = contentView.bounds
+        let more = content.isFlipped ? seen.maxY < content.frame.maxY - 1 : seen.minY > content.frame.minY + 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard more else {
+            layer?.mask = nil
+            return
+        }
+        wantsLayer = true
+        guard let layer else { return }
+        let mask = layer.mask as? CAGradientLayer ?? CAGradientLayer()
+        mask.frame = layer.bounds
+        mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        mask.locations = [0, NSNumber(value: Double(1 - 16 / bounds.height)), 1]
+        let flipped = layer.contentsAreFlipped()
+        mask.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+        mask.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
+        layer.mask = mask
+    }
 }
 
 final class NotchFlippedView: NSView {

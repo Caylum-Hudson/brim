@@ -51,15 +51,17 @@
 .mini-notch[data-look=glass] .mini-piece i {
   position: relative; display: flex; flex: none; box-sizing: border-box; align-items: center; justify-content: center; width: var(--u); height: var(--u); border-radius: 99px; color: #fff; --cut: #2e2e2e;
   background: rgb(23 23 23 / calc(.27 + var(--tint, 0) * .69));
-  box-shadow: 0 calc(var(--u) * .12) calc(var(--u) * .36) rgb(0 0 0 / .24);
 }
-/* A hairline that catches the light along the top and bottom and all but fades out at the sides. */
+/* A hairline of light along the top and bottom, with nothing at the sides. */
 .mini-notch[data-look=glass] .mini-piece i:not(.mini-gap)::after {
-  --rim: calc(.95 - var(--tint, 0) * .55);
+  --rim: calc(.85 - var(--tint, 0) * .45);
   content: ""; position: absolute; inset: 0; padding: max(.5px, calc(var(--u) * .025)); border-radius: inherit; pointer-events: none;
-  background: linear-gradient(rgb(255 255 255 / var(--rim)), rgb(255 255 255 / calc(var(--rim) * .1)) 40%, rgb(255 255 255 / calc(var(--rim) * .1)) 62%, rgb(255 255 255 / calc(var(--rim) * .75)));
+  background: linear-gradient(rgb(255 255 255 / var(--rim)), transparent 30%, transparent 72%, rgb(255 255 255 / calc(var(--rim) * .6)));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
 }
+/* Switched on: a white disc with a dark glyph and no rim. */
+.mini-notch[data-look=glass] .mini-piece i[data-on] { background: #fff; color: #000; --cut: #fff; box-shadow: 0 calc(var(--u) * .04) calc(var(--u) * .2) rgb(0 0 0 / .15); }
+.mini-notch[data-look=glass] .mini-piece i[data-on]::after { content: none; }
 .mini-notch[data-look=glass] .mini-piece i:not([data-shape=circle], .mini-gap) { justify-content: flex-start; gap: calc(var(--u) * .16); padding: 0 calc(var(--u) * .16); }
 .mini-notch[data-look=glass] .mini-piece i:is([data-shape=timer], [data-shape=capsule], [data-shape=label], [data-shape=files]) { width: calc(var(--u) * 2.1875); }
 .mini-notch[data-look=glass] .mini-piece i[data-shape=player] { width: calc(var(--u) * 3.375); }
@@ -79,10 +81,8 @@
 .mini-notch[data-look=glass] .mini-piece i[data-shape=circle][data-name=battery] { flex-direction: column; gap: calc(var(--u) * .02); }
 .mini-notch[data-look=glass] [data-shape=circle] s { flex: none; width: 42%; margin: 0; }
 .mini-notch[data-look=glass] [data-shape=circle] s::after { content: none; }
-/* Not drawn full: the level stops short of the end. */
-.mini-notch[data-look=glass] [data-name=battery] .widget-symbol rect:nth-child(2) { transform: scaleX(.62); transform-origin: 4px 0; }
 .mini-notch[data-look=glass] em { flex: none; width: calc(var(--u) * .28); height: calc(var(--u) * .32); margin-right: calc(var(--u) * .16); background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-.mini-notch[data-look=glass] .mini-piece .mini-gap { border: 1.5px dashed #ffffffd9; background: none; box-shadow: none; }
+.mini-notch[data-look=glass] .mini-piece .mini-gap { border: 1.5px dashed #ffffffd9; background: none; }
 .keyboard-scene { background: #63676d; }
 .keyboard-scene img { position: absolute; top: 0; left: -3%; width: 150%; }
 .keyboard-scene-bar { position: absolute; left: 3.05%; right: 0; top: 0; margin-top: 3.36cqw; height: 4.82cqw; display: flex; align-items: center; gap: 1.2cqw; padding-left: 1.2cqw; }

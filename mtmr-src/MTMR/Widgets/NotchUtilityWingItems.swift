@@ -275,7 +275,7 @@ final class NotchMirrorPopoverViewController: NSViewController {
         previewHostView.layer?.backgroundColor = (NotchGlass.isOn ? NSColor(white: 1.0, alpha: 0.07) : NSColor(white: 0.04, alpha: 1.0)).cgColor
         containerView.addSubview(previewHostView)
 
-        statusLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        statusLabel.font = NSFont.systemFont(ofSize: 12, weight: NotchPopoverStyle.weight(.medium))
         statusLabel.textColor = NSColor(white: 1.0, alpha: 0.85)
         statusLabel.alignment = .center
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -605,9 +605,9 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
     private var mode: Mode = .edit
 
     private let textView = NSTextView()
-    private let editorScrollView = NSScrollView()
+    private let editorScrollView = NotchFadingScrollView()
     private let checklistContainer = NSView()
-    private let checklistScrollView = NSScrollView()
+    private let checklistScrollView = NotchFadingScrollView()
     private let checklistStack = NSStackView()
     private let addItemField = FirstMouseTextField.make()
     private let placeholderLabel = ScratchpadPlaceholder(labelWithString: "Type a note. It saves as you go.")
@@ -805,8 +805,10 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         addItemField.action = #selector(handleAddChecklistItem)
         addItemField.translatesAutoresizingMaskIntoConstraints = false
 
+        // In glass the plus is the system's own symbol.
         let addItemButton = NotchPopoverStyle.makeActionButton(
-            title: "+ Add item",
+            title: NotchGlass.isOn ? "Add Item" : "+ Add item",
+            symbolName: NotchGlass.isOn ? "plus" : nil,
             style: .compact,
             target: self,
             action: #selector(handleAddChecklistItem)
@@ -2331,7 +2333,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
     private let onRequestClose: () -> Void
 
     private let searchField = FirstMouseSearchField.make()
-    private let scrollView = NSScrollView()
+    private let scrollView = NotchFadingScrollView()
     private let listStack = NSStackView()
     private let docView = NotchFlippedView()
     private var scrollHeightConstraint: NSLayoutConstraint?
@@ -2768,7 +2770,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
             btn.isBordered = false
             btn.alignment = .left
             btn.lineBreakMode = .byTruncatingTail
-            btn.font = NSFont.systemFont(ofSize: 11.5, weight: entry.isPinned || isSelected ? .semibold : .regular)
+            btn.font = NSFont.systemFont(ofSize: 11.5, weight: entry.isPinned || isSelected ? NotchPopoverStyle.weight(.semibold) : .regular)
             btn.contentTintColor = NotchPopoverStyle.primaryText
             btn.imagePosition = .imageLeading
             btn.translatesAutoresizingMaskIntoConstraints = false
@@ -2795,7 +2797,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
             }
 
             let indexLabel = NSTextField(labelWithString: idx < 9 ? "\(idx + 1)" : "")
-            indexLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
+            indexLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: NotchPopoverStyle.weight(.medium))
             indexLabel.textColor = NotchPopoverStyle.mutedHintText
             indexLabel.alignment = .right
             indexLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -3359,26 +3361,26 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         if NotchGlass.isOn { playerBadgeView.layer?.cornerRadius = 8 }
         playerBadgeView.isHidden = true
 
-        playerBadgeLabel.font = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+        playerBadgeLabel.font = NSFont.systemFont(ofSize: 9.5, weight: NotchPopoverStyle.weight(.semibold, glass: .medium))
         playerBadgeLabel.textColor = NotchPalette.current.rim
         playerBadgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         playerBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
         playerBadgeView.addSubview(playerBadgeLabel)
         root.addSubview(playerBadgeView)
 
-        artistLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        artistLabel.font = NSFont.systemFont(ofSize: 11.5, weight: NotchPopoverStyle.weight(.medium))
         artistLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.64)
         artistLabel.lineBreakMode = .byTruncatingTail
         artistLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(artistLabel)
 
-        elapsedLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        elapsedLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: NotchPopoverStyle.weight(.medium))
         elapsedLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.62)
         elapsedLabel.alignment = .left
         elapsedLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(elapsedLabel)
 
-        durationLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        durationLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: NotchPopoverStyle.weight(.medium))
         durationLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.62)
         durationLabel.alignment = .right
         durationLabel.translatesAutoresizingMaskIntoConstraints = false
