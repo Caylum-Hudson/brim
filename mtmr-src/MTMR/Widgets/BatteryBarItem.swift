@@ -21,8 +21,10 @@ class BatteryBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         if !isPowered, level <= 20 { readout.tint = level <= 10 ? .red : .amber }
         readout.kind = .gauge(value: "\(level)", progress: Double(level) / 100)
         let minutes = isPowered ? batteryInfo.timeToFull : batteryInfo.timeToEmpty
+        readout.note = isPowered ? (level >= 100 ? "Charged" : "Plugged in") : "On battery"
         if minutes > 0 {
             let time = String(format: "%d:%02d", minutes / 60, minutes % 60)
+            readout.note = isPowered ? "Full in \(time)" : "\(time) left"
             readout.detail = isPowered ? "\(level)%, full in \(time)" : "\(level)%, \(time) left"
         } else {
             readout.detail = isPowered ? "\(level)%, plugged in" : "\(level)%"
@@ -69,6 +71,7 @@ class BatteryBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             return BatteryInspectorReader.readSnapshot(from: self.batteryInfo)
         }
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -268,7 +271,37 @@ final class BatteryInspectorPopoverViewController: NSViewController {
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 268, height: 110))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
+
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        // On glass it has the header every pop-up has, with Refresh as a small round button.
+        if NotchGlass.isOn {
+            let refresh = NotchPopoverStyle.makeActionButton(title: "", symbolName: "arrow.clockwise", style: .compact,
+                                                             target: self, action: #selector(handleRefresh))
+            refresh.horizontalPadding = 0
+            refresh.widthAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
+            refresh.toolTip = "Re-read live power telemetry from IOKit"
+            refresh.setAccessibilityLabel("Refresh")
+            let header = NotchPopoverStyle.makeHeader(title: "Battery & Power", trailingViews: [refresh], showsDivider: true)
+            root.addSubview(header)
+            root.addSubview(stack)
+            let inset = NotchPopoverStyle.contentInset
+            NSLayoutConstraint.activate([
+                header.topAnchor.constraint(equalTo: root.topAnchor),
+                header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                stack.topAnchor.constraint(equalTo: header.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
+                stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+                stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+                stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
+            ])
+            view = root
+            rebuildRows()
+            return
+        }
 
         let header = NSTextField(labelWithString: "Battery & Power")
         header.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
@@ -284,10 +317,6 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         refreshBtn.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(refreshBtn)
 
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
 
         NSLayoutConstraint.activate([
@@ -314,7 +343,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
 
         let footer = NSTextField(labelWithString: "On-demand IOKit read · 0% idle CPU")
         footer.font = NSFont.systemFont(ofSize: 9.5, weight: .regular)
-        footer.textColor = NSColor(white: 1.0, alpha: 0.40)
+        footer.textColor = NotchGlass.isOn ? NotchPopoverStyle.mutedHintText : NSColor(white: 1.0, alpha: 0.40)
 
         guard snapshot.hasBattery else {
             let empty = NSTextField(labelWithString: "No internal battery detected")
@@ -328,7 +357,11 @@ final class BatteryInspectorPopoverViewController: NSViewController {
 
         let accent = NotchPalette.current.rim
         let chargeValue = "\(snapshot.percent)% · \(snapshot.timeRemainingText)"
-        let chargeColor: NSColor = (snapshot.percent <= 15 && !snapshot.isACPower) ? .systemRed : .white
+        // On glass: the number, then what it is doing, with no sign or brackets.
+        func power(_ watts: String, _ doing: String) -> String {
+            NotchGlass.isOn ? "\(watts.trimmingCharacters(in: CharacterSet(charactersIn: "+-"))) · \(doing)" : "\(watts) (\(doing))"
+        }
+        let chargeColor: NSColor = (snapshot.percent <= 15 && !snapshot.isACPower) ? NotchPopoverStyle.state(.systemRed) : .white
         addRow(label: "Charge", value: chargeValue, valueColor: chargeColor)
 
         if let rawWatts = snapshot.wattage {
@@ -336,16 +369,16 @@ final class BatteryInspectorPopoverViewController: NSViewController {
             let powerText: String
             let powerColor: NSColor
             if snapshot.isCharged && snapshot.isACPower && abs(watts) < 0.3 {
-                powerText = "0.0 W (Full)"
+                powerText = power("0.0 W", "Full")
                 powerColor = accent
             } else if watts >= 0.05 || (snapshot.isCharging && watts >= 0) {
-                powerText = String(format: "+%.1f W (Charging)", abs(watts))
-                powerColor = NSColor.systemGreen
+                powerText = power(String(format: "+%.1f W", abs(watts)), "Charging")
+                powerColor = NotchGlass.isOn ? .white : .systemGreen
             } else if watts <= -0.05 {
-                powerText = String(format: "-%.1f W (Discharging)", abs(watts))
-                powerColor = NSColor.systemOrange
+                powerText = power(String(format: "-%.1f W", abs(watts)), "Discharging")
+                powerColor = NotchGlass.isOn ? .white : .systemOrange
             } else {
-                powerText = String(format: "0.0 W (%@)", snapshot.isACPower ? "AC Power" : "Idle")
+                powerText = power("0.0 W", snapshot.isACPower ? "AC Power" : "Idle")
                 powerColor = NSColor(white: 1.0, alpha: 0.85)
             }
             addRow(label: "Power", value: powerText, valueColor: powerColor)
@@ -371,7 +404,8 @@ final class BatteryInspectorPopoverViewController: NSViewController {
             } else {
                 healthText = String(format: "%.0f%%", health)
             }
-            let healthColor: NSColor = health >= 85 ? NSColor.systemGreen : (health >= 70 ? NSColor.systemYellow : NSColor.systemOrange)
+            // On glass only a worn battery is colored.
+            let healthColor: NSColor = health >= 85 ? NotchGlass.isOn ? .white : .systemGreen : NotchPopoverStyle.state(health >= 70 ? .systemYellow : .systemOrange)
             addRow(label: "Health", value: healthText, valueColor: healthColor, to: details)
         } else {
             addRow(label: "Health", value: "Unavailable", valueColor: NSColor(white: 1.0, alpha: 0.5), to: details)
@@ -382,7 +416,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         }
 
         if let tempC = snapshot.temperatureCelsius {
-            let tempColor: NSColor = tempC >= 42 ? NSColor.systemOrange : NSColor(white: 1.0, alpha: 0.9)
+            let tempColor: NSColor = tempC >= 42 ? NotchPopoverStyle.state(.systemOrange) : NSColor(white: 1.0, alpha: 0.9)
             addRow(label: "Temp", value: String(format: "%.1f °C", tempC), valueColor: tempColor, to: details)
         }
 
@@ -399,7 +433,9 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         view.layoutSubtreeIfNeeded()
         // The rows alone: once a size is set, the root view's fitting size no longer shrinks.
         let header = view.subviews.compactMap { $0 as? NSTextField }.first?.fittingSize.height ?? 15
-        let height = 10 + header + 10 + stack.fittingSize.height + 8
+        let height = NotchGlass.isOn
+            ? NotchPopoverStyle.headerHeight + NotchPopoverStyle.sectionSpacing + stack.fittingSize.height + NotchPopoverStyle.contentInset
+            : 10 + header + 10 + stack.fittingSize.height + 8
         NotchPopoverStyle.resize(self, popover: hostPopover, to: NSSize(width: 268, height: ceil(height)))
     }
 
@@ -408,12 +444,12 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         row.translatesAutoresizingMaskIntoConstraints = false
         row.wantsLayer = true
         row.layer?.cornerRadius = 6
-        row.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.055).cgColor
+        row.layer?.backgroundColor = NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0 : 0.055).cgColor
         row.heightAnchor.constraint(equalToConstant: 24).isActive = true
 
         let keyLabel = NSTextField(labelWithString: label)
         keyLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        keyLabel.textColor = NSColor(white: 1.0, alpha: 0.56)
+        keyLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.56)
         keyLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let valLabel = NSTextField(labelWithString: value)
@@ -426,10 +462,10 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         row.addSubview(keyLabel)
         row.addSubview(valLabel)
         NSLayoutConstraint.activate([
-            keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 8),
+            keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: NotchGlass.isOn ? 0 : 8),
             keyLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             valLabel.leadingAnchor.constraint(greaterThanOrEqualTo: keyLabel.trailingAnchor, constant: 8),
-            valLabel.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
+            valLabel.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: NotchGlass.isOn ? 0 : -8),
             valLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
         ])
 

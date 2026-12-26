@@ -127,7 +127,8 @@ final class FirstMouseSlider: NSSlider {
 }
 
 /// Search field inside a non-activating popover that activates Brim on click so typing works immediately.
-final class FirstMouseSearchField: NSSearchField {
+class FirstMouseSearchField: NSSearchField {
+    static func make() -> FirstMouseSearchField { NotchGlass.isOn ? GlassSearchField() : FirstMouseSearchField() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
         NSApp.activate(ignoringOtherApps: true)
@@ -137,12 +138,42 @@ final class FirstMouseSearchField: NSSearchField {
 }
 
 /// Text field inside a non-activating popover that activates Brim on click so inline rename/editing works immediately.
-final class FirstMouseTextField: NSTextField {
+class FirstMouseTextField: NSTextField {
+    static func make() -> FirstMouseTextField { NotchGlass.isOn ? GlassTextField() : FirstMouseTextField() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKey()
         super.mouseDown(with: event)
+    }
+}
+
+/// The dark system draws a field as a near black box. On glass only its contents are drawn,
+/// over a faint pill, so the metrics stay the system's. A class of its own, because a field
+/// that so much as overrides drawing no longer looks as the system's does.
+private final class GlassSearchField: FirstMouseSearchField {
+    override func layout() {
+        super.layout()
+        sitOnGlass()
+    }
+    override func draw(_ dirtyRect: NSRect) { cell?.drawInterior(withFrame: bounds, in: self) }
+}
+
+private final class GlassTextField: FirstMouseTextField {
+    override func layout() {
+        super.layout()
+        sitOnGlass()
+    }
+    override func draw(_ dirtyRect: NSRect) { cell?.drawInterior(withFrame: bounds, in: self) }
+}
+
+private extension NSTextField {
+    func sitOnGlass() {
+        drawsBackground = false
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 1, alpha: 0.1).cgColor
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = bounds.height / 2
     }
 }
 
@@ -276,16 +307,17 @@ enum NotchPopoverStyle {
     static let containerRadius: CGFloat = 14
     static let cardCornerRadius: CGFloat = containerRadius
     static let groupRadius: CGFloat = 12
-    static let controlRadius: CGFloat = 8
-    static let rowCornerRadius: CGFloat = controlRadius
-    static let buttonCornerRadius: CGFloat = controlRadius
-    static let compactRadius: CGFloat = 6
+    // Liquid Glass rounds controls the way its pop-ups are round: buttons are capsules.
+    static var controlRadius: CGFloat { NotchGlass.isOn ? 12 : 8 }
+    static var rowCornerRadius: CGFloat { controlRadius }
+    static var buttonCornerRadius: CGFloat { controlRadius }
+    static var compactRadius: CGFloat { NotchGlass.isOn ? 12 : 6 }
     static let microRadius: CGFloat = 4
     static let badgeCornerRadius: CGFloat = microRadius
 
     // Backwards-compatible aliases
     static let cornerRadius: CGFloat = containerRadius
-    static let controlCornerRadius: CGFloat = controlRadius
+    static var controlCornerRadius: CGFloat { controlRadius }
 
     // MARK: Standardized Metrics
     static let contentInset: CGFloat = 12
@@ -352,20 +384,53 @@ enum NotchPopoverStyle {
 
     // MARK: Colors
     static var accent: NSColor { NotchPalette.current.rim }
-    static var surfaceFill: NSColor { NSColor(white: 1.0, alpha: 0.06) }
+    /// The corner macOS gives a pop-up.
+    private static let glassRadius: CGFloat = 20
+    /// Behind a whole pop-up. With Liquid Glass it is a module of its own: the same glass, rim
+    /// and dark as on the bar, following the same slider.
+    static func surface(_ root: NSView) {
+        root.wantsLayer = true
+        guard NotchGlass.isOn else {
+            root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+            return
+        }
+        var module = NotchGlassModule(.plain)
+        module.radius = glassRadius
+        NotchGlass.show(module, in: root)
+    }
+    /// Rows sit directly on glass, with no card of their own.
+    static var surfaceFill: NSColor { NotchGlass.isOn ? .clear : NSColor(white: 1.0, alpha: 0.06) }
     static var surfaceHoverFill: NSColor { NSColor(white: 1.0, alpha: 0.13) }
-    static var cardBorderColor: NSColor { NSColor(white: 1.0, alpha: 0.10) }
-    static var activeFill: NSColor { accent.withAlphaComponent(0.22) }
-    static var selectedFill: NSColor { accent.withAlphaComponent(0.22) }
-    static var selectedStroke: NSColor { accent.withAlphaComponent(0.90) }
+    static var cardBorderColor: NSColor { outline(NSColor(white: 1.0, alpha: 0.10)) }
+    static var activeFill: NSColor { accent.withAlphaComponent(NotchGlass.isOn ? 0.16 : 0.22) }
+    /// A glass pop-up's sliders fill in white, as the bar's do.
+    static func dress(_ slider: NSSlider) {
+        if NotchGlass.isOn { slider.trackFillColor = .white }
+    }
+    static var selectedFill: NSColor { activeFill }
+    static var selectedStroke: NSColor { outline(accent.withAlphaComponent(0.90)) }
+    /// Nothing in a Liquid Glass pop-up is an outlined box.
+    static func outline(_ color: NSColor) -> NSColor { NotchGlass.isOn ? .clear : color }
+    /// Small words in red, orange or green, lightened enough to read on glass.
+    static func state(_ color: NSColor) -> NSColor {
+        NotchGlass.isOn ? color.usingColorSpace(.sRGB)?.blended(withFraction: 0.62, of: .white) ?? color : color
+    }
+    /// Fills the one button that is the thing to do.
+    static var prominent: NSColor { NotchGlass.isOn ? NotchGlass.accent : accent }
+    /// A pop-up from the menu bar has no arrow.
+    static func dress(_ popover: NSPopover) {
+        guard NotchGlass.isOn, popover.responds(to: NSSelectorFromString("setShouldHideAnchor:")) else { return }
+        popover.setValue(true, forKey: "shouldHideAnchor")
+    }
     static var wingRestingFill: NSColor { NSColor(white: 0.0, alpha: 0.34) }
     static var mainRowRestingFill: NSColor { NSColor(white: 1.0, alpha: 0.08) }
     static var hoverFill: NSColor { NSColor(white: 1.0, alpha: 0.13) }
     static var hairlineColor: NSColor { NSColor(white: 1.0, alpha: 0.09) }
     static var dividerColor: NSColor { hairlineColor }
-    static var primaryText: NSColor { NSColor(white: 1.0, alpha: 0.94) }
-    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: 0.62) }
-    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(0.56) }
+    static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.85 : 0.94) }
+    // Over a white page a glass pop-up is mid gray, where 0.62 would not read.
+    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.74 : 0.62) }
+    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.72 : 0.56) }
     static var destructiveTint: NSColor { NSColor.systemRed.withAlphaComponent(0.92) }
     static var destructiveFill: NSColor { NSColor.systemRed.withAlphaComponent(0.16) }
 
@@ -452,29 +517,30 @@ enum NotchPopoverStyle {
         btn.wantsLayer = true
         btn.layer?.cornerCurve = .continuous
 
-        let radius: CGFloat
+        var radius: CGFloat
         let fontSize: CGFloat
         let fontWeight: NSFont.Weight
-        let restingBg: NSColor
-        let hoverBg: NSColor
-        let pressedBg: NSColor
-        let borderWidth: CGFloat
-        let restingBorder: NSColor
-        let hoverBorder: NSColor
-        let tint: NSColor
+        var restingBg: NSColor
+        var hoverBg: NSColor
+        var pressedBg: NSColor
+        var borderWidth: CGFloat
+        var restingBorder: NSColor
+        var hoverBorder: NSColor
+        var tint: NSColor
 
         switch style {
         case .primary:
             radius = controlRadius
             fontSize = 12
             fontWeight = .semibold
-            restingBg = accent
-            hoverBg = accent.blended(withFraction: 0.22, of: .white) ?? accent
-            pressedBg = accent.blended(withFraction: 0.18, of: .black) ?? accent
+            restingBg = prominent
+            hoverBg = prominent.blended(withFraction: 0.22, of: .white) ?? prominent
+            pressedBg = prominent.blended(withFraction: 0.18, of: .black) ?? prominent
             borderWidth = 0
             restingBorder = .clear
             hoverBorder = .clear
-            tint = NSColor(white: 0.05, alpha: 1.0)
+            // As macOS's own prominent buttons: white on the accent in glass.
+            tint = NotchGlass.isOn ? NotchGlass.onAccent : NSColor(white: 0.05, alpha: 1.0)
         case .secondary:
             radius = controlRadius
             fontSize = 12
@@ -521,6 +587,22 @@ enum NotchPopoverStyle {
             tint = active ? accent : secondaryText
         }
 
+        if NotchGlass.isOn {
+            // A capsule with no outline; a choice that is on is only lighter.
+            radius = (style == .compact || style == .ghost ? compactButtonHeight : actionButtonHeight) / 2
+            (borderWidth, restingBorder, hoverBorder) = (0, .clear, .clear)
+            switch style {
+            case .primary: break
+            case .destructive:
+                (restingBg, hoverBg, pressedBg) = (NSColor(white: 1, alpha: 0.1), NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.2))
+                tint = state(.systemRed)
+            case .secondary, .compact:
+                restingBg = NSColor(white: 1, alpha: active ? 0.22 : 0.1)
+                (hoverBg, pressedBg) = (NSColor(white: 1, alpha: active ? 0.28 : 0.16), NSColor(white: 1, alpha: 0.32))
+            case .ghost: break
+            }
+        }
+
         btn.layer?.cornerRadius = radius
         btn.layer?.backgroundColor = restingBg.cgColor
         btn.layer?.borderWidth = borderWidth
@@ -530,9 +612,11 @@ enum NotchPopoverStyle {
         let font = NSFont.systemFont(ofSize: fontSize, weight: fontWeight)
         btn.font = font
         if !btn.title.isEmpty {
+            // On glass a button that removes is red only in its symbol; small red words read badly.
+            let words = NotchGlass.isOn && style == .destructive ? primaryText : tint
             btn.attributedTitle = NSAttributedString(
                 string: btn.title,
-                attributes: [.foregroundColor: tint, .font: font]
+                attributes: [.foregroundColor: words, .font: font]
             )
         }
 
@@ -613,16 +697,18 @@ enum NotchPopoverStyle {
         btn.wantsLayer = true
         btn.layer?.cornerRadius = controlRadius
         btn.layer?.cornerCurve = .continuous
-        let restingBg = active ? selectedFill : mainRowRestingFill
+        let glass = NotchGlass.isOn
+        let restingBg = glass ? NSColor(white: 1, alpha: active ? 0.22 : 0.1) : active ? selectedFill : mainRowRestingFill
         let hoverBg = active ? accent.withAlphaComponent(0.28) : hoverFill
-        let border = active ? selectedStroke : NSColor(white: 1.0, alpha: 0.10)
+        let border = outline(active ? selectedStroke : NSColor(white: 1.0, alpha: 0.10))
+        if glass { btn.layer?.cornerRadius = btn.bounds.height > 0 ? btn.bounds.height / 2 : compactButtonHeight / 2 }
         btn.layer?.backgroundColor = restingBg.cgColor
         btn.layer?.borderWidth = active ? 1.0 : separatorHeight
         btn.layer?.borderColor = border.cgColor
-        btn.contentTintColor = active ? accent : primaryText
+        btn.contentTintColor = active && !glass ? accent : primaryText
         let title = btn.title
         if !title.isEmpty {
-            let color = active ? accent : primaryText
+            let color = active && !glass ? accent : primaryText
             let font = btn.font ?? NSFont.systemFont(ofSize: 11, weight: active ? .semibold : .medium)
             btn.attributedTitle = NSAttributedString(
                 string: title,
@@ -634,7 +720,7 @@ enum NotchPopoverStyle {
             firstMouse.hoverBackgroundColor = hoverBg
             firstMouse.pressedBackgroundColor = active ? accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
             firstMouse.restingBorderColor = border
-            firstMouse.hoverBorderColor = active ? accent : NSColor(white: 1.0, alpha: 0.20)
+            firstMouse.hoverBorderColor = outline(active ? accent : NSColor(white: 1.0, alpha: 0.20))
         }
     }
 
@@ -644,9 +730,9 @@ enum NotchPopoverStyle {
         container.wantsLayer = true
         container.layer?.cornerRadius = microRadius
         container.layer?.cornerCurve = .continuous
-        container.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.07).cgColor
+        container.layer?.backgroundColor = (NotchGlass.isOn ? surfaceFill : NSColor(white: 1.0, alpha: 0.07)).cgColor
         container.layer?.borderWidth = separatorHeight
-        container.layer?.borderColor = NSColor(white: 1.0, alpha: 0.14).cgColor
+        container.layer?.borderColor = outline(NSColor(white: 1.0, alpha: 0.14)).cgColor
         container.translatesAutoresizingMaskIntoConstraints = false
 
         let label = NSTextField(labelWithString: keys)

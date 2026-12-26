@@ -10,7 +10,7 @@
 .trying strong { flex: 1; font-size: 15.5px; }
 .starter-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
 .studio-shell .starter-card,
-.studio-shell .device-card { display: grid; grid-template-columns: 100%; justify-items: start; align-content: start; gap: 3px; padding: 13px 13px 16px; border-radius: var(--r-container); text-align: left; white-space: normal; background-color: var(--g); }
+.studio-shell .device-card { display: grid; grid-template-columns: 100%; justify-items: start; align-content: start; gap: 3px; padding: 13px 13px 16px; border-radius: var(--r-container); text-align: left; white-space: normal; }
 .starter-card .scene { margin-bottom: 11px; }
 .starter-card strong { margin: 0 6px; font-size: 15.5px; }
 .starter-card > span:last-child { margin: 0 6px; color: var(--mu); font-weight: 500; line-height: 1.4; }
@@ -38,7 +38,7 @@
 .tip-hero h2 { font-size: 26px; line-height: 1.16; letter-spacing: -.6px; }
 .tip-hero p { margin-top: 12px; font-size: 14.5px; line-height: 1.45; }
 .tip-hero .scene { aspect-ratio: 3.1; }
-.tip-hero .scene .mini-notch { width: 74%; margin: 0 auto; }
+.tip-hero .scene .mini-notch { width: 74%; margin: 0 auto; --fit: 54cqw; }
 .tip-dragged { position: absolute; left: 56%; bottom: 8%; width: 72px; height: 72px; transform: rotate(-5deg); background: linear-gradient(color-mix(in srgb, var(--g) 60%, var(--c)), var(--g)); }
 .tip-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; margin-top: 18px; }
 .tip-card { display: flex; flex-direction: column; align-items: flex-start; padding: 18px; }
@@ -75,6 +75,19 @@
 .setting strong { color: var(--mu); font-weight: 600; white-space: nowrap; }
 .setting strong[data-granted] { color: var(--a); }
 .setting select { max-width: 60%; }
+
+/* The Liquid Glass slider, shaped like the one in System Settings */
+#glass-note { white-space: nowrap; }
+.glass-control { display: flex; flex: 0 1 auto; align-items: flex-start; justify-content: flex-end; gap: 14px; min-width: 0; }
+.studio-shell .glass-control button { flex: none; height: 22px; padding: 0 9px; border-radius: 99px; font-size: 12px; }
+.glass-range { flex: 0 1 240px; width: 240px; min-width: 140px; }
+.glass-range > span { display: flex; justify-content: space-between; }
+.glass-range small { display: inline; color: var(--mu); }
+.studio-shell .glass-range input { display: block; width: 100%; height: 22px; margin: 0; appearance: none; -webkit-appearance: none; background: none; cursor: pointer; }
+.glass-range input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--a) calc(11px + var(--value) * (100% - 22px)), var(--fill-strong) 0); }
+.glass-range input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 16px; margin-top: -6px; border: 0; border-radius: 8px; background: #fff; box-shadow: 0 0 0 .5px #0000001f, 0 1px 4px #00000059; }
+.studio-shell .glass-range input:focus-visible { outline: none; }
+.glass-range input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--a) 65%, transparent), 0 1px 4px #00000059; }
 .setting-note { padding: 2px 0 12px; }
 .setting-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 12px; }
 .pictures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; padding: 4px 4px 16px; }
@@ -86,17 +99,30 @@
 .picture-name { display: flex; align-items: center; gap: 6px; }
 .picture-name .line-icon { color: var(--a); stroke-width: 2.6; }
 .devices { grid-template-columns: repeat(2, minmax(0, 340px)); }
+.pictures.looks { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .shape-picture { position: relative; height: 84px; background: var(--fill); overflow: hidden; }
-.shape-picture b { position: absolute; left: 50%; top: 0; width: 17%; height: 14px; transform: translateX(-50%); border-radius: 0 0 5px 5px; background: #000; }
-.shape-picture i { position: absolute; left: 50%; top: 18px; width: 64%; height: 30px; transform: translateX(-50%); border-radius: 9px; background: linear-gradient(90deg, var(--piece-left-1), #000 35% 65%, var(--piece-right-2)); }
-.shape-picture[data-look=classic]:not([data-shape=pill]) i { top: 0; height: 42px; border-radius: 0 0 13px 13px; }
-.shape-picture[data-shape=pill] i, .shape-picture i + i { top: 32px; border-radius: 15px; }
+.shape-picture > b { position: absolute; left: 50%; top: 0; width: 17%; height: 14px; transform: translateX(-50%); border-radius: 0 0 5px 5px; background: #000; }
+.shape-picture > i { position: absolute; left: 50%; top: 18px; width: 64%; height: 30px; transform: translateX(-50%); border-radius: 9px; background: linear-gradient(90deg, var(--piece-left-1), #000 35% 65%, var(--piece-right-2)); }
+.shape-picture[data-look=classic]:not([data-shape=pill]) > i { top: 0; height: 42px; border-radius: 0 0 13px 13px; }
+.shape-picture[data-shape=pill] > i, .shape-picture > i + i { top: 32px; border-radius: 15px; }
 /* Automatic is two screens side by side: a MacBook's own, and one without a camera. */
 .shape-picture[data-shape=auto] { background: linear-gradient(90deg, var(--fill) calc(50% - 1px), var(--edge-line) 0 calc(50% + 1px), var(--fill) 0); }
-.shape-picture[data-shape=auto] :is(b, i) { left: 25%; }
-.shape-picture[data-shape=auto] b { width: 11%; }
-.shape-picture[data-shape=auto] i { width: 40%; }
-.shape-picture.shape-picture i + i { left: 75%; top: 32px; height: 30px; border-radius: 15px; }
+.shape-picture[data-shape=auto] > :is(b, i) { left: 25%; }
+.shape-picture[data-shape=auto] > b { width: 11%; }
+.shape-picture[data-shape=auto] > i { width: 40%; }
+.shape-picture.shape-picture > i + i { left: 75%; top: 32px; height: 30px; border-radius: 15px; }
+/* The glass look has no bar, only bubbles. */
+.shape-picture { container-type: inline-size; }
+/* Centered without a transform, which would cut the glass off from the wallpaper. */
+.shape-picture[data-look=glass][data-shape] > i { left: 0; right: 0; width: max-content; margin: 0 auto; transform: none; background: none; }
+.shape-picture[data-look=glass][data-shape=auto] > i { right: 50%; }
+.shape-picture.shape-picture[data-look=glass][data-shape=auto] > i + i { left: 50%; right: 0; }
+.shape-picture .mini-notch { overflow: visible; background: none; --u: min(28px, 13cqw); }
+.shape-picture[data-shape=auto] .mini-notch { --u: min(24px, 9cqw); }
+.shape-picture .mini-strip { display: none; }
+.shape-picture[data-look=glass] { isolation: isolate; background: var(--wall), var(--scene); }
+.shape-picture[data-look=glass][data-shape=auto] { background: linear-gradient(90deg, transparent calc(50% - 1px), var(--edge-line) 0 calc(50% + 1px), transparent 0), var(--wall), var(--scene); }
+.shape-picture .mini-notch .mini-pieces { margin: 0; }
 .shortcut-form { display: flex; align-items: end; flex-wrap: wrap; gap: 14px; padding: 8px 0 16px; }
 .shortcut-form label { display: grid; gap: 6px; }
 .shortcut-keys { display: flex; gap: 6px; }

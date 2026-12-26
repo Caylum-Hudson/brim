@@ -4,6 +4,7 @@ const RESET_KEYS = [
   'touchbar-studio-profiles',
   'studio-settings',
   'studio-liquid-glass',
+  'studio-glass-amount',
   'mtmr-control-packs',
   'studio-shortcut-library',
 ];

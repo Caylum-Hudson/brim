@@ -4,7 +4,7 @@ import Cocoa
 /// Pictures and checks for the notch in pieces, with made-up widget values so
 /// every run looks the same.
 enum NotchPieceChecks {
-    private final class SampleItem: CustomButtonTouchBarItem {
+    final class SampleItem: CustomButtonTouchBarItem {
         var sample: NotchReadout { didSet { noteReadoutChanged() } }
         init(_ id: String, _ sample: NotchReadout) {
             self.sample = sample
@@ -14,12 +14,12 @@ enum NotchPieceChecks {
         override var notchReadout: NotchReadout { sample }
     }
 
-    private static func readout(_ type: ItemType, _ kind: NotchReadout.Kind, name: String? = nil, detail: String? = nil) -> NotchReadout {
+    static func readout(_ type: ItemType, _ kind: NotchReadout.Kind, name: String? = nil, detail: String? = nil) -> NotchReadout {
         let identity = type.notchIdentity
-        return NotchReadout(symbol: identity.symbol, image: nil, name: name ?? identity.name, tint: identity.tint, kind: kind, detail: detail)
+        return NotchReadout(symbol: identity.symbol, image: nil, name: name ?? identity.name, tint: identity.tint, kind: kind, detail: detail, glass: identity.glass)
     }
 
-    private static let artwork = NSImage(size: NSSize(width: 200, height: 200), flipped: false) { rect in
+    static let artwork = NSImage(size: NSSize(width: 200, height: 200), flipped: false) { rect in
         NSGradient(colors: [NSColor(srgbRed: 0.98, green: 0.62, blue: 0.35, alpha: 1), NSColor(srgbRed: 0.80, green: 0.25, blue: 0.50, alpha: 1),
                             NSColor(srgbRed: 0.24, green: 0.15, blue: 0.47, alpha: 1)])?.draw(in: rect, angle: -70)
         NSColor(srgbRed: 1, green: 0.90, blue: 0.70, alpha: 0.95).setFill()
@@ -167,7 +167,7 @@ enum NotchPieceChecks {
         return Scene(left: zones[0], row: StudioPositionedView(views: views, frames: frames, frameProvider: { _ in frames }), right: zones[2], retained: items)
     }
 
-    private static func sampleFiles() -> [NotchShelfItem] {
+    static func sampleFiles() -> [NotchShelfItem] {
         func picture(_ colors: [NSColor], _ size: NSSize) -> Data {
             let image = NSImage(size: size, flipped: false) { NSGradient(colors: colors)?.draw(in: $0, angle: 50); return true }
             return NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
@@ -214,7 +214,7 @@ enum NotchPieceChecks {
         return bitmap
     }
 
-    private static func withPanel(_ body: (StudioSimulator) -> Void) {
+    static func withPanel(_ body: (StudioSimulator) -> Void) {
         _ = NSApplication.shared
         let defaults = UserDefaults.standard
         let keys = ["nz.caylum.touchbarstudio.notchLook", "nz.caylum.touchbarstudio.simulatorNotchStyle", "nz.caylum.touchbarstudio.simulatorTrigger", "studio.simulatorWidth"]
@@ -255,6 +255,7 @@ enum NotchPieceChecks {
         checkHeight()
         checkPlacement()
         checkShelfStaysOpen()
+        checkGlass()
 
         withPanel { panel in
             for look in [NotchLook.dials, .blocks] {
@@ -343,6 +344,152 @@ enum NotchPieceChecks {
             withExtendedLifetime(scene.retained) {}
         }
         print("PASS: notch pieces share room, keep tiles apart and below the menu bar, pass clicks through and hand widgets back to Classic.")
+    }
+
+    /// Liquid Glass: Control Center's widths, what gives way first, nothing half height, the marks
+    /// of the other looks left alone, carrying and adding, no glass while closed, and its slider.
+    private static func checkGlass() {
+        checkGlassSlider()
+        let grid: Set<CGFloat> = [64, 140, 216, 292]
+        for kind in [readout(.battery, .gauge(value: "82", progress: 0.82)), readout(.darkMode, .toggle(isOn: true)), readout(.dnd, .toggle(isOn: false)),
+                     readout(.music(interval: 5, disableMarquee: false), .media(title: "Moon Harbor", artist: "The Paper Lanterns", artwork: nil, progress: 0.4, isPlaying: true)),
+                     readout(.timeButton(formatTemplate: "HH:mm", timeZone: nil, locale: nil), .value("10:24")), readout(.staticButton(title: "Standup Notes"), .action)] {
+            let size = NotchTile.size(of: kind, look: .glass)
+            precondition(!size.isMini && grid.contains(size.ideal) && size.steps.allSatisfy { grid.contains($0.width) }, "Off the grid: \(kind.name) \(size)")
+        }
+        let layout = [widget("battery", "battery"), widget("darkMode", "dark", nil, ["notchTall": true]), widget("sleep", "sleep", nil, ["notchAlone": true]),
+                      widget("staticButton", "words", nil, ["title": "Standup Notes"]), widget("notchPin", "pin", "leftWing"), widget("notchAirDrop", "airdrop", "rightWing")]
+        withStudio(layout, look: .glass) { controller, panel in checkGlass(controller, panel, layout: layout, grid: grid) }
+    }
+
+    private static func checkGlassSlider() {
+        for (raw, expected) in [(0 as Any, 0.0), (0.5, 0.5), (1, 1.0)] {
+            let parsed = NotchGlass.amount(from: raw)
+            precondition(parsed.valid && parsed.value == expected, "\(raw)")
+        }
+        precondition(NotchGlass.amount(from: NSNull()).valid && NotchGlass.amount(from: NSNull()).value == nil)
+        for raw in [-0.1, 1.01, true, "0.5", [0.5]] as [Any] { precondition(!NotchGlass.amount(from: raw).valid, "\(raw)") }
+        let saved = AppSettings.glassAmount
+        var changes = 0
+        let observer = NotificationCenter.default.addObserver(forName: NotchGlass.amountChanged, object: nil, queue: nil) { _ in changes += 1 }
+        defer {
+            NotificationCenter.default.removeObserver(observer)
+            AppSettings.glassAmount = saved
+            NotchGlass.applyAmount()
+        }
+        AppSettings.glassAmount = 0.75
+        NotchGlass.applyAmount()
+        precondition(NotchGlass.amount == 0.75 && UserDefaults.standard.double(forKey: "NSGlassTintAmount") == 0.75 && changes == 1, "A change applies at once")
+        AppSettings.glassAmount = nil
+        NotchGlass.applyAmount()
+        precondition(NotchGlass.amount == NotchGlass.systemAmount && changes == 2, "Without a choice it follows macOS")
+    }
+
+    private static func checkGlass(_ controller: TouchBarController, _ panel: StudioSimulator, layout: [[String: Any]], grid: Set<CGFloat>) {
+        let pieces = panel.pieces
+        let ids = layout.map { $0["studioId"] as! String }
+        func glasses(_ view: NSView) -> [NotchGlassView] { (view as? NotchGlassView).map { [$0] } ?? view.subviews.flatMap(glasses) }
+        func view(_ id: String) -> NSView { controller.itemView(forStudioId: id)! }
+        func blurs(_ view: NSView) -> [NSView] { view.subviews.filter { $0 is NotchGlassBlur } }
+        if let blur = NotchGlassBlur() {
+            let under = blurs(pieces)
+            precondition(type(of: blur) == NotchGlassBlur.self && under.count == 1 && pieces.subviews.first === under[0], "One blur, under everything")
+            precondition(under[0].frame.maxY <= pieces.bounds.height - pieces.metrics.menuHeight, "Never over the menu bar")
+        }
+        for id in ids {
+            let widget = view(id)
+            precondition(widget.bounds.height == NotchGlass.unit && grid.contains(widget.bounds.width), "\(id) is \(widget.bounds.size)")
+            precondition(glasses(widget).count == 1, "\(id) has one module")
+        }
+        precondition(pieces.shortTiles.values.allSatisfy { !$0 }, "Nothing is half height on glass")
+        precondition(panel.columns == nil, "Studio is told nothing that would change the marks of the other looks")
+        func keeps() -> Bool { view("sleep").notchKeepsPlace }
+        precondition(keeps())
+
+        // Adding one, and dropping it where it is held.
+        var events: [[String: Any]] = []
+        panel.onStudioNotchEvent = { events.append($0) }
+        let new = widget("staticButton", "new", nil, ["title": "New"])
+        let away = NSPoint(x: panel.tileCenter("battery")!.x, y: panel.frame.minY - 400)
+        precondition(panel.pickUp(id: "new", item: new, name: "New", symbol: "star", home: ["zone": "bar"], groups: [], at: away))
+        panel.moveCarry(to: panel.tileCenter("battery")!)
+        precondition(pieces.gap?.zone == 1 && pieces.spotOutline != nil, "A spot opens for it: \(String(describing: pieces.gap))")
+        let drop = panel.tileCenter("battery")!
+        if case .place? = panel.putDown(at: drop) {} else { preconditionFailure("It lands on the notch") }
+        precondition(panel.droppedPayload != nil && panel.droppedPayload?["alone"] == nil, "A drop keeps every mark: \(String(describing: panel.droppedPayload))")
+        precondition(controller.previewEditorLayout([new] + layout, persistent: true))
+        wait(1.1)
+        precondition(view("new").bounds.height == NotchGlass.unit && view("new").alphaValue == 1 && glasses(view("new")).count == 1)
+
+        // Moving one along.
+        func send(_ type: NSEvent.EventType, _ point: NSPoint) {
+            panel.sendEvent(NSEvent.mouseEvent(with: type, location: panel.convertPoint(fromScreen: point), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+        }
+        events = []
+        let start = panel.tileCenter("battery")!
+        send(.leftMouseDown, start)
+        send(.leftMouseDragged, NSPoint(x: start.x + 8, y: start.y))
+        for _ in 0..<12 { send(.leftMouseDragged, NSPoint(x: panel.tileCenter("sleep")!.x + 24, y: start.y)) }
+        precondition(pieces.liftedID == "battery" && panel.tileCenter("sleep")!.x < panel.tileCenter("battery")?.x ?? .infinity)
+        send(.leftMouseUp, NSPoint(x: panel.tileCenter("sleep")!.x + 24, y: start.y))
+        precondition(events.last?["type"] as? String == "move" && (events.last?["target"] as? [String: Any])?["alone"] == nil, "\(events)")
+        wait(1.9)
+
+        // Closed, there is no glass at all, whatever changes meanwhile.
+        panel.setStudioKeepOpen(false)
+        panel.collapseNotch(animated: true)
+        wait(0.8)
+        precondition(glasses(panel.contentView!).isEmpty, "Glass is taken down with the notch: \(glasses(panel.contentView!).map { g in sequence(first: g.superview, next: { $0?.superview }).prefix(6).map { v in "\(type(of: v!))\(v!.isHidden ? "(hidden)" : "")" } }) \(pieces.mode) \(panel.isNotchOpen)")
+        view("dark").needsDisplay = true
+        view("dark").displayIfNeeded()
+        wait(0.2)
+        precondition(glasses(panel.contentView!).isEmpty, "A closed notch puts up no glass")
+        precondition(blurs(pieces).isEmpty, "The blur leaves with the notch")
+        panel.setStudioKeepOpen(true)
+        wait(0.6)
+        precondition(glasses(view("dark")).count == 1)
+
+        // Another look and back: the marks are where they were.
+        AppSettings.notchLook = NotchLook.dials.rawValue
+        panel.applyConfiguration()
+        wait(0.6)
+        precondition(glasses(panel.contentView!).isEmpty && panel.columns != nil && keeps(), "Dials takes the saved marks up again")
+        AppSettings.notchLook = NotchLook.glass.rawValue
+        panel.applyConfiguration()
+        wait(0.6)
+        precondition(glasses(view("dark")).count == 1 && panel.columns == nil && keeps())
+
+        // Fuller than the screen, it rests on whole modules and never shows part of one.
+        precondition(controller.previewEditorLayout((0..<40).map { widget("sleep", "many\($0)") }, persistent: true))
+        wait(1.1)
+        precondition(pieces.middle.isScrollable)
+        for step in [0, 31, 100, 5000, -47] as [CGFloat] {
+            _ = pieces.middle.nudge(by: step)
+            pieces.layoutPieces()
+            let room = pieces.middle.bounds.insetBy(dx: NotchPieceLayout.padding, dy: 0)
+            var seen = 0
+            for tile in pieces.tiles[1] where tile.alphaValue > 0 {
+                let frame = tile.convert(tile.bounds, to: pieces.middle)
+                precondition(frame.minX >= room.minX - 0.5 && frame.maxX <= room.maxX + 0.5, "Cut at \(step): \(frame) in \(room)")
+                seen += 1
+            }
+            precondition(seen > 0 && seen < 40)
+        }
+
+        // Short of room, rows and values give way before sound and music, and the right before the left.
+        func size(_ width: CGFloat, _ steps: [(CGFloat, Int)]) -> NotchTile.Size {
+            var size = NotchTile.Size(ideal: width, minimum: width)
+            size.steps = steps.map { .init(width: $0.0, rank: $0.1) }
+            return size
+        }
+        let groups = [[size(140, [(64, 0)]), size(216, [(140, 5), (64, 6)])], [size(140, [(64, 1)]), size(140, [(64, 0)])], []]
+        for (room, expected) in [(2000, [[140, 216], [140, 140]]), (640, [[140, 216], [140, 64]]), (560, [[64, 216], [140, 64]]),
+                                 (500, [[64, 216], [64, 64]]), (400, [[64, 140], [64, 64]]), (100, [[64, 64], [64, 64]])] as [(CGFloat, [[CGFloat]])] {
+            let widths = NotchPieceLayout.collapse(groups, available: room).prefix(2).map { $0.map(\.ideal) }
+            precondition(widths == expected, "\(room): \(widths)")
+        }
+        print("PASS: Liquid Glass keeps Control Center's grid, gives way in order, leaves the other looks' marks alone and takes its glass down when closed.")
     }
 
     /// Whatever is playing or running, a closed notch shows nothing, lets every click through and has nothing left to do.

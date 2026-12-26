@@ -35,6 +35,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             && launchEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         NSLog("MTMR 2026: App Starting Up...")
         _ = BrimActivityGate.shared
+        NotchGlass.applyAmount()
         if CommandLine.arguments.contains("--show-simulator") {
             AppSettings.enableSimulatorForSessionOnly()
         }

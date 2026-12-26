@@ -960,6 +960,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                 }
             })
             barItem = button
+        case .volume where showsGlassSliders:
+            barItem = VolumeViewController(identifier: identifier, glass: true)
+        case let .brightness(refreshInterval: interval) where showsGlassSliders:
+            barItem = BrightnessViewController(identifier: identifier, refreshInterval: interval, glass: true)
         case .volume:
             let button = CustomButtonTouchBarItem(identifier: identifier, title: "")
             button.image = item.additionalParameters[.image].flatMap { parameter in
@@ -1150,6 +1154,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case volume
         case brightness(refreshInterval: Double)
     }
+
+    /// Liquid Glass shows volume and brightness as Control Center does: the slider itself.
+    private var showsGlassSliders: Bool { NotchGlass.isOn && AppSettings.simulatorEnabled && AppSettings.simulatorMode != "bottom" }
 
     private func presentExpandedNativeSlider(kind: ExpandedSliderKind) {
         guard AppSettings.touchBarEnabled, expandedNativeSliderItem == nil, let currentBar = touchBar else { return }

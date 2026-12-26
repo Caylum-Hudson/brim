@@ -90,6 +90,7 @@ final class NotchMirrorBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
 
         let vc = NotchMirrorPopoverViewController()
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -261,7 +262,8 @@ final class NotchMirrorPopoverViewController: NSViewController {
     override func loadView() {
         containerView.frame = NSRect(x: 0, y: 0, width: 264, height: 198)
         containerView.wantsLayer = true
-        containerView.layer?.backgroundColor = NSColor(white: 0.08, alpha: 1.0).cgColor
+        if NotchGlass.isOn { NotchPopoverStyle.surface(containerView) }
+        else { containerView.layer?.backgroundColor = NSColor(white: 0.08, alpha: 1.0).cgColor }
 
         previewHostView.frame = containerView.bounds.insetBy(dx: 8, dy: 8)
         previewHostView.autoresizingMask = [.width, .height]
@@ -269,7 +271,8 @@ final class NotchMirrorPopoverViewController: NSViewController {
         previewHostView.layer?.cornerRadius = NotchPopoverStyle.groupRadius
         previewHostView.layer?.cornerCurve = .continuous
         previewHostView.layer?.masksToBounds = true
-        previewHostView.layer?.backgroundColor = NSColor(white: 0.04, alpha: 1.0).cgColor
+        // Behind the picture, or behind the words that say why there is none.
+        previewHostView.layer?.backgroundColor = (NotchGlass.isOn ? NSColor(white: 1.0, alpha: 0.07) : NSColor(white: 0.04, alpha: 1.0)).cgColor
         containerView.addSubview(previewHostView)
 
         statusLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
@@ -285,6 +288,11 @@ final class NotchMirrorPopoverViewController: NSViewController {
         settingsButton.isHidden = true
         settingsButton.translatesAutoresizingMaskIntoConstraints = false
         containerView.addSubview(settingsButton)
+        if NotchGlass.isOn {
+            NotchPopoverStyle.styleActionButton(settingsButton, style: .secondary)
+            settingsButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
+            settingsButton.widthAnchor.constraint(equalToConstant: settingsButton.intrinsicContentSize.width + 24).isActive = true
+        }
 
         NSLayoutConstraint.activate([
             statusLabel.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
@@ -553,6 +561,7 @@ final class NotchScratchpadBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
 
         let vc = NotchScratchpadPopoverViewController(defaultsKey: Self.defaultsKey)
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -600,7 +609,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
     private let checklistContainer = NSView()
     private let checklistScrollView = NSScrollView()
     private let checklistStack = NSStackView()
-    private let addItemField = FirstMouseTextField()
+    private let addItemField = FirstMouseTextField.make()
     private let placeholderLabel = ScratchpadPlaceholder(labelWithString: "Type a note. It saves as you go.")
     private var tabButtons: [FirstMouseButton] = []
     private let modeToggleButton = NotchPopoverStyle.makeActionButton(
@@ -694,7 +703,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         let inset = NotchPopoverStyle.contentInset
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 274))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         // Compact pad tabs (1 / 2 / 3)
         let tabStack = NSStackView()
@@ -2109,6 +2118,7 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         )
 
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -2244,13 +2254,13 @@ private final class NotchClipRowView: NSView {
         if isSelected {
             layer?.backgroundColor = NotchPopoverStyle.accent.withAlphaComponent(0.18).cgColor
             layer?.borderWidth = 1
-            layer?.borderColor = NotchPopoverStyle.accent.withAlphaComponent(0.55).cgColor
+            layer?.borderColor = NotchPopoverStyle.outline(NotchPopoverStyle.accent.withAlphaComponent(0.55)).cgColor
         } else if isHovered {
             layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.08).cgColor
             layer?.borderWidth = 0
             layer?.borderColor = NSColor.clear.cgColor
         } else {
-            layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.03).cgColor
+            layer?.backgroundColor = NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0 : 0.03).cgColor
             layer?.borderWidth = 0
             layer?.borderColor = NSColor.clear.cgColor
         }
@@ -2295,7 +2305,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
     private let onClearAll: () -> Void
     private let onRequestClose: () -> Void
 
-    private let searchField = FirstMouseSearchField()
+    private let searchField = FirstMouseSearchField.make()
     private let scrollView = NSScrollView()
     private let listStack = NSStackView()
     private let docView = NotchFlippedView()
@@ -2376,7 +2386,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
             + NotchPopoverStyle.footerHeight
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: chromeHeight + initialListHeight))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         statusBadge.font = NotchPopoverStyle.secondaryFont
         statusBadge.translatesAutoresizingMaskIntoConstraints = false
@@ -3270,7 +3280,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         let height: CGFloat = 144
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         artworkView.translatesAutoresizingMaskIntoConstraints = false
         artworkView.wantsLayer = true
@@ -3296,9 +3306,10 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         playerBadgeView.setContentHuggingPriority(.required, for: .horizontal)
         playerBadgeView.wantsLayer = true
         playerBadgeView.layer?.cornerRadius = 4
-        playerBadgeView.layer?.backgroundColor = NotchPalette.current.rim.withAlphaComponent(0.18).cgColor
+        playerBadgeView.layer?.backgroundColor = NotchPalette.current.rim.withAlphaComponent(NotchGlass.isOn ? 0.12 : 0.18).cgColor
         playerBadgeView.layer?.borderWidth = 0.6
-        playerBadgeView.layer?.borderColor = NotchPalette.current.rim.withAlphaComponent(0.42).cgColor
+        playerBadgeView.layer?.borderColor = NotchPopoverStyle.outline(NotchPalette.current.rim.withAlphaComponent(0.42)).cgColor
+        if NotchGlass.isOn { playerBadgeView.layer?.cornerRadius = 8 }
         playerBadgeView.isHidden = true
 
         playerBadgeLabel.font = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
@@ -3327,6 +3338,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         root.addSubview(durationLabel)
 
         progressSlider.translatesAutoresizingMaskIntoConstraints = false
+        NotchPopoverStyle.dress(progressSlider)
         progressSlider.isContinuous = true
         progressSlider.isEnabled = false
         progressSlider.controlSize = .small
@@ -4087,6 +4099,7 @@ final class NotchMiniMediaBarItem: NSCustomTouchBarItem, NSPopoverDelegate {
         guard view.window != nil else { return }
         let vc = NotchNowPlayingPopoverViewController()
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self

@@ -208,7 +208,30 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         readout.kind = text.contains(where: \.isNumber) ? .value(text) : .action
         if case .action = readout.kind, !text.isEmpty { readout.name = text }
         readout.detail = view.toolTip
+        // The sky, or else where. "Weather" would only repeat the symbol.
+        let place = cachedCoordinate?.label
+        readout.note = hasReading ? condition ?? (place == "Current location" ? nil : place) : nil
         return readout
+    }
+
+    private var condition: String?
+
+    static func condition(forWMOCode code: Int?) -> String? {
+        switch code ?? -1 {
+        case 0: return "Clear"
+        case 1: return "Mostly Clear"
+        case 2: return "Partly Cloudy"
+        case 3: return "Overcast"
+        case 45, 48: return "Fog"
+        case 51...57: return "Drizzle"
+        case 61...65: return "Rain"
+        case 66, 67: return "Freezing Rain"
+        case 71...77: return "Snow"
+        case 80...82: return "Showers"
+        case 85, 86: return "Snow Showers"
+        case 95...99: return "Thunderstorm"
+        default: return nil
+        }
     }
 
     static var environment = WeatherEnvironment()
@@ -474,6 +497,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
             let weatherCode = (current["weather_code"] as? Int) ?? (current["weather_code"] as? Double).map(Int.init)
             let formatted = "\(Int(temperature.rounded()))\(self.unitSymbol)"
             self.hasReading = true
+            self.condition = Self.condition(forWMOCode: weatherCode)
             self.image = Self.symbolImage(named: Self.symbolName(forWMOCode: weatherCode))
             self.title = formatted
             self.view.toolTip = "\(label): \(formatted)"
@@ -608,6 +632,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         if cityNotFound, let cityQuery { content.show("Couldn’t find “\(cityQuery)”.") }
 
         let popover = NSPopover()
+        NotchPopoverStyle.dress(popover)
         popover.behavior = .transient
         popover.appearance = NSAppearance(named: .darkAqua)
         popover.delegate = self
@@ -745,7 +770,7 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
     private static let rowHeight: CGFloat = 28
     private static let rowGap: CGFloat = 2
 
-    let field = FirstMouseTextField()
+    let field = FirstMouseTextField.make()
     private(set) lazy var setButton = NotchPopoverStyle.makeActionButton(title: "Set", style: .primary, target: self, action: #selector(submit))
     private(set) lazy var locationButton = NotchPopoverStyle.makeActionButton(title: "Use My Location", symbolName: "location.fill", style: .secondary, target: self, action: #selector(location))
     private(set) var status = NSTextField(wrappingLabelWithString: "")
@@ -817,6 +842,11 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
             status.widthAnchor.constraint(equalTo: content.widthAnchor),
             locationButton.widthAnchor.constraint(equalTo: content.widthAnchor),
         ])
+        if NotchGlass.isOn {
+            NotchPopoverStyle.surface(root)
+            // The same room under the last button as beside it.
+            content.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -inset).isActive = true
+        }
         view = root
     }
 

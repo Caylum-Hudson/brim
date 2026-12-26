@@ -309,6 +309,7 @@ final class NotchRecentTrayBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
                     self?.popover?.performClose(nil)
                 }
                 let pop = NSPopover()
+                NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
                 pop.animates = true
                 pop.delegate = self
@@ -359,9 +360,9 @@ private final class DraggableRecentRowView: NSView, NSDraggingSource {
         wantsLayer = true
         layer?.cornerRadius = NotchPopoverStyle.groupRadius
         layer?.cornerCurve = .continuous
-        layer?.backgroundColor = NSColor(white: 1.0, alpha: isPinned ? 0.09 : 0.06).cgColor
+        layer?.backgroundColor = NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0 : isPinned ? 0.09 : 0.06).cgColor
         layer?.borderWidth = NotchPopoverStyle.separatorHeight
-        layer?.borderColor = (isPinned ? NotchPopoverStyle.accent.withAlphaComponent(0.42) : NotchPopoverStyle.cardBorderColor).cgColor
+        layer?.borderColor = NotchPopoverStyle.outline(isPinned ? NotchPopoverStyle.accent.withAlphaComponent(0.42) : NotchPopoverStyle.cardBorderColor).cgColor
         setupSubviews()
     }
 
@@ -699,7 +700,7 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
         let height = Self.preferredHeight(forDisplayedCount: initialCount)
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         statusLabel.font = NotchPopoverStyle.secondaryFont
         statusLabel.textColor = NotchPopoverStyle.accent
@@ -2954,6 +2955,7 @@ final class NotchAppVolumeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 }
                 let vc = NotchAppVolumePopoverViewController(master: master, apps: apps, initialNote: initialError)
                 let pop = NSPopover()
+                NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
                 pop.animates = true
                 pop.delegate = self
@@ -3080,7 +3082,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
 
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 320))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         noteButton.bezelStyle = .inline
         noteButton.isBordered = false
@@ -3133,6 +3135,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         masterSlider.target = self
         masterSlider.action = #selector(masterSliderChanged)
         masterSlider.translatesAutoresizingMaskIntoConstraints = false
+        NotchPopoverStyle.dress(masterSlider)
         updateMasterPercentLabel()
 
         masterMuteBtn.bezelStyle = .inline
@@ -3346,6 +3349,31 @@ final class NotchAppVolumePopoverViewController: NSViewController {
                                  to: NSSize(width: Self.popoverWidth, height: ceil(chrome + appsHeightConstraint.constant)))
     }
 
+    /// The word, or on glass a speaker that says the same.
+    private func styleMute(_ button: NSButton, muted: Bool, app: String) {
+        let word = muted ? "Muted" : "Mute"
+        button.title = word
+        NotchPopoverStyle.styleActionButton(button, style: .compact, active: false)
+        if NotchGlass.isOn {
+            button.title = ""
+            button.image = NSImage(systemSymbolName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill", accessibilityDescription: word)?
+                .withSymbolConfiguration(.init(pointSize: 11.5, weight: .medium))
+            button.imagePosition = .imageOnly
+            (button as? FirstMouseButton)?.horizontalPadding = 0
+            button.toolTip = muted ? "Unmute \(app)" : "Mute \(app)"
+            button.setAccessibilityLabel(word)
+        } else if muted {
+            button.contentTintColor = NotchPopoverStyle.destructiveTint
+            button.attributedTitle = NSAttributedString(
+                string: word,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                    .foregroundColor: NotchPopoverStyle.destructiveTint,
+                ]
+            )
+        }
+    }
+
     private func applyVolumeToRow(index idx: Int, volume val: Float, persist: Bool = true) {
         guard apps.indices.contains(idx) else { return }
         let clamped = min(1, max(0, val))
@@ -3354,18 +3382,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         apps[idx].isMuted = nowMuted
         appSliders[idx]?.doubleValue = Double(clamped)
         if let btn = appMuteButtons[idx] {
-            btn.title = nowMuted ? "Muted" : "Mute"
-            NotchPopoverStyle.styleActionButton(btn, style: .compact, active: false)
-            if nowMuted {
-                btn.contentTintColor = NotchPopoverStyle.destructiveTint
-                btn.attributedTitle = NSAttributedString(
-                    string: "Muted",
-                    attributes: [
-                        .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-                        .foregroundColor: NotchPopoverStyle.destructiveTint,
-                    ]
-                )
-            }
+            styleMute(btn, muted: nowMuted, app: apps[idx].name)
         }
         AppAudioMixerEngine.shared.setAppVolume(apps[idx], volume: clamped, persist: persist, hostPopover: hostPopover) { [weak self] errMsg in
             self?.setNote(errMsg)
@@ -3480,23 +3497,14 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         label.translatesAutoresizingMaskIntoConstraints = false
 
         let muteBtn = NotchPopoverStyle.makeActionButton(
-            title: app.isMuted ? "Muted" : "Mute",
+            title: "Mute",
             style: .compact,
             target: self,
             action: #selector(handleAppMute(_:))
         )
         muteBtn.tag = index
-        if app.isMuted {
-            muteBtn.contentTintColor = NotchPopoverStyle.destructiveTint
-            muteBtn.attributedTitle = NSAttributedString(
-                string: "Muted",
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-                    .foregroundColor: NotchPopoverStyle.destructiveTint,
-                ]
-            )
-        }
-        muteBtn.horizontalPadding = 6
+        styleMute(muteBtn, muted: app.isMuted, app: app.name)
+        muteBtn.horizontalPadding = NotchGlass.isOn ? 0 : 6
         muteBtn.buttonHeight = NotchPopoverStyle.compactButtonHeight
         appMuteButtons[index] = muteBtn
 
@@ -3516,7 +3524,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
 
             muteBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -6),
             muteBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            muteBtn.widthAnchor.constraint(equalToConstant: 50),
+            muteBtn.widthAnchor.constraint(equalToConstant: NotchGlass.isOn ? 28 : 50),
         ])
 
         if app.supportsVolumeSlider {
@@ -3524,6 +3532,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             slider.isContinuous = true
             slider.tag = index
             slider.translatesAutoresizingMaskIntoConstraints = false
+            NotchPopoverStyle.dress(slider)
             appSliders[index] = slider
             row.addSubview(slider)
             NSLayoutConstraint.activate([
@@ -3535,12 +3544,12 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             let pill = PowerCapsuleView()
             pill.wantsLayer = true
             let tint = app.isMuted ? NotchPopoverStyle.destructiveTint : NotchPopoverStyle.accent
-            pill.layer?.backgroundColor = tint.withAlphaComponent(0.16).cgColor
+            pill.layer?.backgroundColor = tint.withAlphaComponent(NotchGlass.isOn ? 0 : 0.16).cgColor
             pill.translatesAutoresizingMaskIntoConstraints = false
 
             let playing = NSTextField(labelWithString: app.isMuted ? "Silenced" : "Playing")
             playing.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-            playing.textColor = tint
+            playing.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : tint
             playing.translatesAutoresizingMaskIntoConstraints = false
             pill.addSubview(playing)
             row.addSubview(pill)
@@ -3657,18 +3666,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         let nowMuted = val <= 0.005
         apps[idx].isMuted = nowMuted
         if let btn = appMuteButtons[idx] {
-            btn.title = nowMuted ? "Muted" : "Mute"
-            NotchPopoverStyle.styleActionButton(btn, style: .compact, active: false)
-            if nowMuted {
-                btn.contentTintColor = NotchPopoverStyle.destructiveTint
-                btn.attributedTitle = NSAttributedString(
-                    string: "Muted",
-                    attributes: [
-                        .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-                        .foregroundColor: NotchPopoverStyle.destructiveTint,
-                    ]
-                )
-            }
+            styleMute(btn, muted: nowMuted, app: apps[idx].name)
         }
         AppAudioMixerEngine.shared.setAppVolume(apps[idx], volume: val, hostPopover: hostPopover) { [weak self] errMsg in
             guard let self else { return }
@@ -3683,18 +3681,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             guard let self, self.apps.indices.contains(idx) else { return }
             self.apps[idx].isMuted = nowMuted
             self.apps[idx].volume = newVol
-            sender.title = nowMuted ? "Muted" : "Mute"
-            NotchPopoverStyle.styleActionButton(sender, style: .compact, active: false)
-            if nowMuted {
-                sender.contentTintColor = NotchPopoverStyle.destructiveTint
-                sender.attributedTitle = NSAttributedString(
-                    string: "Muted",
-                    attributes: [
-                        .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-                        .foregroundColor: NotchPopoverStyle.destructiveTint,
-                    ]
-                )
-            }
+            styleMute(sender, muted: nowMuted, app: apps[idx].name)
             self.appSliders[idx]?.doubleValue = Double(newVol)
             self.setNote(errMsg)
         }
@@ -4125,6 +4112,7 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             }
         )
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -4237,7 +4225,7 @@ final class KeepAwakePopoverViewController: NSViewController {
         let initialHeight = computeHeight()
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: initialHeight))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         let subtitle: String?
         if isActive {
@@ -4289,7 +4277,7 @@ final class KeepAwakePopoverViewController: NSViewController {
         if let statusMessage, !isActive {
             let note = NSTextField(labelWithString: statusMessage)
             note.font = NotchPopoverStyle.secondaryFont
-            note.textColor = .systemOrange
+            note.textColor = NotchPopoverStyle.state(.systemOrange)
             note.lineBreakMode = .byTruncatingTail
             stack.addArrangedSubview(note)
             note.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -4423,7 +4411,7 @@ final class KeepAwakePopoverViewController: NSViewController {
         btn.hoverBackgroundColor = isSelected ? NotchPopoverStyle.accent.withAlphaComponent(0.28) : NotchPopoverStyle.surfaceHoverFill
         btn.pressedBackgroundColor = isSelected ? NotchPopoverStyle.accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.16)
         btn.restingBorderColor = isSelected ? NotchPopoverStyle.selectedStroke : .clear
-        btn.hoverBorderColor = isSelected ? NotchPopoverStyle.accent : .clear
+        btn.hoverBorderColor = isSelected ? NotchPopoverStyle.outline(NotchPopoverStyle.accent) : .clear
         btn.translatesAutoresizingMaskIntoConstraints = false
         btn.heightAnchor.constraint(equalToConstant: Self.durationRowHeight).isActive = true
         btn.setAccessibilityLabel(isSelected ? "\(title), selected" : title)
@@ -4570,16 +4558,16 @@ struct SystemHealthSnapshot {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal:
             thermalLabel = "Normal"
-            thermalColor = .systemGreen
+            thermalColor = NotchPopoverStyle.state(.systemGreen)
         case .fair:
             thermalLabel = "Warm"
-            thermalColor = .systemYellow
+            thermalColor = NotchPopoverStyle.state(.systemYellow)
         case .serious:
             thermalLabel = "Hot"
-            thermalColor = .systemOrange
+            thermalColor = NotchPopoverStyle.state(.systemOrange)
         case .critical:
             thermalLabel = "Very Hot"
-            thermalColor = .systemRed
+            thermalColor = NotchPopoverStyle.state(.systemRed)
         @unknown default:
             thermalLabel = "Unknown"
             thermalColor = NSColor(white: 1.0, alpha: 0.6)
@@ -4601,17 +4589,17 @@ struct SystemHealthSnapshot {
             let usedRatio = used / total
             if usedRatio >= 0.88 {
                 memoryLabel = "High"
-                memoryColor = .systemRed
+                memoryColor = NotchPopoverStyle.state(.systemRed)
             } else if usedRatio >= 0.72 {
                 memoryLabel = "Elevated"
-                memoryColor = .systemYellow
+                memoryColor = NotchPopoverStyle.state(.systemYellow)
             } else {
                 memoryLabel = "Normal"
-                memoryColor = .systemGreen
+                memoryColor = NotchPopoverStyle.state(.systemGreen)
             }
         } else {
             memoryLabel = "Normal"
-            memoryColor = .systemGreen
+            memoryColor = NotchPopoverStyle.state(.systemGreen)
         }
 
         return SystemHealthSnapshot(
@@ -5050,6 +5038,7 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
             }
         )
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -5240,7 +5229,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
         let height = totalHeight(for: initialListHeight)
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         let header = NotchPopoverStyle.makeHeader(
             title: "CPU Guard",
@@ -5420,7 +5409,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
             row.layer?.cornerCurve = .continuous
             row.layer?.backgroundColor = NotchPopoverStyle.surfaceFill.cgColor
             row.layer?.borderWidth = NotchPopoverStyle.separatorHeight
-            row.layer?.borderColor = (item.isSustainedSpike ? NSColor.systemOrange.withAlphaComponent(0.35) : NotchPopoverStyle.cardBorderColor).cgColor
+            row.layer?.borderColor = NotchPopoverStyle.outline(item.isSustainedSpike ? NSColor.systemOrange.withAlphaComponent(0.35) : NotchPopoverStyle.cardBorderColor).cgColor
             row.heightAnchor.constraint(equalToConstant: isStillRunning ? 48 : 36).isActive = true
 
             let iconView = NSImageView()
@@ -5439,11 +5428,11 @@ final class RunawayAppsPopoverViewController: NSViewController {
             energyPill.wantsLayer = true
             energyPill.layer?.cornerRadius = NotchPopoverStyle.microRadius
             energyPill.layer?.cornerCurve = .continuous
-            energyPill.layer?.backgroundColor = item.energyImpact.color.withAlphaComponent(0.16).cgColor
+            energyPill.layer?.backgroundColor = item.energyImpact.color.withAlphaComponent(NotchGlass.isOn ? 0 : 0.16).cgColor
             energyPill.translatesAutoresizingMaskIntoConstraints = false
             let energyLabel = NSTextField(labelWithString: item.energyImpact.rawValue)
             energyLabel.font = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
-            energyLabel.textColor = item.energyImpact.color
+            energyLabel.textColor = NotchPopoverStyle.state(item.energyImpact.color)
             energyLabel.alignment = .center
             energyLabel.translatesAutoresizingMaskIntoConstraints = false
             energyPill.addSubview(energyLabel)
@@ -5456,7 +5445,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
 
             let pct = NSTextField(labelWithString: String(format: "%.0f%%", item.cpuPercent))
             pct.font = NotchPopoverStyle.monoMetricFont
-            pct.textColor = item.isSustainedSpike ? NSColor.systemOrange : NotchPopoverStyle.accent
+            pct.textColor = item.isSustainedSpike ? NotchPopoverStyle.state(.systemOrange) : NotchPopoverStyle.accent
             pct.alignment = .right
             pct.translatesAutoresizingMaskIntoConstraints = false
 

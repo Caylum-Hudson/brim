@@ -122,7 +122,15 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         }
     }
 
+    /// Where the pop-up hangs when another widget asks for it, such as the sound module.
+    private weak var anchor: NSView?
+    func togglePopover(from button: NSView) {
+        anchor = button
+        togglePopover()
+    }
+
     private func togglePopover() {
+        let view = anchor ?? self.view
         pickerGeneration &+= 1
         if let popover, popover.isShown {
             popover.performClose(nil)
@@ -130,6 +138,7 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         }
         guard view.window != nil, (view.window as? StudioSimulator)?.isNotchOpen != false else { return }
         let gen = pickerGeneration
+
         NotchPopoverRegistry.shared.beginPendingPopover()
 
         Self.audioQueue.async {
@@ -139,8 +148,8 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 defer { NotchPopoverRegistry.shared.endPendingPopover() }
                 guard let self,
                       self.pickerGeneration == gen,
-                      self.view.window != nil,
-                      (self.view.window as? StudioSimulator)?.isNotchOpen != false else { return }
+                      view.window != nil,
+                      (view.window as? StudioSimulator)?.isNotchOpen != false else { return }
                 if let existing = self.popover {
                     NotchPopoverRegistry.shared.unregister(existing)
                     existing.delegate = nil
@@ -159,13 +168,14 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                     }
                 )
                 let pop = NSPopover()
+                NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
                 pop.animates = true
                 pop.delegate = self
                 pop.appearance = NSAppearance(named: .darkAqua)
                 pop.contentViewController = vc
                 self.popover = pop
-                pop.show(relativeTo: self.view.bounds, of: self.view, preferredEdge: .minY)
+                pop.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
                 NotchPopoverRegistry.shared.register(pop, activity: .quickPopover)
             }
         }
@@ -566,7 +576,7 @@ final class AudioOutputPickerViewController: NSViewController {
         let totalHeight = NotchPopoverStyle.headerHeight + inset + contentHeight + inset
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: totalHeight))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
         root.addSubview(header)
 
         NSLayoutConstraint.activate([
@@ -654,7 +664,7 @@ final class AudioOutputPickerViewController: NSViewController {
         btn.hoverBackgroundColor = isActive ? NotchPopoverStyle.accent.withAlphaComponent(0.28) : NotchPopoverStyle.surfaceHoverFill
         btn.pressedBackgroundColor = isActive ? NotchPopoverStyle.accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
         btn.restingBorderColor = isActive ? NotchPopoverStyle.selectedStroke : .clear
-        btn.hoverBorderColor = isActive ? NotchPopoverStyle.accent : .clear
+        btn.hoverBorderColor = isActive ? NotchPopoverStyle.outline(NotchPopoverStyle.accent) : .clear
         btn.translatesAutoresizingMaskIntoConstraints = false
         btn.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
         btn.setAccessibilityLabel(isActive ? "\(device.name), selected" : device.name)
@@ -723,7 +733,7 @@ final class AudioOutputPickerViewController: NSViewController {
                 pill.wantsLayer = true
                 pill.layer?.backgroundColor = alertColor.withAlphaComponent(0.20).cgColor
                 pill.layer?.borderWidth = NotchPopoverStyle.separatorHeight
-                pill.layer?.borderColor = alertColor.withAlphaComponent(0.42).cgColor
+                pill.layer?.borderColor = NotchPopoverStyle.outline(alertColor.withAlphaComponent(0.42)).cgColor
                 pill.translatesAutoresizingMaskIntoConstraints = false
 
                 let label = NSTextField(labelWithString: "\(battery) Low")

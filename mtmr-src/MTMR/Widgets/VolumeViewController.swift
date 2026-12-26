@@ -9,13 +9,17 @@ class VolumeViewController: NSCustomTouchBarItem {
     private var routeListener: AudioObjectPropertyListenerBlock?
     private var volumeListener: AudioObjectPropertyListenerBlock?
 
-    init(identifier: NSTouchBarItem.Identifier, image: NSImage? = nil) {
+    init(identifier: NSTouchBarItem.Identifier, image: NSImage? = nil, glass: Bool = false) {
         super.init(identifier: identifier)
 
         if image == nil {
             sliderItem = CustomSlider()
         } else {
             sliderItem = CustomSlider(knob: image!)
+        }
+        if glass {
+            sliderItem.makeGlass(.volume)
+            sliderItem.setAccessibilityLabel("Volume")
         }
         sliderItem.target = self
         sliderItem.action = #selector(VolumeViewController.sliderValueChanged(_:))

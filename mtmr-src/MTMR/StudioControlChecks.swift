@@ -1341,7 +1341,7 @@ enum StudioControlChecks {
         let handler = AppSchemeHandler(webRoot: directory, store: StudioStore(directory: directory))
         let defaults = UserDefaults.standard
         let prefix = "nz.caylum.touchbarstudio."
-        let keys = ["simulatorMode", "simulatorNotchStyle", "notchLook", "simulatorTrigger", "simulatorHotkey",
+        let keys = ["simulatorMode", "simulatorNotchStyle", "notchLook", "glassAmount", "simulatorTrigger", "simulatorHotkey",
                     "simulatorHideAfterTap", "simulatorHideInFullScreen"].map { prefix + $0 }
         let saved = keys.map { defaults.object(forKey: $0) }
         let controller = TouchBarController.shared
@@ -1357,7 +1357,8 @@ enum StudioControlChecks {
             "enabled": [true],
             "mode": ["bottom", "notch"],
             "notchStyle": ["pill", "auto", "notch"],
-            "notchLook": ["blocks", "classic", "dials"],
+            "notchLook": ["blocks", "classic", "glass", "dials"],
+            "glassAmount": [0, 0.5, 1, NSNull()],
             "trigger": ["hover", "hotkey", "click"],
             "hotkey": ["optionShiftT", "optionSpace", "controlSpace", "commandShiftB", "off"],
             "hideAfterTap": [true, false],
@@ -1374,7 +1375,7 @@ enum StudioControlChecks {
         precondition(send(handler, "simulator", ["notchColour": "red"]).status == 400, "An unknown option is still refused")
 
         controller.createAndUpdatePreset(newJsonItems: Data(#"[{"type":"darkMode"},{"type":"timeButton"}]"#.utf8).barItemDefinitions()!)
-        for look in [NotchLook.blocks, .classic, .dials] {
+        for look in [NotchLook.blocks, .classic, .glass, .dials] {
             let reply = send(handler, "simulator", ["notchLook": look.rawValue])
             precondition(reply.status == 200 && reply.json["notchLook"] as? String == look.rawValue, "The reply keeps \(look)")
             precondition(NotchLook.current == look)
@@ -1388,7 +1389,7 @@ enum StudioControlChecks {
             precondition(panel.isNotchOpen && panel.showsTiles == look.isPieces && !views.isEmpty && views.allSatisfy { $0.window === panel },
                          "The notch opens and draws \(look)")
         }
-        print("PASS: /api/simulator accepts all \(values.count) options the editor sends; Dials, Color Blocks and Classic each apply, redraw, persist and read back.")
+        print("PASS: /api/simulator accepts all \(values.count) options the editor sends; Dials, Color Blocks, Classic and Liquid Glass each apply, redraw, persist and read back.")
     }
 
     /// Escape, sent as a real key through the open notch's own monitor. The pop-ups stand in

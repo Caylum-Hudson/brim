@@ -34,11 +34,15 @@ class BrightnessViewController: NSCustomTouchBarItem {
     private var lowPowerSkipTick = false
     var currentBrightness: Float? { readBrightness() }
 
-    init(identifier: NSTouchBarItem.Identifier, refreshInterval: Double, image: NSImage? = nil) {
+    init(identifier: NSTouchBarItem.Identifier, refreshInterval: Double, image: NSImage? = nil, glass: Bool = false) {
         self.refreshInterval = refreshInterval
         super.init(identifier: identifier)
 
         sliderItem = image.map(CustomSlider.init(knob:)) ?? CustomSlider()
+        if glass {
+            sliderItem.makeGlass(.brightness)
+            sliderItem.setAccessibilityLabel("Brightness")
+        }
         sliderItem.target = self
         sliderItem.action = #selector(sliderValueChanged(_:))
         sliderItem.minValue = 0.0

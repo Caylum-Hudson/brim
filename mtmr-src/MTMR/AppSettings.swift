@@ -64,6 +64,15 @@ struct AppSettings {
     @UserDefault(key: "nz.caylum.touchbarstudio.notchLook", defaultValue: "dials")
     static var notchLook: String
 
+    /// How much Liquid Glass is dimmed, from 0 (clear) to 1. Nil follows macOS. See `NotchGlass`.
+    static var glassAmount: Double? {
+        get { (UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.glassAmount") as? NSNumber)?.doubleValue }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue, forKey: "nz.caylum.touchbarstudio.glassAmount") }
+            else { UserDefaults.standard.removeObject(forKey: "nz.caylum.touchbarstudio.glassAmount") }
+        }
+    }
+
     @UserDefault(key: "nz.caylum.touchbarstudio.simulatorTrigger", defaultValue: "hover")
     static var simulatorTrigger: String
 

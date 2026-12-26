@@ -1348,6 +1348,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         )
 
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -1464,7 +1465,7 @@ final class MeetingModePopoverViewController: NSViewController {
         let inset = NotchPopoverStyle.contentInset
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 320))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         let header = NotchPopoverStyle.makeHeader(
             title: "Meeting Mode",
@@ -1472,9 +1473,9 @@ final class MeetingModePopoverViewController: NSViewController {
         )
 
         // 0. Direct Join Banner (concentric 14pt card + 6pt button at 8pt inset)
-        joinBannerCard.layer?.backgroundColor = meetingAccent.withAlphaComponent(0.16).cgColor
+        joinBannerCard.layer?.backgroundColor = meetingAccent.withAlphaComponent(NotchGlass.isOn ? 0.07 : 0.16).cgColor
         joinBannerCard.layer?.borderWidth = 1.0
-        joinBannerCard.layer?.borderColor = meetingAccent.withAlphaComponent(0.55).cgColor
+        joinBannerCard.layer?.borderColor = NotchPopoverStyle.outline(meetingAccent.withAlphaComponent(0.55)).cgColor
         joinBannerCard.isHidden = true
 
         joinBannerTitle.font = NotchPopoverStyle.bodyMediumFont
@@ -1483,24 +1484,24 @@ final class MeetingModePopoverViewController: NSViewController {
         joinBannerTitle.translatesAutoresizingMaskIntoConstraints = false
 
         joinBannerSubtitle.font = NotchPopoverStyle.secondaryFont
-        joinBannerSubtitle.textColor = meetingAccent
+        joinBannerSubtitle.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : meetingAccent
         joinBannerSubtitle.translatesAutoresizingMaskIntoConstraints = false
 
         joinBannerButton.target = self
         joinBannerButton.action = #selector(joinBannerTapped)
         joinBannerButton.layer?.cornerRadius = NotchPopoverStyle.compactRadius
         joinBannerButton.layer?.cornerCurve = .continuous
-        joinBannerButton.layer?.backgroundColor = meetingAccent.cgColor
+        joinBannerButton.layer?.backgroundColor = NotchPopoverStyle.prominent.cgColor
         joinBannerButton.layer?.borderWidth = 0
-        joinBannerButton.restingBackgroundColor = meetingAccent
-        joinBannerButton.hoverBackgroundColor = meetingAccent.withAlphaComponent(0.88)
-        joinBannerButton.pressedBackgroundColor = meetingAccent.withAlphaComponent(0.76)
+        joinBannerButton.restingBackgroundColor = NotchPopoverStyle.prominent
+        joinBannerButton.hoverBackgroundColor = NotchPopoverStyle.prominent.withAlphaComponent(0.88)
+        joinBannerButton.pressedBackgroundColor = NotchPopoverStyle.prominent.withAlphaComponent(0.76)
         joinBannerButton.restingBorderColor = .clear
         joinBannerButton.hoverBorderColor = .clear
         joinBannerButton.attributedTitle = NSAttributedString(
             string: "Join",
             attributes: [
-                .foregroundColor: NSColor.black,
+                .foregroundColor: NotchGlass.isOn ? NotchGlass.onAccent : NSColor.black,
                 .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
             ]
         )
@@ -1610,7 +1611,7 @@ final class MeetingModePopoverViewController: NSViewController {
         let sectionDivider = NotchPopoverStyle.makeDivider()
 
         // 3. Up Next Meetings Section
-        let upNextHeader = NSTextField(labelWithString: "UP NEXT")
+        let upNextHeader = NSTextField(labelWithString: NotchGlass.isOn ? "Up Next" : "UP NEXT")
         upNextHeader.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
         upNextHeader.textColor = NotchPopoverStyle.mutedHintText
         upNextHeader.translatesAutoresizingMaskIntoConstraints = false
@@ -1621,7 +1622,7 @@ final class MeetingModePopoverViewController: NSViewController {
         meetingsStack.translatesAutoresizingMaskIntoConstraints = false
 
         calendarHintLabel.font = NotchPopoverStyle.secondaryFont
-        calendarHintLabel.textColor = NSColor.systemOrange
+        calendarHintLabel.textColor = NotchPopoverStyle.state(.systemOrange)
         calendarHintLabel.preferredMaxLayoutWidth = width - inset * 2
         calendarHintLabel.isHidden = true
         calendarHintLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -1629,7 +1630,7 @@ final class MeetingModePopoverViewController: NSViewController {
         setUpSettingsButton(calendarSettingsButton, #selector(openCalendarSettings), "Open Calendar privacy settings")
 
         mediaHintLabel.font = NotchPopoverStyle.secondaryFont
-        mediaHintLabel.textColor = NSColor.systemOrange
+        mediaHintLabel.textColor = NotchPopoverStyle.state(.systemOrange)
         mediaHintLabel.preferredMaxLayoutWidth = width - inset * 2
         mediaHintLabel.isHidden = true
         setUpSettingsButton(mediaSettingsButton, #selector(openAutomationSettings), "Open Automation privacy settings")
@@ -1860,7 +1861,7 @@ final class MeetingModePopoverViewController: NSViewController {
         } else if !activeParts.isEmpty {
             hardwareDot.layer?.backgroundColor = NSColor.systemGreen.cgColor
             hardwareStatusLabel.stringValue = activeParts.joined(separator: " · ")
-            hardwareStatusLabel.textColor = NSColor.systemGreen
+            hardwareStatusLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NSColor.systemGreen
             micMuteButton.title = "Mute"
             NotchPopoverStyle.styleActionButton(micMuteButton, style: .compact)
         } else {
@@ -1885,7 +1886,7 @@ final class MeetingModePopoverViewController: NSViewController {
         }
         if let safeModeProblem {
             safeModeDetailLabel.stringValue = safeModeProblem
-            safeModeDetailLabel.textColor = NSColor.systemOrange
+            safeModeDetailLabel.textColor = NotchPopoverStyle.state(.systemOrange)
         }
         fitSafeCard()
         showMediaHint()
@@ -1954,6 +1955,8 @@ final class MeetingModePopoverViewController: NSViewController {
         fmt.dateFormat = "HH:mm"
         for (idx, meeting) in meetings.prefix(3).enumerated() {
             let row = makeCard()
+            // The next meeting keeps one faint fill, unless the banner above already has it.
+            if NotchGlass.isOn, idx == 0, joinBannerCard.isHidden { row.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor }
             let dot = NSView()
             dot.wantsLayer = true
             dot.layer?.cornerRadius = 3

@@ -39,6 +39,63 @@
 [data-look=classic].has-icons .mini-piece { border-radius: 0; box-shadow: none; }
 [data-look=classic].has-icons .mini-left { border-radius: 0 0 0 3.8cqw; background: linear-gradient(90deg, var(--piece-left-1), #05090a); }
 [data-look=classic].has-icons .mini-right { border-radius: 0 0 3.8cqw; background: linear-gradient(90deg, #05090a, var(--piece-right-2)); }
+/* Liquid Glass: one row of separate bubbles and no container, over a soft wallpaper.
+   Their fill is the real notch's in every palette: grey that lets the color through when clear,
+   about 86 over white and 32 over black, and nearly black (31) when tinted. */
+[data-palette] {
+  --wall: radial-gradient(24% 70% at 8% 26%, #2fd6b4, transparent), radial-gradient(23% 66% at 29% 8%, #2f7df0, transparent), radial-gradient(21% 64% at 48% 30%, #7a62e6, transparent),
+    radial-gradient(24% 68% at 68% 10%, #25b7d8, transparent), radial-gradient(25% 74% at 91% 28%, #4d6ff0, transparent);
+}
+[data-palette=iris] {
+  --wall: radial-gradient(24% 70% at 8% 26%, #c05cf0, transparent), radial-gradient(23% 66% at 29% 8%, #5a63f0, transparent), radial-gradient(21% 64% at 48% 30%, #ec6aa8, transparent),
+    radial-gradient(24% 68% at 68% 10%, #8a58e8, transparent), radial-gradient(25% 74% at 91% 28%, #3f8ae8, transparent);
+}
+[data-palette=daybreak] {
+  --wall: radial-gradient(24% 70% at 8% 26%, #ffa45c, transparent), radial-gradient(23% 66% at 29% 8%, #ffd270, transparent), radial-gradient(21% 64% at 48% 30%, #f57f9c, transparent),
+    radial-gradient(24% 68% at 68% 10%, #ffb08a, transparent), radial-gradient(25% 74% at 91% 28%, #b99cf0, transparent);
+}
+/* Each picture is its own blending group, so the glass blends with its wallpaper and nothing further back. */
+.scene:has(> .mini-notch[data-look=glass]) { isolation: isolate; background: var(--wall), var(--scene); }
+.mini-notch[data-look=glass] { --u: min(11cqw, var(--fit, 94cqw) / var(--units)); }
+.mini-notch[data-look=glass] .mini-pieces { gap: calc(var(--u) * .375); margin-top: 2.4cqw; padding: 0; }
+.mini-notch[data-look=glass] .mini-piece { flex: none; gap: calc(var(--u) * .1875); padding: 0; overflow: visible; background: none; box-shadow: none; }
+.mini-notch[data-look=glass] .mini-piece i {
+  position: relative; display: flex; flex: none; box-sizing: border-box; align-items: center; justify-content: center; width: var(--u); height: var(--u); border-radius: 99px; color: #fff; --cut: #2e2e2e;
+  background: rgb(23 23 23 / calc(var(--tint, 0) * .87));
+  box-shadow: 0 calc(var(--u) * .12) calc(var(--u) * .36) rgb(0 0 0 / .24);
+}
+/* The clear glass sets the brightness and keeps the color behind it. The tint lies over it. */
+.mini-notch[data-look=glass] .mini-piece i:not(.mini-gap)::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: rgb(38 38 38 / .78); mix-blend-mode: luminosity; }
+/* A bright hairline along the top and bottom that fades out at the sides. */
+.mini-notch[data-look=glass] .mini-piece i:not(.mini-gap)::after {
+  content: ""; position: absolute; inset: 0; padding: max(.5px, calc(var(--u) * .05)); border-radius: inherit; pointer-events: none;
+  background: linear-gradient(rgb(255 255 255 / calc(.95 - var(--tint, 0) * .55)), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / 0) 64%, rgb(255 255 255 / calc(.7 - var(--tint, 0) * .45)));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.mini-notch[data-look=glass] .mini-piece i:not([data-shape=circle], .mini-gap) { justify-content: flex-start; gap: calc(var(--u) * .16); padding: 0 calc(var(--u) * .16); }
+.mini-notch[data-look=glass] .mini-piece i:is([data-shape=timer], [data-shape=capsule], [data-shape=label], [data-shape=files]) { width: calc(var(--u) * 2.1875); }
+.mini-notch[data-look=glass] .mini-piece i[data-shape=player] { width: calc(var(--u) * 3.375); }
+.mini-notch[data-look=glass] b { display: grid; flex: none; place-items: center; width: calc(var(--u) * .68); height: calc(var(--u) * .68); border-radius: 50%; background: rgb(255 255 255 / .18); }
+/* A running timer's circle is white, with its glyph in the Mac's accent color. */
+.mini-notch[data-look=glass] [data-shape=timer] b { background: #fff; color: var(--mac-accent, var(--a)); --cut: #fff; }
+@supports (color: AccentColor) { .mini-notch[data-look=glass] [data-shape=timer] b { color: var(--mac-accent, AccentColor); } }
+.mini-notch[data-look=glass] [data-shape=player] b { border-radius: 26%; background: linear-gradient(140deg, #ffb38a, #c24f86 55%, #4c4fb0); }
+.mini-notch[data-look=glass] s { display: flex; flex: 1; flex-direction: column; gap: calc(var(--u) * .12); min-width: 0; margin-right: calc(var(--u) * .14); }
+.mini-notch[data-look=glass] s::before,
+.mini-notch[data-look=glass] s::after { content: ""; height: max(1px, calc(var(--u) * .12)); border-radius: 9px; background: #ffffffeb; }
+.mini-notch[data-look=glass] s::after { width: 70%; background: #ffffff85; }
+.mini-notch[data-look=glass] [data-shape=label] s { align-items: center; margin: 0; }
+.mini-notch[data-look=glass] [data-shape=label] s::before { width: 56%; height: max(1.5px, calc(var(--u) * .17)); }
+.mini-notch[data-look=glass] [data-shape=label] s::after { width: 72%; }
+/* A shelf with files shows them stacked. */
+.mini-notch[data-look=glass] [data-shape=files] b { margin-left: calc(var(--u) * .14); width: calc(var(--u) * .56); border-radius: 18%; background: linear-gradient(150deg, #fff, #9fd0ff 45%, #2f86f0); box-shadow: calc(var(--u) * -.07) 0 0 #e8eef6, calc(var(--u) * -.14) 0 0 #f2c84b; }
+.mini-notch[data-look=glass] .mini-piece i[data-shape=circle][data-name=battery] { flex-direction: column; gap: calc(var(--u) * .02); }
+.mini-notch[data-look=glass] [data-shape=circle] s { flex: none; width: 42%; margin: 0; }
+.mini-notch[data-look=glass] [data-shape=circle] s::after { content: none; }
+/* Not drawn full: the level stops short of the end. */
+.mini-notch[data-look=glass] [data-name=battery] .widget-symbol rect:nth-child(2) { transform: scaleX(.62); transform-origin: 4px 0; }
+.mini-notch[data-look=glass] em { flex: none; width: calc(var(--u) * .28); height: calc(var(--u) * .32); margin-right: calc(var(--u) * .16); background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.mini-notch[data-look=glass] .mini-piece .mini-gap { border: 1.5px dashed #ffffffd9; background: none; box-shadow: none; }
 .keyboard-scene { background: #63676d; }
 .keyboard-scene img { position: absolute; top: 0; left: -3%; width: 150%; }
 .keyboard-scene-bar { position: absolute; left: 3.05%; right: 0; top: 0; margin-top: 3.36cqw; height: 4.82cqw; display: flex; align-items: center; gap: 1.2cqw; padding-left: 1.2cqw; }

@@ -347,6 +347,7 @@ final class NotchColorPickerBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
         )
 
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -486,7 +487,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         let inset = NotchPopoverStyle.contentInset
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 220))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         toastLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
         toastLabel.textColor = NotchPopoverStyle.accent
@@ -764,9 +765,10 @@ final class ColorPickerPopoverViewController: NSViewController {
                     btn.wantsLayer = true
                     btn.layer?.cornerRadius = NotchPopoverStyle.compactRadius
                     btn.layer?.cornerCurve = .continuous
+                    // A color to copy is a button, so on glass it keeps a faint fill.
                     btn.layer?.backgroundColor = (isSelected
                         ? NotchPopoverStyle.selectedFill
-                        : NotchPopoverStyle.surfaceFill).cgColor
+                        : NotchGlass.isOn ? NSColor(white: 1, alpha: 0.07) : NotchPopoverStyle.surfaceFill).cgColor
                     btn.layer?.borderWidth = isSelected ? 1.0 : NotchPopoverStyle.separatorHeight
                     btn.layer?.borderColor = (isSelected
                         ? NotchPopoverStyle.selectedStroke
@@ -861,12 +863,12 @@ final class ColorPickerPopoverViewController: NSViewController {
 
         let pill = NSTextField(labelWithString: " \(badge.label) ")
         pill.font = NSFont.systemFont(ofSize: 8.8, weight: .bold)
-        pill.textColor = badge.color
+        pill.textColor = NotchPopoverStyle.state(badge.color)
         pill.wantsLayer = true
         pill.layer?.cornerRadius = 4
         pill.layer?.backgroundColor = badge.color.withAlphaComponent(0.18).cgColor
         pill.layer?.borderWidth = 0.75
-        pill.layer?.borderColor = badge.color.withAlphaComponent(0.45).cgColor
+        pill.layer?.borderColor = NotchPopoverStyle.outline(badge.color.withAlphaComponent(0.45)).cgColor
         pill.alignment = .center
         pill.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1983,6 +1985,7 @@ final class NotchConvertBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NS
 
         let vc = QuickConvertPopoverViewController()
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -2075,7 +2078,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
     private let convertContainer = NSStackView()
     private let clocksContainer = NSStackView()
 
-    private let searchField = FirstMouseSearchField()
+    private let searchField = FirstMouseSearchField.make()
     private let resultCard = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.containerRadius)
     private let resultValueLabel = NSTextField(labelWithString: "")
     private let resultDetailLabel = NSTextField(labelWithString: "")
@@ -2122,7 +2125,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         let inset = NotchPopoverStyle.contentInset
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 196))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         convertModeButton.target = self
         convertModeButton.action = #selector(selectConvertMode)
@@ -2161,7 +2164,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
 
         // Result card (concentric 14pt containerRadius + 6pt compactRadius button at 8pt inset)
         resultCard.layer?.borderWidth = 1.0
-        resultCard.layer?.borderColor = extraWidgetAccent.withAlphaComponent(0.35).cgColor
+        resultCard.layer?.borderColor = NotchPopoverStyle.outline(extraWidgetAccent.withAlphaComponent(0.35)).cgColor
         resultCard.isHidden = true
 
         resultValueLabel.font = extraWidgetRoundedFont(size: 19, weight: .semibold)
@@ -2540,10 +2543,10 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         let status = BrimQuickConverter.rateStatus()
         let color: NSColor = status.isStale ? .systemOrange : .systemGreen
         rateStatusPill.stringValue = "  \(status.label)  "
-        rateStatusPill.textColor = status.isStale ? NSColor.systemOrange : NotchPopoverStyle.secondaryText
+        rateStatusPill.textColor = status.isStale ? NotchPopoverStyle.state(.systemOrange) : NotchPopoverStyle.secondaryText
         rateStatusPill.layer?.backgroundColor = color.withAlphaComponent(0.14).cgColor
         rateStatusPill.layer?.borderWidth = NotchPopoverStyle.separatorHeight
-        rateStatusPill.layer?.borderColor = color.withAlphaComponent(0.40).cgColor
+        rateStatusPill.layer?.borderColor = NotchPopoverStyle.outline(color.withAlphaComponent(0.40)).cgColor
     }
 
     private func updateEvaluation() {
@@ -2640,7 +2643,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
                 self.updateEvaluation()
             } else {
                 self.rateStatusPill.stringValue = "  Offline · using saved rates  "
-                self.rateStatusPill.textColor = .systemOrange
+                self.rateStatusPill.textColor = NotchPopoverStyle.state(.systemOrange)
             }
         }
     }

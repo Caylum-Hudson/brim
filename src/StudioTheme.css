@@ -89,7 +89,6 @@
 .studio-shell .touchbar-item.selected { box-shadow: inset 0 0 0 2px var(--rim); }
 .selection-indicator { display: none; }
 .studio-shell .context-menu {
-  background: var(--g);
   border-color: var(--edge-line);
   border-radius: var(--r-group);
   padding: 6px;

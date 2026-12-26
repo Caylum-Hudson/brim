@@ -706,6 +706,18 @@ final class StudioSimulator: NSPanel {
         return frameRect
     }
 
+    /// The panel never becomes key, and Liquid Glass in such a window draws flat unless told otherwise.
+    @objc(_hasActiveAppearanceIgnoringKeyFocus) func looksActive() -> Bool { NotchGlass.isOn }
+
+#if STUDIO_SELF_TEST
+    /// Pictures are taken of a panel on no screen: everywhere it is put is moved this far left, at 2x.
+    static var renderShift: CGFloat = 0
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(frameRect.offsetBy(dx: -Self.renderShift, dy: 0), display: flag)
+    }
+    override var backingScaleFactor: CGFloat { Self.renderShift > 0 ? 2 : super.backingScaleFactor }
+#endif
+
     // Touch Bar gesture recognizers accept direct touches only. Route mouse
     // events to the same button actions, leaving slider tracking to AppKit.
     // While Brim Studio is holding the notch open or previewing edits/palettes,
@@ -1549,19 +1561,20 @@ final class StudioSimulator: NSPanel {
         let made = TouchBarController.shared.carriedItem(json)
         let scale = screen?.backingScaleFactor ?? 2
         var size = NotchTile.Size(ideal: 0, minimum: 0)
-        var picture: (image: CGImage?, size: NSSize)?
+        var picture: (image: CGImage?, size: NSSize, module: NotchGlassModule?)?
         if let view = made?.item?.view {
             size = NotchPiecesView.size(of: view, look: NotchLook.current.isPieces ? .current : .dials)
             picture = NotchGhost.picture(of: view, scale: scale)
         }
-        if picture?.image == nil {
+        if picture?.image == nil, picture?.module == nil {
             let readout = NotchReadout(symbol: made?.identity.symbol.isEmpty == false ? made!.identity.symbol : symbol, image: nil, name: name, tint: made?.identity.tint ?? .accent, kind: .action, detail: nil)
             size = NotchTile.size(of: readout, look: NotchLook.current.isPieces ? .current : .dials)
             picture = NotchGhost.picture(of: readout, size: nil, scale: scale)
         }
         let zone = (home?["zone"] as? String).flatMap(NotchPiecesView.zoneNames.firstIndex) ?? 1
         let place = CarryTarget.place(zone: zone, before: home?["beforeId"] as? String, pairs: size.isMini ? home?["pairId"] as? String : nil)
-        let ghost = NotchGhost(image: picture?.image, size: picture!.size, from: nil, pointer: mouse, over: self)
+        let ghost = NotchGhost(image: picture?.image, size: picture!.size, module: picture?.module, from: nil, pointer: mouse, over: self)
+        outlineClears(ghost)
         carry = Carry(id: id, ghost: ghost, size: size, home: place, origin: nil, groups: groups)
         carry?.pairs = isShowingPieces ? pieces.pairs : []
         carry?.target = nil
@@ -1576,7 +1589,8 @@ final class StudioSimulator: NSPanel {
         guard let view = TouchBarController.shared.itemView(forStudioId: drag.studioId), view.window === self,
               let picture = NotchGhost.picture(of: view, scale: backingScaleFactor) else { return }
         let frame = convertToScreen(view.convert(view.bounds, to: nil))
-        let ghost = NotchGhost(image: picture.image, size: picture.size, from: frame, pointer: drag.startScreenPoint, over: self)
+        let ghost = NotchGhost(image: picture.image, size: picture.size, module: picture.module, from: frame, pointer: drag.startScreenPoint, over: self)
+        outlineClears(ghost)
         let size = NotchPiecesView.size(of: view, look: NotchLook.current)
         var origin: CarryTarget?
         let pairs = isShowingPieces ? pieces.pairs : []
@@ -1730,7 +1744,7 @@ final class StudioSimulator: NSPanel {
         carry.stopListening()
         carry.isLanding = true
         droppedPayload = carry.target?.payload
-        if isShowingPieces, carry.target != nil {
+        if isShowingPieces, !NotchGlass.isOn, carry.target != nil {
             droppedPayload?["alone"] = marks(for: carry)
         }
         pieces.outlinesGap = false
@@ -1779,6 +1793,7 @@ final class StudioSimulator: NSPanel {
         pieces.liftedID = nil
         pieces.outlinesGap = false
         pieces.showOutline()
+        pieces.carried = nil
         pieces.welcome(nil)
         pieces.outline(nil)
         guard isShowingPieces else { return }
@@ -1807,6 +1822,14 @@ final class StudioSimulator: NSPanel {
         // The widget must never stay invisible, even if the screen went to sleep on the way.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: arrive)
     }
+    /// The outline of the empty spot stays out from under the module in hand.
+    private func outlineClears(_ ghost: NotchGhost) {
+        ghost.onMoved = { [weak self] rect in
+            guard let self else { return }
+            self.pieces.carried = rect.map { self.pieces.convert(self.convertFromScreen($0), from: nil) }
+        }
+    }
+
     private var landing: NotchGhost? {
         didSet {
             // A second widget can be on its way before the first has settled.
@@ -1833,7 +1856,8 @@ final class StudioSimulator: NSPanel {
     }
     /// What Studio needs to know about the columns. Classic has none.
     var columns: [String: Any]? {
-        isShowingPieces ? ["tiles": pieces.shortTiles, "pairs": pieces.pairs] : nil
+        // Liquid Glass has no half heights, so it says nothing about the marks of the other looks.
+        isShowingPieces && !NotchGlass.isOn ? ["tiles": pieces.shortTiles, "pairs": pieces.pairs] : nil
     }
     /// How much wider the widgets are than the notch can show at once.
     var excessWidth: CGFloat { isShowingPieces ? pieces.excess : 0 }
@@ -2966,7 +2990,8 @@ final class StudioSimulator: NSPanel {
     /// Room for the pieces and the camera above them.
     static func piecesFrame(for geometry: NotchGeometry, preferred: CGFloat, attached: Bool) -> NSRect {
         let screen = geometry.screenFrame
-        let width = floor(min(preferred + 24, screen.width - 24) / 2) * 2
+        // In glass the sections may run to 40 points from each side of the screen.
+        let width = floor((NotchGlass.isOn ? screen.width - 80 + NotchPieceLayout.padding * 2 : min(preferred + 24, screen.width - 24)) / 2) * 2
         let top = max(24, geometry.notchHeight)
         let height = top + NotchPieceLayout.topGap(attached: attached) + NotchPieceLayout.height
         return NSRect(x: screen.midX - width / 2, y: screen.maxY - height, width: width, height: height)

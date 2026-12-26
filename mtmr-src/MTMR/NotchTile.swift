@@ -3,10 +3,10 @@ import Cocoa
 /// Draws one widget in the notch, from its readout. Works out its own width so
 /// the layout never has to guess, and gives up detail before it gives up legibility.
 enum NotchTile {
-    static let height: CGFloat = 58
+    static var height: CGFloat { NotchGlass.isOn ? NotchGlass.unit : 58 }
     static let miniHeight: CGFloat = 27
-    static let gap: CGFloat = 5
-    static let radius: CGFloat = 15
+    static var gap: CGFloat { NotchGlass.isOn ? NotchGlass.gap : 5 }
+    static var radius: CGFloat { NotchGlass.isOn ? NotchGlass.radius : 15 }
     static let miniRadius: CGFloat = 10
     static let dialSize: CGFloat = 50
 
@@ -23,6 +23,14 @@ enum NotchTile {
         var isMini = false
         /// Keeps sharing with the tile after it, whatever the one before has become.
         var startsPair = false
+        /// The narrower widths a Liquid Glass module can fall back to, widest first.
+        var steps: [Step] = []
+
+        /// Among all the widgets, the step with the lowest rank is taken first.
+        struct Step: Equatable {
+            var width: CGFloat
+            var rank: Int
+        }
     }
 
     /// Tiles are laid out from the top down. Views that count from the bottom draw through this.
@@ -60,6 +68,7 @@ enum NotchTile {
     // MARK: Measuring
 
     static func size(of readout: NotchReadout, look: NotchLook) -> Size {
+        if look == .glass { return NotchGlass.size(of: readout) }
         let blocks = look == .blocks
         let pad: CGFloat = blocks ? 10 : 6
         switch readout.kind {
@@ -110,7 +119,8 @@ enum NotchTile {
     // MARK: Drawing
 
     static func draw(_ readout: NotchReadout, in rect: NSRect, look: NotchLook, state: State) {
-        guard rect.width > 4, rect.height > 4 else { return }
+        // Liquid Glass shows the readout in a module behind the view, so the view draws nothing.
+        guard look != .glass, rect.width > 4, rect.height > 4 else { return }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         let isMini = rect.height < 44
@@ -461,7 +471,8 @@ enum NotchTile {
         if let cached = cache.object(forKey: key) { image = cached } else {
             let configuration = NSImage.SymbolConfiguration(pointSize: rect.width, weight: .semibold)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color, color.withAlphaComponent(color.alphaComponent * 0.68), color.withAlphaComponent(color.alphaComponent * 0.5)]))
-            guard let made = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) else { return }
+            let base = NSImage(systemSymbolName: name, accessibilityDescription: nil) ?? NotchGlass.privateSymbols?.image(forResource: name)
+            guard let made = base?.withSymbolConfiguration(configuration) else { return }
             cache.setObject(made, forKey: key)
             image = made
         }
@@ -486,12 +497,14 @@ enum NotchTile {
 /// Places tiles left to right and shares the room between the three pieces.
 /// Pure geometry, so the checks can exercise it without a window.
 enum NotchPieceLayout {
-    static let padding: CGFloat = 5
-    static let height: CGFloat = NotchTile.height + padding * 2
-    static let trayHeight: CGFloat = 96
+    static var padding: CGFloat { NotchGlass.isOn ? 6 : 5 }
+    static var height: CGFloat { NotchTile.height + padding * 2 }
+    /// Glass has larger buttons at the end of its tray.
+    static var trayHeight: CGFloat { NotchGlass.isOn ? 112 : 96 }
     /// Attached, the pieces sit close under the camera. As a floating pill they are rounder and hang lower.
     static func radius(attached: Bool) -> CGFloat { attached ? 21 : 29 }
-    static let pieceGap: CGFloat = 8
+    /// In glass the pieces cannot be seen, so this is what keeps the sections apart.
+    static var pieceGap: CGFloat { NotchGlass.isOn ? NotchGlass.sectionGap - padding * 2 : 8 }
     static func topGap(attached: Bool) -> CGFloat { attached ? 6 : 18 }
     static let sideMargin: CGFloat = 26
     /// Room under the pieces for their shadow and the name label.
@@ -590,13 +603,36 @@ enum NotchPieceLayout {
         var shrink: CGFloat
     }
 
+    /// Liquid Glass has no widths in between: capsules become circles one at a time, the least
+    /// important first and from the right, until the row fits.
+    static func collapse(_ groups: [[NotchTile.Size]], available: CGFloat, emptyWidth: CGFloat = 0) -> [[NotchTile.Size]] {
+        var groups = groups
+        while true {
+            let widths = groups.map { max(emptyWidth, width($0, shrink: 0)) }
+            if widths.reduce(0, +) + chrome(widths) <= available { break }
+            var next: (zone: Int, index: Int, rank: Int)?
+            for (zone, sizes) in groups.enumerated() {
+                for (index, size) in sizes.enumerated() {
+                    if let step = size.steps.first, step.rank <= next?.rank ?? .max { next = (zone, index, step.rank) }
+                }
+            }
+            guard let next else { break }
+            groups[next.zone][next.index].ideal = groups[next.zone][next.index].steps.removeFirst().width
+        }
+        // What is left does not shrink; a section that is still too wide scrolls.
+        return groups.map { $0.map { var size = $0; size.minimum = size.ideal; return size } }
+    }
+
+    private static func chrome(_ widths: [CGFloat]) -> CGFloat {
+        let shown = widths.filter { $0 > 0 }.count
+        return CGFloat(shown) * padding * 2 + CGFloat(max(0, shown - 1)) * pieceGap
+    }
+
     /// Tiles give up spare width together first. If that is not enough, the widest
     /// pieces are capped and scroll sideways.
     static func fit(_ groups: [[NotchTile.Size]], available: CGFloat, emptyWidth: CGFloat = 0) -> Fit {
         let ideal = groups.map { max(emptyWidth, width($0, shrink: 0)) }
-        let shown = ideal.filter { $0 > 0 }.count
-        let chrome = CGFloat(shown) * padding * 2 + CGFloat(max(0, shown - 1)) * pieceGap
-        let room = max(60, available - chrome)
+        let room = max(60, available - chrome(ideal))
         if ideal.reduce(0, +) <= room { return Fit(widths: ideal, shrink: 0) }
         let least = groups.map { max(emptyWidth, width($0, shrink: 1)) }
         let spare = ideal.reduce(0, +) - least.reduce(0, +)

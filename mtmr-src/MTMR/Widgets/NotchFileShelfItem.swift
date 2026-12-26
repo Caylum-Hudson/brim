@@ -806,11 +806,16 @@ private final class ShelfActionButton: NSButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // In Liquid Glass they are circles with no outline, their symbols as bright as any label.
+        let glass = NotchGlass.isOn
         let pillRect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let r = NotchPopoverStyle.microRadius
+        let r = glass ? pillRect.height / 2 : NotchPopoverStyle.microRadius
         let path = NSBezierPath(roundedRect: pillRect, xRadius: r, yRadius: r)
         let accent = NotchPalette.current.rim
-        if isHighlighted {
+        if glass {
+            NSColor(white: 1.0, alpha: isHighlighted ? 0.34 : isHovered ? 0.26 : 0.14).setFill()
+            path.fill()
+        } else if isHighlighted {
             accent.withAlphaComponent(0.30).setFill()
             path.fill()
             accent.withAlphaComponent(0.65).setStroke()
@@ -831,17 +836,22 @@ private final class ShelfActionButton: NSButton {
         }
 
         if let img = image {
-            let iconSize: CGFloat = 13
-            let rect = NSRect(
+            let iconSize: CGFloat = glass ? 15 : 13
+            var rect = NSRect(
                 x: (bounds.width - iconSize) / 2,
                 y: (bounds.height - iconSize) / 2,
                 width: iconSize,
                 height: iconSize
             )
-            let color: NSColor = isHighlighted
+            let color: NSColor = isHighlighted && !glass
                 ? accent
-                : NSColor(white: 1.0, alpha: isHovered ? 0.98 : 0.78)
+                : NSColor(white: 1.0, alpha: isHovered || glass ? 0.98 : 0.78)
             let tinted = tintedShelfSymbol(img, color: color, pointSize: iconSize)
+            // In the larger button a symbol keeps its own shape.
+            if glass, tinted.size.width > 0, tinted.size.height > 0 {
+                rect = NSRect(x: (bounds.width - tinted.size.width) / 2, y: (bounds.height - tinted.size.height) / 2,
+                              width: tinted.size.width, height: tinted.size.height)
+            }
             tinted.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
         }
     }
@@ -900,6 +910,14 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     /// Clicking the tile asks the notch to open the tray.
     var onOpenTray: (() -> Void)?
     private var isTileHovered = false { didSet { if isTileHovered != oldValue { needsDisplay = true } } }
+    var isGlassHovered: Bool { isTileHovered }
+    var isGlassTargeted: Bool { isDragOver || isFlashingAccent }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if NotchGlass.isOn, presentation == .tile { NotchGlass.attachIfShown(self) }
+        else { NotchGlass.glass(in: self)?.removeFromSuperview() }
+    }
 
     static func thumbnail(for item: NotchShelfItem) -> NSImage {
         switch item {
@@ -944,13 +962,17 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     static func trayWidth(count: Int) -> CGFloat {
-        CGFloat(min(count, maxItems)) * (trayCell + 5) + trayDrop + 8 + pinButtonSize + 12
+        CGFloat(min(count, maxItems)) * (trayCell + 5) + trayDrop + 8 + trayButton + 12 + (NotchGlass.isOn ? 8 : 0)
     }
+    /// The glass tray keeps as much room on the left as beside its buttons.
+    private static var trayLeading: CGFloat { NotchGlass.isOn ? 6 : 2 }
+    /// The buttons at the end of the tray.
+    private static var trayButton: CGFloat { NotchGlass.isOn ? 28 : pinButtonSize }
     private static let trayCell: CGFloat = 56
     private static let trayDrop: CGFloat = 86
 
     private var trayDropRect: NSRect {
-        NSRect(x: bounds.width - Self.pinButtonSize - 10 - Self.trayDrop, y: 6, width: Self.trayDrop, height: bounds.height - 12)
+        NSRect(x: bounds.width - Self.trayButton - (NotchGlass.isOn ? 14 : 10) - Self.trayDrop, y: 6, width: Self.trayDrop, height: bounds.height - 12)
     }
 
     private func drawTile() {
@@ -959,7 +981,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             state.hovered = isTileHovered || isDragOver || isFlashingAccent
             NotchTile.draw(notchReadout, in: bounds, look: NotchLook.current, state: state)
         }
-        guard isDragOver else { return }
+        // On glass, the module's own outline shows that files can be dropped.
+        guard isDragOver, !NotchGlass.isOn else { return }
         let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: NotchTile.radius - 1, yRadius: NotchTile.radius - 1)
         outline.lineWidth = 1.5
         outline.setLineDash([5, 4], count: 2, phase: 0)
@@ -986,7 +1009,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 }
             }
         }
-        let rim = NotchPalette.current.rim
+        let rim = NotchGlass.isOn ? NSColor.white : NotchPalette.current.rim
         let drop = trayDropRect
         let outline = NSBezierPath(roundedRect: drop, xRadius: 13, yRadius: 13)
         rim.withAlphaComponent(isDragOver || isFlashingAccent ? 0.30 : 0.12).setFill()
@@ -1398,12 +1421,13 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         if presentation != .bar {
             for button in [pinButton, recentButton, toolsButton] { button.isHidden = presentation == .tile }
             toolsButton.isHidden = presentation == .tile || items.isEmpty
-            let x = bounds.width - Self.pinButtonSize - 3
-            let step = Self.pinButtonSize + 4
+            let side = presentation == .tray ? Self.trayButton : Self.pinButtonSize
+            let x = bounds.width - side - (NotchGlass.isOn ? 4 : 3)
+            let gap: CGFloat = NotchGlass.isOn ? 6 : 4
             let count: CGFloat = items.isEmpty ? 2 : 3
-            let top = (bounds.height + count * step - 4) / 2 - Self.pinButtonSize
+            let top = (bounds.height + count * (side + gap) - gap) / 2 - side
             for (index, button) in [pinButton, recentButton, toolsButton].enumerated() {
-                button.frame = NSRect(x: x, y: top - CGFloat(index) * step, width: Self.pinButtonSize, height: Self.pinButtonSize)
+                button.frame = NSRect(x: x, y: top - CGFloat(index) * (side + gap), width: side, height: side)
             }
             recomputeChipRects()
             return
@@ -1443,8 +1467,10 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             overflowBadgeRect = nil
             overflowHiddenIndices = []
             displayedItemIndices = Array(items.indices)
+            // A taller tray keeps its files in the middle of it.
+            let tall = NotchGlass.isOn ? min(bounds.height - 6, 78) : bounds.height - 6
             chipRects = items.indices.map {
-                NSRect(x: 2 + CGFloat($0) * (Self.trayCell + 5), y: 3, width: Self.trayCell, height: bounds.height - 6)
+                NSRect(x: Self.trayLeading + CGFloat($0) * (Self.trayCell + 5), y: (bounds.height - tall) / 2, width: Self.trayCell, height: tall)
             }
             return
         }
@@ -2124,6 +2150,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         )
 
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self
@@ -2296,6 +2323,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                     }
                 )
                 let pop = NSPopover()
+                NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
                 pop.animates = true
                 pop.delegate = self
@@ -3131,8 +3159,17 @@ final class NotchAirDropView: NSView {
             if isPressed != oldValue { needsDisplay = true }
         }
     }
+    var isGlassHovered: Bool { isHovered }
+    var isGlassPressed: Bool { isPressed }
+    var isGlassTargeted: Bool { isDragOver }
 
     var presentation = NotchFileShelfView.Presentation.bar { didSet { needsDisplay = true } }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if NotchGlass.isOn, presentation == .tile { NotchGlass.attachIfShown(self) }
+        else { NotchGlass.glass(in: self)?.removeFromSuperview() }
+    }
 
     var notchReadout: NotchReadout {
         let identity = ItemType.notchAirDrop.notchIdentity
@@ -3147,7 +3184,7 @@ final class NotchAirDropView: NSView {
                                state: .init(hovered: isHovered || isDragOver, pressed: isPressed, selected: isDragOver))
                 return
             }
-            let rim = NotchPalette.current.rim
+            let rim = NotchGlass.isOn ? NSColor.white : NotchPalette.current.rim
             if isDragOver || isHovered || isPressed {
                 let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 16, yRadius: 16)
                 rim.withAlphaComponent(isDragOver ? 0.30 : 0.14).setFill()
@@ -3158,7 +3195,8 @@ final class NotchAirDropView: NSView {
                     shape.stroke()
                 }
             }
-            NotchTile.logo("dot.radiowaves.left.and.right", in: NSRect(x: bounds.midX - 17, y: bounds.midY - 28, width: 34, height: 34), color: rim)
+            let symbol = "dot.radiowaves.left.and.right"
+            NotchTile.logo(NotchGlass.isOn ? NotchGlass.controlCenterSymbol(symbol) : symbol, in: NSRect(x: bounds.midX - 17, y: bounds.midY - 28, width: 34, height: 34), color: rim)
             NotchTile.text("AirDrop", .systemFont(ofSize: 11.5, weight: .medium), NotchPieceColors.text,
                            in: NSRect(x: 0, y: bounds.midY + 13, width: bounds.width, height: 16), align: .center)
         }
@@ -3385,7 +3423,7 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
     private let previewScrollView = NSScrollView()
     private var missingStateView: NSView?
     private let titleLabel = NSTextField(labelWithString: "")
-    private let renameField = FirstMouseTextField()
+    private let renameField = FirstMouseTextField.make()
     private let metaLabel = NSTextField(wrappingLabelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private var statusResetWorkItem: DispatchWorkItem?
@@ -3431,7 +3469,7 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
         let inset = NotchPopoverStyle.contentInset
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1.0).cgColor
+        NotchPopoverStyle.surface(root)
 
         statusLabel.font = NotchPopoverStyle.secondaryFont
         statusLabel.textColor = NotchPopoverStyle.accent
@@ -3461,7 +3499,7 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
 
         let previewBox = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.groupRadius)
         previewBox.layer?.masksToBounds = true
-        previewBox.layer?.backgroundColor = NSColor(white: 0.05, alpha: 1.0).cgColor
+        previewBox.layer?.backgroundColor = (NotchGlass.isOn ? NSColor(white: 1, alpha: 0.06) : NSColor(white: 0.05, alpha: 1.0)).cgColor
         root.addSubview(previewBox)
 
         previewImageView.imageScaling = .scaleProportionallyUpOrDown

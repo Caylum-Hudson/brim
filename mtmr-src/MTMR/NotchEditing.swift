@@ -67,6 +67,14 @@ final class NotchGhost {
     private let host = NSView()
     private let plate = CALayer()
     private let tile = CALayer()
+    /// Liquid Glass carries the module itself. A transform would break its glass, so it is the
+    /// frame that grows.
+    private var glass: NotchGlassView?
+    private var blur: NotchGlassBlur?
+    /// Lifted off the notch, a module casts a shadow. None of it lies under the glass.
+    private let shadow = CALayer()
+    /// Where the module is on the screen, or nil once it is all but gone.
+    var onMoved: ((NSRect?) -> Void)?
     let size: NSSize
     private static let margin: CGFloat = 40
 
@@ -90,13 +98,13 @@ final class NotchGhost {
     var isSeeThrough = false
     private var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    init(image: CGImage?, size: NSSize, from start: NSRect?, pointer: NSPoint, over notch: NSWindow) {
+    init(image: CGImage?, size: NSSize, module: NotchGlassModule? = nil, from start: NSRect?, pointer: NSPoint, over notch: NSWindow) {
         self.size = size
         self.pointer = pointer
         grip = start.map { NSSize(width: $0.midX - pointer.x, height: $0.midY - pointer.y) } ?? .zero
         scale = start == nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.6 : 1
         let bounds = NSRect(x: 0, y: 0, width: size.width + Self.margin * 2, height: size.height + Self.margin * 2)
-        panel = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = (module == nil ? NSPanel.self : NotchGlassPanel.self).init(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -107,7 +115,8 @@ final class NotchGhost {
         panel.alphaValue = notch.alphaValue
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.setAccessibilityElement(false)
-        host.layer = CALayer()
+        // Views cannot go in a layer this class hosts itself.
+        if module == nil { host.layer = CALayer() }
         host.wantsLayer = true
         host.frame = bounds
         panel.contentView = host
@@ -126,8 +135,35 @@ final class NotchGhost {
         tile.frame = body
         tile.contents = image
         tile.contentsGravity = .resizeAspect
-        host.layer?.addSublayer(plate)
-        host.layer?.addSublayer(tile)
+        if var module {
+            module.hovered = false
+            module.pressed = false
+            module.selected = false
+            module.lifted = true
+            let view = NotchGlassView(module)
+            // A widget with controls of its own, such as the Dock, is a picture of them on glass.
+            if module.content == .plain, let image {
+                let cover = NSView()
+                cover.wantsLayer = true
+                cover.layer?.contents = image
+                cover.layer?.contentsGravity = .resizeAspect
+                cover.autoresizingMask = [.width, .height]
+                view.addSubview(cover)
+            }
+            shadow.shadowColor = NSColor.black.cgColor
+            shadow.shadowRadius = 16
+            shadow.shadowOffset = CGSize(width: 0, height: -10)
+            shadow.zPosition = -1
+            host.layer?.addSublayer(shadow)
+            // As under the row, so that what it covers shows, blurred and bent, through its glass.
+            blur = NotchGlassBlur(reach: 1, radius: 1.5)
+            if let blur { host.addSubview(blur) }
+            host.addSubview(view)
+            glass = view
+        } else {
+            host.layer?.addSublayer(plate)
+            host.layer?.addSublayer(tile)
+        }
         ticker = NotchTicker { [weak self] in self?.step($0) }
         show()
         panel.orderFrontRegardless()
@@ -213,13 +249,13 @@ final class NotchGhost {
         }
         func ease(_ value: inout CGFloat, to target: CGFloat, _ rate: CGFloat) { value += (target - value) * (1 - exp(-rate * CGFloat(time))) }
         ease(&lift, to: isPlaced || isLeaving ? 0 : 1, 16)
-        ease(&alpha, to: isLeaving || isFading ? 0 : isSeeThrough ? 0.66 : 1, 24)
+        ease(&alpha, to: isLeaving || isFading ? 0 : isSeeThrough && glass == nil ? 0.66 : 1, 24)
         if reducesMotion {
             // No movement and no growing or shrinking, only a fade.
             speed = .zero
             scale = placedScale ?? (isSmall ? 0.62 : 1)
         } else {
-            ease(&scale, to: isLeaving ? 0.45 : placedScale ?? (isSmall ? 0.62 : size.height < 40 ? 1.2 : 1.05), 18)
+            ease(&scale, to: isLeaving ? 0.45 : placedScale ?? (isSmall ? 0.62 : glass != nil ? 1.1 : size.height < 40 ? 1.2 : 1.05), 18)
         }
         show()
         if isLeaving || isFading, alpha < 0.03 {
@@ -235,6 +271,16 @@ final class NotchGhost {
     private func show() {
         let point = center
         panel.setFrameOrigin(NSPoint(x: point.x + slack.width - host.bounds.midX, y: point.y + slack.height - host.bounds.midY))
+        if let glass {
+            host.alphaValue = alpha
+            let grown = NSRect(x: host.bounds.midX - size.width * scale / 2, y: host.bounds.midY - size.height * scale / 2,
+                               width: size.width * scale, height: size.height * scale)
+            glass.frame = NotchGlass.aligned(grown, in: host)
+            blur?.cover(glass.frame, below: host.bounds.maxY)
+            castShadow(of: glass)
+            onMoved?(alpha > 0.3 ? panel.convertToScreen(glass.frame) : nil)
+            return
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         host.layer?.opacity = Float(alpha)
@@ -247,7 +293,26 @@ final class NotchGhost {
         CATransaction.commit()
     }
 
+    private func castShadow(of glass: NotchGlassView) {
+        let radius = min(glass.module.radius ?? NotchGlass.radius, glass.frame.height / 2, glass.frame.width / 2)
+        let shape = CGPath(roundedRect: glass.frame, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let outside = CGMutablePath()
+        outside.addRect(host.bounds)
+        outside.addPath(shape)
+        let mask = CAShapeLayer()
+        mask.path = outside
+        mask.fillRule = .evenOdd
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shadow.frame = host.bounds
+        shadow.shadowPath = shape
+        shadow.shadowOpacity = 0.4 + 0.3 * Float(lift)
+        shadow.mask = mask
+        CATransaction.commit()
+    }
+
 #if STUDIO_SELF_TEST
+    var window: NSWindow { panel }
     /// For pictures of a carry, which is in a window of its own.
     func draw(in context: CGContext, over window: NSWindow) {
         context.saveGState()
@@ -277,25 +342,34 @@ final class NotchGhost {
         return rep.cgImage
     }
 
-    /// The widget as its tile would be drawn, or as it looks now when it draws itself.
-    static func picture(of view: NSView, scale: CGFloat) -> (image: CGImage?, size: NSSize)? {
+    /// The widget as its tile would be drawn, or as it looks now when it draws itself. Liquid
+    /// Glass is carried as a module, which cannot be pictured.
+    static func picture(of view: NSView, scale: CGFloat) -> (image: CGImage?, size: NSSize, module: NotchGlassModule?)? {
+        let fitted = { NSSize(width: NotchPiecesView.size(of: view, look: look).ideal, height: NotchGlass.isOn ? NotchTile.height : 30) }
+        if NotchGlass.isOn, let module = NotchGlass.module(of: view) {
+            return (nil, view.window == nil ? fitted() : view.bounds.size, module)
+        }
         var readout: NotchReadout?
         if let button = view as? CustomHeightButton, let item = (button.cell as? CustomButtonCell)?.parentItem, item.drawsAsTile { readout = item.notchReadout }
         if let shelf = view as? NotchFileShelfView { readout = shelf.notchReadout }
         if let airDrop = view as? NotchAirDropView { readout = airDrop.notchReadout }
         if let readout { return picture(of: readout, size: view.window == nil ? nil : view.bounds.size, scale: scale) }
         if view.window == nil {
-            view.frame.size = NSSize(width: NotchPiecesView.size(of: view, look: look).ideal, height: 30)
+            view.frame.size = fitted()
             view.layoutSubtreeIfNeeded()
         }
+        let behind = NotchGlass.glass(in: view)
+        behind?.isHidden = true
+        defer { behind?.isHidden = false }
         guard let image = snapshot(of: view) else { return nil }
-        return (image, view.bounds.size)
+        return (image, view.bounds.size, NotchGlass.isOn ? NotchGlassModule(.plain) : nil)
     }
 
-    static func picture(of readout: NotchReadout, size: NSSize?, scale: CGFloat) -> (image: CGImage?, size: NSSize) {
+    static func picture(of readout: NotchReadout, size: NSSize?, scale: CGFloat) -> (image: CGImage?, size: NSSize, module: NotchGlassModule?) {
         let ideal = NotchTile.size(of: readout, look: look)
         let size = size ?? NSSize(width: ideal.ideal, height: ideal.isMini ? NotchTile.miniHeight : NotchTile.height)
-        return (image(size: size, scale: scale) { NotchTile.draw(readout, in: $0, look: look, state: .init()) }, size)
+        if NotchGlass.isOn { return (nil, size, NotchGlass.module(for: readout)) }
+        return (image(size: size, scale: scale) { NotchTile.draw(readout, in: $0, look: look, state: .init()) }, size, nil)
     }
     /// Classic has no tiles of its own, so what it carries looks like a dial.
     private static var look: NotchLook { NotchLook.current.isPieces ? .current : .dials }

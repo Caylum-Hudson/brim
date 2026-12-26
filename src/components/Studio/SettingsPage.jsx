@@ -2,12 +2,12 @@ import {useRef, useState} from 'react';
 import {getPermissionLabel} from '../../data/controlAvailability';
 import {paletteTokens, palettes} from '../../utils/themeTokens.js';
 import DeveloperMode from '../DeveloperMode';
-import {KeyboardScene, NotchScene} from '../Notch/Scene';
+import MiniNotch from '../Notch/MiniNotch';
+import {KeyboardScene, SampleScene} from '../Notch/Scene';
 import StudioIcon from '../StudioIcon';
 
 const SECTIONS = ['Appearance', 'Notch', 'Touch Bar', 'Permissions', 'Backup'];
-const PICTURE = {left: ['notchPin', 'notchMirror'], main: ['music', 'pomodoro', 'notchKeepAwake', 'battery'], right: ['notchFileShelf', 'notchAirDrop']};
-const LOOKS = [['dials', 'Dials'], ['blocks', 'Color Blocks'], ['classic', 'Classic']];
+const LOOKS = [['glass', 'Glass'], ['dials', 'Dials'], ['blocks', 'Color Blocks'], ['classic', 'Classic']];
 const SHAPES = [['auto', 'Automatic'], ['notch', 'Attached'], ['pill', 'Floating Pill']];
 const HOTKEYS = [['optionShiftT', '⌥⇧T'], ['optionSpace', '⌥Space'], ['controlSpace', '⌃Space'], ['commandShiftB', '⌘⇧B'], ['off', 'None']];
 
@@ -15,6 +15,25 @@ function Row({label, note, children}) {
   return <label className="setting"><span>{label}{note && <small>{note}</small>}</span>{children}</label>;
 }
 const Switch = props => <input type="checkbox" role="switch" {...props}/>;
+// Like the slider in System Settings: clear to tinted, following macOS until you move it.
+function GlassSlider({glass: {amount, system}, onChange}) {
+  const slider = useRef(null);
+  const percent = Math.round((amount ?? system) * 100);
+  const choose = next => onChange(Math.min(100, Math.max(0, next)) / 100);
+  const keys = {ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5};
+  return <div className="setting"><span>Liquid Glass<small id="glass-note">For the notch, pop-ups and this window</small></span>
+    <div className="glass-control">
+      {amount !== null && <button type="button" className="quiet" onClick={() => { onChange(null); slider.current.focus(); }}>Match macOS</button>}
+      <div className="glass-range">
+        <input ref={slider} type="range" min="0" max="100" value={percent} style={{'--value': percent / 100}}
+          aria-label="Liquid Glass" aria-describedby="glass-note" aria-valuetext={`${percent} percent tinted`}
+          onChange={event => choose(Number(event.target.value))}
+          onKeyDown={event => { if (keys[event.key]) { event.preventDefault(); choose(percent + keys[event.key]); } }}/>
+        <span aria-hidden="true"><small>Clear</small><small>Tinted</small></span>
+      </div>
+    </div>
+  </div>;
+}
 function Pictures({label, className = '', options, value, onChange, disabled, picture}) {
   return <div className={'pictures ' + className} role="group" aria-label={label}>
     {options.map(([id, name, note]) => <button type="button" key={id} aria-pressed={value === id} disabled={disabled} onClick={() => onChange(id)}>
@@ -60,11 +79,11 @@ export default function SettingsPage({
         <div className="section-head"><h2>Appearance</h2>{palette.id !== savedPaletteId && <span className="note-pill" role="status">Previewing {palette.name}</span>}</div>
         <div className="pictures theme-presets" role="group" aria-label="Colors">
           {palettes.map(option => <button type="button" key={option.id} aria-pressed={palette.id === option.id} onClick={() => onPalette(option)}>
-            <span data-palette={option.id} style={paletteTokens(option)}><NotchScene {...PICTURE} look={prefs.notchLook}/></span>
+            <span data-palette={option.id} style={paletteTokens(option)}><SampleScene look={prefs.notchLook}/></span>
             <span className="picture-name">{palette.id === option.id && <StudioIcon name="check" size={15}/>}{option.name}</span>
           </button>)}
         </div>
-        <Row label="Liquid Glass" note="See the background through panels"><Switch checked={glass} onChange={event => onGlass(event.target.checked)}/></Row>
+        <GlassSlider glass={glass} onChange={onGlass}/>
         <Row label="Subtle animation"><Switch checked={motion !== 'off'} onChange={event => onMotion(event.target.checked ? 'subtle' : 'off')}/></Row>
       </section>
 
@@ -74,11 +93,13 @@ export default function SettingsPage({
           ? <p className="setting-note">The notch is off. Your layouts are saved for when you turn it on.</p> : <>
           {isNotch && <>
             <h3>Look</h3>
-            <Pictures label="Look" options={LOOKS} value={prefs.notchLook} disabled={busy} onChange={notchLook => onPrefs({notchLook})}
-              picture={look => <NotchScene {...PICTURE} look={look}/>}/>
+            <Pictures label="Look" className="looks" options={LOOKS} value={prefs.notchLook} disabled={busy} onChange={notchLook => onPrefs({notchLook})}
+              picture={look => <SampleScene look={look} few/>}/>
             <h3>Shape</h3>
             <Pictures label="Shape" className="shapes" options={SHAPES} value={prefs.notchStyle} disabled={busy} onChange={notchStyle => onPrefs({notchStyle})}
-              picture={shape => <span className="shape-picture" data-shape={shape} data-look={prefs.notchLook} aria-hidden="true"><b/><i/>{shape === 'auto' && <i/>}</span>}/>
+              picture={shape => <span className="shape-picture" data-shape={shape} data-look={prefs.notchLook} aria-hidden="true"><b/>{(shape === 'auto' ? [0, 1] : [0]).map(screen => <i key={screen}>
+                {prefs.notchLook === 'glass' && <MiniNotch icons look="glass" left={['notchPin', 'notchKeepAwake']} main={['pomodoro']}/>}
+              </i>)}</span>}/>
             <p className="setting-note">Automatic is Attached on your MacBook’s own screen and Floating Pill on any other screen.</p>
           </>}
           <Row label="Show widgets"><select value={prefs.mode} disabled={busy} onChange={event => onPrefs({mode: event.target.value})}>
@@ -101,7 +122,7 @@ export default function SettingsPage({
         <div className="section-head"><h2>Touch Bar (beta)</h2>{native && deviceMode === 'touchbar' && <Switch aria-label="Touch Bar" checked={enabled} disabled={busy || !ready} onChange={event => onEnabled(event.target.checked)}/>}</div>
         <p className="setting-note">Beta: it works, but this version hasn’t been tested on a real Touch Bar Mac, so expect rough edges.</p>
         <Pictures label="This Mac has" className="devices settings-device-grid" options={[['notch', 'Mac with a notch'], ['touchbar', 'Mac with a Touch Bar (beta)']]} value={deviceMode} onChange={onDevice}
-          picture={id => id === 'notch' ? <NotchScene {...PICTURE} look={prefs.notchLook}/> : <KeyboardScene main={['escape', 'music', 'pomodoro', 'battery', 'brightness', 'volume']}/>}/>
+          picture={id => id === 'notch' ? <SampleScene look={prefs.notchLook}/> : <KeyboardScene main={['escape', 'music', 'pomodoro', 'battery', 'brightness', 'volume']}/>}/>
         {deviceMode === 'touchbar' && <>
           <Row label="Show notch widgets" note="Edit what sits in the notch too"><Switch checked={showNotchFeatures} onChange={event => onShowNotchFeatures(event.target.checked)}/></Row>
           <Row label="Keep Apple’s Control Strip" note="Brightness, volume and Siri stay at the right edge in every layout"><Switch checked={keepControlStrip} disabled={controlStripBusy} onChange={event => onControlStrip(event.target.checked)}/></Row>

@@ -224,7 +224,15 @@ private final class SmoothMarqueeView: NSView {
     }
 }
 
-class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
+class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport {
+    func perform(_ control: NotchGlassModule.Control) {
+        switch control {
+        case .previous: previousTrack()
+        case .playPause: playPause()
+        case .next: nextTrack()
+        }
+    }
+
     private var track: NotchTrack?
     private var artwork: NSImage?
     private var artworkKey = ""
@@ -402,6 +410,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         guard view.window != nil else { return }
         let vc = NotchNowPlayingPopoverViewController()
         let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.animates = true
         pop.delegate = self

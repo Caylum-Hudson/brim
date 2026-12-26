@@ -13,6 +13,7 @@ import {paletteFor, paletteTokens, withPalette} from './utils/themeTokens.js';
 import {serializeProfiles, workspaceFingerprint} from './utils/workspaceChanges.js';
 import {workspaceImportError} from './utils/workspaceValidation';
 import {dockFilterError} from './utils/appFilter.js';
+import {createGlassLink, storedGlass} from './utils/glass.js';
 import {
   DEVICE_MODE_KEY, NOTCH_FEATURES_KEY, parseDeviceModeState, previewSurface, selectDeviceMode,
 } from './utils/deviceMode.js';
@@ -40,6 +41,7 @@ async function api(route, data) {
   if (!response.ok || !result?.success) throw new Error(result?.error || `The Mac action failed (${response.status}).`);
   return result;
 }
+const sendGlass = glassAmount => api('simulator',{glassAmount});
 function download(name, data) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   const a = document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -82,6 +84,10 @@ export default function StudioShell() {
   // The last city chosen on the notch that this copy of the layout includes.
   const nativeRevisionRef=useRef(0);
   const editedRef=useRef(false);
+  // macOS's accent as it reads on white, for the glyph in the glass pictures' white circle.
+  const [accent,setAccent]=useState(null);
+  const [glass,setGlass]=useState(()=>({amount:storedGlass(),system:0}));
+  const [glassLink]=useState(()=>createGlassLink(sendGlass,setGlass,setStatus));
   useEffect(()=>{
     if(!status) return;
     const delay = typeof status === 'object' && status.canUndo ? 6500 : 5000;
@@ -147,6 +153,8 @@ export default function StudioShell() {
             }));
           }
         }
+        glassLink.adopt(r);
+        if (/^#[0-9a-f]{6}$/i.test(r.accentColor)) setAccent(r.accentColor);
         setKeyboardAccess(r.accessibilityTrusted ?? r.keyboardAccess ?? null);
         setEventPostingAllowed(r.eventPostingAllowed ?? null);
         const effective=r.keepControlStrip ?? r.workspace?.settings?.keepControlStrip;
@@ -164,7 +172,7 @@ export default function StudioShell() {
     document.addEventListener('visibilitychange',refreshWhenVisible);
     const timer=setInterval(refreshWhenVisible,2000);
     return ()=>{clearInterval(timer); window.removeEventListener('focus',refreshOnFocus); document.removeEventListener('visibilitychange',refreshWhenVisible);refreshStudioRef.current=null;};
-  },[restoreWorkspace,applySavedCities]);
+  },[restoreWorkspace,applySavedCities,glassLink]);
   const run=async fn=>{try{await fn();}catch(e){setStatus(e.message);}};
   const profile=app.profiles[app.profileId];
   const serializedProfiles = useMemo(()=>serializeProfiles(app.profiles),[app.profiles]);
@@ -436,11 +444,6 @@ export default function StudioShell() {
     }).catch(()=>setStatus('Couldn’t preview this palette on the notch.'));
   }
   // Device preference: loading an older workspace must not reset the setup choice.
-  const [glass,setGlass]=useState(()=>readPreference('studio-liquid-glass') !== 'off');
-  function chooseGlass(enabled) {
-    writePreference('studio-liquid-glass',enabled?'on':'off');
-    setGlass(enabled);
-  }
   const [devicePrefs,setDevicePrefs]=useState(()=>parseDeviceModeState(
     readPreference(DEVICE_MODE_KEY),
     readPreference(NOTCH_FEATURES_KEY),
@@ -525,8 +528,8 @@ export default function StudioShell() {
     {isOff && !(onNotch && tab==='Studio') && <span className="off-note">{onNotch?'Notch':surface==='floating'?'Bar':'Touch Bar'} off{turnOn}</span>}
     <button type="button" className={canSave?'primary':'quiet'} disabled={!canSave} title={canSave?'Apply ⌘S':undefined} onClick={save}>{saving?'Saving…':canSave?'Apply':'Saved'}</button>
   </>;
-  return <div className="studio-shell" data-light={palette.id==='daybreak'} data-motion={settings.motion} data-glass={glass?'on':'off'} data-tab={tab}
-    data-palette={palette.id} style={{...tokens,colorScheme:palette.id==='daybreak'?'light':'dark'}}>
+  return <div className="studio-shell" data-light={palette.id==='daybreak'} data-motion={settings.motion} data-tab={tab}
+    data-palette={palette.id} style={{...tokens,colorScheme:palette.id==='daybreak'?'light':'dark','--tint':glass.amount??glass.system,'--mac-accent':accent??undefined}}>
     <RuntimePermissionsProvider accessibilityAccess={keyboardAccess} eventPostingAllowed={eventPostingAllowed}
       native={native} keepControlStrip={settings.keepControlStrip===true} updateKeepControlStrip={updateControlStrip}
       controlStripBusy={controlStripBusy} layoutCapacity={layoutCapacity} systemMonitorPreviews={systemMonitorPreviews}
@@ -553,7 +556,7 @@ export default function StudioShell() {
             setSettings(current=>withPalette(current,option));
             previewPalette(option.id, true);
           }}
-          glass={glass} onGlass={chooseGlass} motion={settings.motion} onMotion={motion=>setSettings(current=>({...current,motion}))}
+          glass={glass} onGlass={glassLink.choose} motion={settings.motion} onMotion={motion=>setSettings(current=>({...current,motion}))}
           notchOn={deviceMode==='touchbar'?simulator:notchOn} onNotch={setNotchOn} busy={simulatorBusy||toggling} ready={enabled!==null}
           prefs={simulatorPrefs} onPrefs={updateSimulatorPrefs} deviceMode={deviceMode} onDevice={chooseDeviceMode}
           enabled={enabled===true} onEnabled={setRunning} showNotchFeatures={showNotchFeatures} onShowNotchFeatures={setShowNotchFeatures}

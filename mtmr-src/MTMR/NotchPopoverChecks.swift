@@ -10,7 +10,7 @@
 import Cocoa
 
 enum NotchPopoverChecks {
-    private struct Sample {
+    struct Sample {
         let name: String
         let make: () -> NSViewController
     }
@@ -178,7 +178,7 @@ enum NotchPopoverChecks {
 
     // MARK: - Samples
 
-    private static func samples() -> [Sample] {
+    static func samples() -> [Sample] {
         var list: [Sample] = []
         func add(_ name: String, _ make: @escaping () -> NSViewController) { list.append(Sample(name: name, make: make)) }
         let long = "A Very Long Name That Really Does Not Fit On One Line Of A Pop-up"

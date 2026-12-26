@@ -4,7 +4,9 @@ import AppKit
 /// Touch Bar keeps its own button colors, including user-defined overrides.
 struct NotchPalette: Decodable {
     let id: String
-    let rim: NSColor
+    let paletteRim: NSColor
+    /// The accent of the notch and its pop-ups. Liquid Glass has no palette: it is macOS's own.
+    var rim: NSColor { NotchGlass.isOn ? .white : paletteRim }
     let wing: NSColor
     let end: NSColor
     let pieces: NotchPieceColors
@@ -21,7 +23,8 @@ struct NotchPalette: Decodable {
             }
             return color
         }
-        rim = try color(.rim)
+        let rim = try color(.rim)
+        paletteRim = rim
         let decodedWing = try color(.wing)
         let decodedEnd = try color(.end)
         let refined = Self.refinedWingColors(for: id, fallbackWing: decodedWing, fallbackEnd: decodedEnd)
@@ -68,7 +71,8 @@ struct NotchPalette: Decodable {
 
     private init() {
         id = "tide"
-        rim = .systemMint
+        let rim = NSColor.systemMint
+        paletteRim = rim
         let refined = Self.refinedWingColors(for: "tide", fallbackWing: .systemTeal, fallbackEnd: .systemIndigo)
         wing = refined.wing
         end = refined.end

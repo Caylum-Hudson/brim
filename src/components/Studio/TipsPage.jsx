@@ -42,7 +42,7 @@ export default function TipsPage({deviceMode, look, onNavigate, onReplay}) {
           : 'Pull a widget up from the drawer. It lands where you let go, and goes to your Touch Bar when you choose Apply.'}</p>
       </div>
       {onNotch
-        ? <NotchScene look={look} left={['notchPin', 'notchMirror']} main={['music', 'notchAppVolume', 'gap', 'pomodoro', 'battery']} right={['notchFileShelf', 'notchAirDrop']}>
+        ? <NotchScene look={look} left={['notchPin', 'notchMirror']} main={['music', 'notchAppVolume', 'gap', 'pomodoro', ...look === 'glass' ? [] : ['battery']]} right={['notchFileShelf', 'notchAirDrop', ...look === 'glass' ? ['battery'] : []]}>
           <span className="widget-icon tip-dragged" data-pack="time-status"><WidgetSymbol name="weather" size={34}/></span>
         </NotchScene>
         : <KeyboardScene main={['escape', 'music', 'notchAppVolume', 'pomodoro', 'battery', 'brightness', 'volume']}/>}

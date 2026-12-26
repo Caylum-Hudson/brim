@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {KeyboardScene, NotchScene} from '../Notch/Scene';
+import {KeyboardScene, SampleScene} from '../Notch/Scene';
 import WidgetSymbol from '../WidgetSymbol';
 import Backdrop from './Backdrop';
 
@@ -29,7 +29,7 @@ export default function WelcomeScreen({deviceMode, look, onContinue, onClose}) {
       <p>Which Mac do you have?</p>
       <div className="welcome-choices" role="group" aria-label="Which Mac do you have?">
         {card('notch', 'Mac with a notch', 'Widgets drop down under the camera',
-          <NotchScene look={look} left={['notchPin', 'notchMirror']} main={['music', 'pomodoro', 'notchKeepAwake', 'battery']} right={['notchFileShelf', 'notchAirDrop']}/>)}
+          <SampleScene look={look}/>)}
         {card('touchbar', 'Mac with a Touch Bar (beta)', 'Widgets live above your keyboard',
           <KeyboardScene main={['escape', 'music', 'pomodoro', 'battery', 'brightness', 'volume']}/>)}
       </div>

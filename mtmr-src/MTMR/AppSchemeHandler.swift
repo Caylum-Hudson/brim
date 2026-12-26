@@ -19,7 +19,7 @@ enum StudioWorkspaceResponsePolicy {
 class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "mtmr-app"
     /// Every option /api/simulator takes. The editor sends nothing else.
-    static let simulatorKeys: Set<String> = ["enabled", "mode", "notchStyle", "notchLook", "trigger", "hotkey", "hideAfterTap", "hideInFullScreen"]
+    static let simulatorKeys: Set<String> = ["enabled", "mode", "notchStyle", "notchLook", "glassAmount", "trigger", "hotkey", "hideAfterTap", "hideInFullScreen"]
 
     private final class ShortcutOperation {
         private let lock = NSLock()
@@ -187,10 +187,19 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             var parsedLook: NotchLook?
             if let raw = json["notchLook"] {
                 guard let name = raw as? String, let look = NotchLook(rawValue: name) else {
-                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected notchLook to be dials, blocks, or classic."], statusCode: 400)
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected notchLook to be dials, blocks, classic, or glass."], statusCode: 400)
                     return
                 }
                 parsedLook = look
+            }
+            var parsedGlass: (valid: Bool, value: Double?)?
+            if let raw = json["glassAmount"] {
+                let parsed = NotchGlass.amount(from: raw)
+                guard parsed.valid else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected glassAmount to be a number from 0 to 1, or null."], statusCode: 400)
+                    return
+                }
+                parsedGlass = parsed
             }
             var parsedTrigger: String?
             if let raw = json["trigger"] {
@@ -226,7 +235,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             }
 
             let configChanged = parsedMode != nil || parsedStyle != nil || parsedLook != nil || parsedTrigger != nil || parsedHotkey != nil || parsedHideAfterTap != nil || parsedHideInFullScreen != nil
-            guard parsedEnabled != nil || configChanged else {
+            guard parsedEnabled != nil || configChanged || parsedGlass != nil else {
                 respondJSON(urlSchemeTask,dict:["success":false,"error":"Expected an enabled boolean or simulator setting."],statusCode:400)
                 return
             }
@@ -240,6 +249,11 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             if let parsedHotkey { AppSettings.simulatorHotkey = parsedHotkey }
             if let parsedHideAfterTap { AppSettings.simulatorHideAfterTap = parsedHideAfterTap }
             if let parsedHideInFullScreen { AppSettings.simulatorHideInFullScreen = parsedHideInFullScreen }
+            // Applied to what is on screen: this comes many times a second while the slider moves.
+            if let parsedGlass {
+                AppSettings.glassAmount = parsedGlass.value
+                NotchGlass.applyAmount()
+            }
 
             let controller = TouchBarController.shared
             let wasEnabled = AppSettings.simulatorEnabled
@@ -256,6 +270,9 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 "simulatorMode": AppSettings.simulatorMode,
                 "simulatorNotchStyle": AppSettings.simulatorNotchStyle,
                 "notchLook": NotchLook.current.rawValue,
+                "glassAmount": AppSettings.glassAmount.map { $0 as Any } ?? NSNull(),
+                "systemGlassAmount": NotchGlass.systemAmount,
+                "accentColor": NotchGlass.accentHex,
                 "simulatorTrigger": AppSettings.simulatorTrigger,
                 "simulatorHotkey": AppSettings.simulatorHotkey,
                 "simulatorHideAfterTap": AppSettings.simulatorHideAfterTap,
@@ -367,6 +384,9 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 response["simulatorMode"] = AppSettings.simulatorMode
                 response["simulatorNotchStyle"] = AppSettings.simulatorNotchStyle
                 response["notchLook"] = NotchLook.current.rawValue
+                response["glassAmount"] = AppSettings.glassAmount.map { $0 as Any } ?? NSNull()
+                response["systemGlassAmount"] = NotchGlass.systemAmount
+                response["accentColor"] = NotchGlass.accentHex
                 response["simulatorTrigger"] = AppSettings.simulatorTrigger
                 response["simulatorHotkey"] = AppSettings.simulatorHotkey
                 response["simulatorHideAfterTap"] = AppSettings.simulatorHideAfterTap

@@ -125,7 +125,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
         window.toolbarStyle = .unified
-        window.backgroundColor = NotchPalette.current.rim
+        window.backgroundColor = NotchPalette.current.paletteRim
 
         self.window = window
 
@@ -258,7 +258,21 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         windowTop > notchBottom ? ceil(windowTop - notchBottom + 10) : 0
     }
 
+    private var displayObserver: NSObjectProtocol?
+
+    /// The web view can't see Reduce Transparency, so the page is told.
+    private func showTransparencyPreference() {
+        let reduces = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        webView?.evaluateJavaScript("document.documentElement.classList.toggle('reduce-transparency', \(reduces))", completionHandler: nil)
+    }
+
     func webView(_: WKWebView, didFinish _: WKNavigation!) {
+        showTransparencyPreference()
+        if displayObserver == nil {
+            displayObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.showTransparencyPreference()
+            }
+        }
         if window?.styleMask.contains(.fullScreen) == true { setFullScreenLayout(true) }
     }
 
@@ -353,6 +367,10 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
             TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
             TouchBarController.shared.showPalette(.saved)
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: "brimNotch", contentWorld: .page)
+        }
+        if let displayObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(displayObserver)
+            self.displayObserver = nil
         }
         webView?.navigationDelegate = nil
         webView?.uiDelegate = nil
@@ -467,7 +485,7 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
                 replyHandler(false, nil); return
             }
             controller.showPalette(palette)
-            window?.backgroundColor = palette.rim
+            window?.backgroundColor = palette.paletteRim
             if body["reveal"] as? Bool == true, window?.isKeyWindow == true,
                let panel = controller.editorNotch, panel.isVisible, !panel.isNotchOpen {
                 panel.revealEditorPreview(animated: true)

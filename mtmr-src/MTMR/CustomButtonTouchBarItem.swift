@@ -267,7 +267,7 @@ class CustomHeightButton: NSButton {
     private var pressedAt: TimeInterval?
     private var pendingClick: DispatchWorkItem?
     private var hoverTrackingArea: NSTrackingArea?
-    fileprivate var isSimulatorHovered = false
+    fileprivate(set) var isSimulatorHovered = false
 
     deinit {
         pendingClick?.cancel()
@@ -307,8 +307,14 @@ class CustomHeightButton: NSButton {
         hoverTrackingArea = area
     }
 
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if NotchGlass.isOn, tileItem != nil { NotchGlass.attachIfShown(self) }
+        else { NotchGlass.glass(in: self)?.removeFromSuperview() }
+    }
+
     /// The widget this button draws as a tile, when the notch is in pieces.
-    fileprivate var tileItem: CustomButtonTouchBarItem? {
+    var tileItem: CustomButtonTouchBarItem? {
         guard (window as? StudioSimulator)?.showsTiles == true else { return nil }
         guard let item = (cell as? CustomButtonCell)?.parentItem, item.drawsAsTile else { return nil }
         return item
@@ -364,7 +370,17 @@ class CustomHeightButton: NSButton {
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
         guard let item = (cell as? CustomButtonCell)?.parentItem else { return super.accessibilityCustomActions() }
         let extras: [(Action.Trigger, String)] = [(.doubleTap, "Double-click"), (.tripleTap, "Triple-click"), (.longTap, "Press and hold")]
-        return extras.compactMap { trigger, name in
+        var controls: [NSAccessibilityCustomAction] = []
+        if NotchGlass.isOn, tileItem != nil, let player = item as? NotchTransport {
+            let named: [(NotchGlassModule.Control, String)] = [(.previous, "Previous track"), (.playPause, "Play or pause"), (.next, "Next track")]
+            controls = named.map { control, name in
+                NSAccessibilityCustomAction(name: name) { [weak player] in
+                    player?.perform(control)
+                    return true
+                }
+            }
+        }
+        return controls + extras.compactMap { trigger, name in
             guard item.actions.contains(where: { $0.trigger == trigger }) else { return nil }
             return NSAccessibilityCustomAction(name: name) { [weak self, weak item] in
                 if let self, let notch = self.window as? StudioSimulator, notch.selectsInsteadOfActing(self) { return true }
@@ -393,6 +409,12 @@ class CustomHeightButton: NSButton {
         defer { pressedAt = nil }
         guard let start = pressedAt, bounds.contains(convert(event.locationInWindow, from: nil)),
               let item = (cell as? CustomButtonCell)?.parentItem else { return }
+        // A song's module has previous, play and next on it.
+        if NotchGlass.isOn, let player = item as? NotchTransport,
+           let control = NotchGlass.glass(in: self)?.control(at: convert(event.locationInWindow, from: nil)) {
+            player.perform(control)
+            return
+        }
         let has = { (trigger: Action.Trigger) in item.actions.contains { $0.trigger == trigger } }
         if event.timestamp - start >= 0.4 && has(.longTap) {
             item.callActions(for: .longTap)
@@ -455,6 +477,16 @@ class CustomButtonCell: NSButtonCell {
             super.draw(withFrame: cellFrame, in: controlView)
             return
         }
+        // Buttons that share one glass module show their glyphs in it.
+        if NotchGlass.isOn, NotchGlass.isGrouped(button) {
+            let bounds = controlView.bounds
+            if button.isSimulatorHovered || isHighlighted {
+                NSColor(white: 1, alpha: isHighlighted ? 0.25 : 0.15).setFill()
+                NSBezierPath(ovalIn: NSRect(x: bounds.midX - 15, y: bounds.midY - 15, width: 30, height: 30)).fill()
+            }
+            NotchTile.drawLogo(item.notchReadout, in: NSRect(x: bounds.midX - 8, y: bounds.midY - 8, width: 16, height: 16), color: .white)
+            return
+        }
         NotchTile.draw(item.notchReadout, in: controlView.bounds, look: NotchLook.current,
                        state: .init(hovered: button.isSimulatorHovered, pressed: isHighlighted, selected: item.isNotchSelected))
     }
@@ -481,8 +513,10 @@ class CustomButtonCell: NSButtonCell {
         if isSimulator, (parentItem?.attributedTitle.length ?? 0) == 0 {
             let bounds = controlView.bounds
             // Keep icon-only / transport symbols crisply centered with preserved aspect ratio.
-            let maxW = max(12, bounds.width - 8)
-            let maxH = max(12, bounds.height - 8)
+            // On glass a Dock icon fills its button.
+            let margin: CGFloat = (parentItem as? DockBarItem)?.isOnGlass == true ? 0 : 8
+            let maxW = max(12, bounds.width - margin)
+            let maxH = max(12, bounds.height - margin)
             let rawSize = imageToDraw.size
             let drawW: CGFloat
             let drawH: CGFloat

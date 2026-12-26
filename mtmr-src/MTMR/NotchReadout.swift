@@ -1,9 +1,9 @@
 import Cocoa
 
-/// How the open notch looks. Dials and Color Blocks come apart into pieces;
-/// Classic keeps everything in one bar.
+/// How the open notch looks. Dials and Color Blocks come apart into pieces,
+/// Liquid Glass into one module for each widget, and Classic keeps everything in one bar.
 enum NotchLook: String, CaseIterable {
-    case dials, blocks, classic
+    case dials, blocks, classic, glass
 
     static var current: NotchLook { NotchLook(rawValue: AppSettings.notchLook) ?? .dials }
     var isPieces: Bool { self != .classic }
@@ -14,7 +14,10 @@ enum NotchLook: String, CaseIterable {
 struct NotchReadout {
     enum Tint { case accent, amber, coral, violet, sky, red, pink }
 
-    struct Gauge {
+    /// The widgets Liquid Glass shows in a way of their own.
+    enum Module { case clock, focus, output, battery, timer, button, alert }
+
+    struct Gauge: Equatable {
         let symbol: String
         let name: String
         let value: String
@@ -44,6 +47,9 @@ struct NotchReadout {
     var kind: Kind
     var detail: String?
     var fill: NSColor?
+    var glass: Module? = nil
+    /// Liquid Glass's second line, where the name would only repeat the value and the symbol.
+    var note: String? = nil
 
     var isAction: Bool { if case .action = kind { return true }; return false }
 
@@ -69,11 +75,13 @@ struct NotchIdentity {
     let name: String
     let symbol: String
     let tint: NotchReadout.Tint
+    let glass: NotchReadout.Module?
 
-    init(_ name: String, _ symbol: String, _ tint: NotchReadout.Tint = .accent) {
+    init(_ name: String, _ symbol: String, _ tint: NotchReadout.Tint = .accent, _ glass: NotchReadout.Module? = nil) {
         self.name = name
         self.symbol = symbol
         self.tint = tint
+        self.glass = glass
     }
 }
 
@@ -81,8 +89,8 @@ extension ItemType {
     var notchIdentity: NotchIdentity {
         switch self {
         case let .staticButton(title: title): return .init(title.trimmingCharacters(in: .whitespaces), "", .accent)
-        case .timeButton: return .init("Time", "clock.fill", .sky)
-        case .battery: return .init("Battery", "battery.100", .accent)
+        case .timeButton: return .init("Time", "clock.fill", .sky, .clock)
+        case .battery: return .init("Battery", "battery.100", .accent, .battery)
         case .cpu: return .init("CPU", "cpu.fill", .sky)
         case .ramUsage: return .init("Memory", "memorychip.fill", .violet)
         case .gpuUsage: return .init("GPU", "display", .accent)
@@ -96,27 +104,27 @@ extension ItemType {
         case .music, .notchMiniMedia: return .init("Music", "music.note", .pink)
         case .group: return .init("Group", "square.grid.2x2.fill", .accent)
         case .nightShift: return .init("Night Shift", "moon.stars.fill", .amber)
-        case .dnd: return .init("Focus Mode", "moon.fill", .violet)
-        case .pomodoro: return .init("Focus", "timer", .amber)
+        case .dnd: return .init("Focus Mode", "moon.fill", .violet, .focus)
+        case .pomodoro: return .init("Focus", "timer", .amber, .timer)
         case .network: return .init("Network", "arrow.up.arrow.down", .sky)
         case .darkMode: return .init("Dark Mode", "circle.lefthalf.filled", .violet)
         case .micMute: return .init("Mic", "mic.fill", .accent)
-        case .audioOutput: return .init("Sound", "airpodspro", .violet)
+        case .audioOutput: return .init("Sound", "airpodspro", .violet, .output)
         case .quickShortcut: return .init("Shortcut", "bolt.fill", .amber)
         case .appButton: return .init("App", "app.fill", .accent)
         case .notchProfile: return .init("Setup", "", .accent)
         case .notchPin: return .init("Pin", "pin.fill", .accent)
         case .notchFileShelf: return .init("Shelf", "tray.and.arrow.down.fill", .accent)
         case .notchAirDrop: return .init("AirDrop", "dot.radiowaves.left.and.right", .accent)
-        case .notchScratchpad: return .init("Note", "note.text", .amber)
+        case .notchScratchpad: return .init("Note", "note.text", .amber, .button)
         case .notchMirror: return .init("Mirror", "web.camera.fill", .sky)
         case .notchClipboard: return .init("Clips", "list.clipboard.fill", .accent)
         case .notchRecentTray: return .init("Recents", "photo.stack.fill", .sky)
         case .notchAppVolume: return .init("Volume", "speaker.wave.2.fill", .violet)
-        case .notchKeepAwake: return .init("Awake", "cup.and.saucer.fill", .coral)
-        case .notchRunawayAlert: return .init("Busy Apps", "flame.fill", .coral)
+        case .notchKeepAwake: return .init("Awake", "cup.and.saucer.fill", .coral, .timer)
+        case .notchRunawayAlert: return .init("Busy Apps", "flame.fill", .coral, .alert)
         case .notchMeetingMode: return .init("Meeting", "video.fill", .sky)
-        case .notchColorPicker: return .init("Color", "eyedropper", .pink)
+        case .notchColorPicker: return .init("Color", "eyedropper", .pink, .button)
         case .notchConvert: return .init("Convert", "arrow.left.arrow.right", .accent)
         default: return .init("", "", .accent)
         }
@@ -131,7 +139,7 @@ extension BarItemDefinition {
         if case let .title(value)? = additionalParameters[.title], !value.trimmingCharacters(in: .whitespaces).isEmpty { name = value }
         var symbol = base.symbol
         if case .image? = additionalParameters[.image] { symbol = "" }
-        return NotchIdentity(name, symbol, base.tint)
+        return NotchIdentity(name, symbol, base.tint, base.glass)
     }
 }
 
@@ -155,7 +163,8 @@ extension CustomButtonTouchBarItem {
             tint: identity.tint,
             kind: .action,
             detail: nil,
-            fill: notchFill
+            fill: notchFill,
+            glass: identity.glass
         )
     }
 }

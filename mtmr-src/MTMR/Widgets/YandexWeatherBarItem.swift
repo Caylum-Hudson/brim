@@ -17,6 +17,7 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
         readout.kind = text.contains(where: \.isNumber) ? .value(text) : .action
         if case .action = readout.kind, !text.isEmpty { readout.name = text }
         readout.detail = view.toolTip
+        readout.note = condition
         return readout
     }
 
@@ -42,6 +43,7 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
     private var location: CLLocation?
     private var prevLocation: CLLocation?
     private var manager: CLLocationManager!
+    private var condition: String?
     private var updateWeatherTask: URLSessionDataTask?
 
     init(identifier: NSTouchBarItem.Identifier, interval: TimeInterval) {
@@ -110,12 +112,14 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
             var icon: String?
             matches = response.matchingStrings(regex: "\"condition\":\"(.*?)\"")
             icon = matches.first?.item(at: 1)
+            let code = icon
             if let key = icon, let test = self.iconsSource[key] {
                 icon = test
             }
 
             if let temperature {
                 DispatchQueue.main.async {
+                    self.condition = code?.replacingOccurrences(of: "-", with: " ").capitalized
                     self.setWeather(text: "\(icon ?? "?") \(temperature)\(self.unitsStr)")
                 }
             }

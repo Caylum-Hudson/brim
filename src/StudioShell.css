@@ -11,25 +11,25 @@
 
 /* Colors by palette. Any element can show another palette with data-palette. */
 [data-palette] {
-  --a: #83f5d6; --rim: #83f5d6; --on: #03201a; --fg: #eafaf6; --mu: #a7c4bf; --g: #0f2229;
+  --a: #83f5d6; --rim: #83f5d6; --on: #03201a; --fg: #eafaf6; --quiet: #a7c4bf; --mu: var(--quiet); --g: #0f2229;
   --violet: #c9b0ff; --amber: #ffd18a; --coral: #ffa98f; --sky: #9ed0ff; --red: #ff8f85; --pink: #ffa6d1;
   --cat-violet: #c9b0ff; --cat-amber: #ffd18a; --cat-sky: #9ed0ff; --cat-coral: #ffb0a4; --danger: #ff9d92; --warning: #ffcb88;
   --line: #ffffff14; --edge-line: #ffffff1c; --fill: #ffffff14; --fill-strong: #ffffff24; --shine: #ffffff26;
   --tile-1: #ffffff24; --tile-2: #ffffff0d; --shadow: #000a; --layer: 5.5%;
-  --page: radial-gradient(900px 520px at 50% -4%, #1c6c69, transparent 70%), radial-gradient(800px 600px at 92% 30%, #1d4f7c, transparent 70%), radial-gradient(700px 500px at 4% 62%, #0f5a55, transparent 70%), #071419;
+  --page: radial-gradient(520px 420px at 36% 60%, #19656d, transparent 70%), radial-gradient(580px 480px at 76% 82%, #2c4880, transparent 70%), radial-gradient(900px 520px at 50% -4%, #1c6c69, transparent 70%), radial-gradient(800px 600px at 92% 30%, #1d4f7c, transparent 70%), radial-gradient(700px 500px at 4% 62%, #0f5a55, transparent 70%), #071419;
   --scene: radial-gradient(90% 90% at 8% 100%, #1d8a7c, transparent 70%), radial-gradient(90% 90% at 96% 80%, #2b6fa8, transparent 70%), #0a2630;
 }
 [data-palette=iris] {
-  --a: #dac0ff; --rim: #dac0ff; --on: #1d1030; --fg: #f4eefe; --mu: #b9aed0; --g: #1d1730; --violet: #9ee7d4;
-  --page: radial-gradient(900px 520px at 50% -4%, #5a3a8c, transparent 70%), radial-gradient(800px 600px at 94% 32%, #37429a, transparent 70%), radial-gradient(700px 500px at 4% 62%, #53307c, transparent 70%), #100c1c;
+  --a: #dac0ff; --rim: #dac0ff; --on: #1d1030; --fg: #f4eefe; --quiet: #b9aed0; --g: #1d1730; --violet: #9ee7d4;
+  --page: radial-gradient(520px 420px at 36% 60%, #55388a, transparent 70%), radial-gradient(580px 480px at 76% 82%, #6c356a, transparent 70%), radial-gradient(900px 520px at 50% -4%, #5a3a8c, transparent 70%), radial-gradient(800px 600px at 94% 32%, #37429a, transparent 70%), radial-gradient(700px 500px at 4% 62%, #53307c, transparent 70%), #100c1c;
   --scene: radial-gradient(90% 90% at 8% 100%, #8a55c9, transparent 70%), radial-gradient(90% 90% at 96% 80%, #4a58c4, transparent 70%), #1e1538;
 }
 [data-palette=daybreak] {
-  --a: #993c14; --rim: #ffbd7e; --on: #fff8f1; --fg: #2a1c13; --mu: #6b5a4e; --g: #fffcf8; --amber: #ffe08f;
+  --a: #993c14; --rim: #ffbd7e; --on: #fff8f1; --fg: #2a1c13; --quiet: #6b5a4e; --g: #fffcf8; --amber: #ffe08f;
   --cat-violet: #6b3fb0; --cat-amber: #8a5000; --cat-sky: #1f639c; --cat-coral: #b3372a; --danger: #b3261e; --warning: #953b06;
   --line: #2a1c1314; --edge-line: #2a1c131c; --fill: #2a1c130f; --fill-strong: #2a1c131f; --shine: #ffffffb0;
   --tile-1: #ffffff; --tile-2: #f6ece1; --shadow: #6b3a1c4d; --layer: 3.6%;
-  --page: radial-gradient(900px 520px at 50% -4%, #ffc48c, transparent 72%), radial-gradient(800px 600px at 94% 34%, #f3b9bd, transparent 70%), radial-gradient(700px 500px at 4% 60%, #ffd9ae, transparent 70%), #faf3ea;
+  --page: radial-gradient(520px 420px at 36% 60%, #ffbe86, transparent 70%), radial-gradient(580px 480px at 76% 82%, #f4abb6, transparent 70%), radial-gradient(900px 520px at 50% -4%, #ffc48c, transparent 72%), radial-gradient(800px 600px at 94% 34%, #f3b9bd, transparent 70%), radial-gradient(700px 500px at 4% 60%, #ffd9ae, transparent 70%), #faf3ea;
   --scene: radial-gradient(90% 90% at 8% 100%, #ffb26e, transparent 70%), radial-gradient(90% 90% at 96% 80%, #f0a3ad, transparent 70%), #fdebd6;
 }
 
@@ -146,20 +146,42 @@
   box-shadow: inset 0 1px 0 var(--shine), inset 0 0 0 1px var(--line), 0 3px 0 color-mix(in srgb, var(--shadow) 55%, transparent);
 }
 
-/* Panels: see-through with Liquid Glass, solid without it. */
-.glass {
-  background: var(--g);
-  border-radius: var(--r-container);
-  box-shadow: 0 22px 50px var(--shadow), inset 0 0 0 1px var(--edge-line), inset 0 1px 0 var(--shine);
+/* Panels are Liquid Glass. --tint runs from 0, clear, to 1, tinted: see-through with a faint light
+   in it, up to solid and deeper. Text stays readable when clear: panels never drop below half their
+   color, and quiet text steps up toward the main ink. */
+.studio-shell[data-palette] {
+  --mu: color-mix(in srgb, var(--fg) calc(60% - var(--tint, 0) * 35%), var(--quiet));
+  --solid: color-mix(in srgb, var(--g), #000 calc(var(--tint, 0) * 25%));
+  --veil: rgb(255 255 255 / calc(.04 - var(--tint, 0) * .04));
 }
-[data-glass=on] .glass {
-  background: color-mix(in srgb, var(--g) 80%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  backdrop-filter: blur(24px) saturate(140%);
+.studio-shell[data-palette=daybreak] { --solid: var(--g); }
+.studio-shell {
+  --panel: calc(50% + var(--tint, 0) * 50%);
+  --float: calc(90% + var(--tint, 0) * 10%);
+  --frost: blur(24px) saturate(1.6);
+  --rim-top: rgb(255 255 255 / calc(.44 - var(--tint, 0) * .36));
+  --rim-bottom: rgb(255 255 255 / calc(.28 - var(--tint, 0) * .24));
+  --rim-side: rgb(255 255 255 / .075);
+  --rim-glow: rgb(255 255 255 / calc(.11 - var(--tint, 0) * .1));
+  --glass-rim: inset 0 1px 0 var(--rim-top), inset 0 -1px 0 var(--rim-bottom), inset 0 0 0 1px var(--rim-side), inset 0 16px 24px -18px var(--rim-glow), inset 0 -16px 24px -20px var(--rim-glow);
 }
-[data-glass=on] :is(.popover, .bubble, .context-menu).glass { background: color-mix(in srgb, var(--g) 98%, transparent); }
+.studio-shell[data-light=true] { --rim-top: #fff; --rim-bottom: #ffffffe6; --rim-side: #ffffff8c; --rim-glow: #ffffffb3; }
+.glass,
+.notice,
+.context-menu {
+  background: linear-gradient(var(--veil), var(--veil)), color-mix(in srgb, var(--solid) var(--panel), transparent);
+  -webkit-backdrop-filter: var(--frost);
+  backdrop-filter: var(--frost);
+  box-shadow: 0 22px 50px var(--shadow), var(--glass-rim);
+}
+.glass { border-radius: var(--r-container); }
+/* What floats over other things stays frosted enough to read. */
+:is(.popover, .bubble, .studio-feedback).glass,
+.context-menu { background: color-mix(in srgb, var(--solid) var(--float), transparent); }
+/* WebKit doesn't report Reduce Transparency yet, so the app can also say it with a class. */
+.reduce-transparency .studio-shell[data-palette] { --panel: 100%; --float: 100%; --frost: none; }
 @media (prefers-reduced-transparency: reduce) {
-  .studio-shell[data-glass] .glass { background: var(--g); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .studio-shell[data-palette] { --panel: 100%; --float: 100%; --frost: none; }
 }
 .popover {
   position: absolute;
@@ -178,7 +200,7 @@
 .gap-row { display: flex; gap: 6px; }
 .gap-row input { width: 62px; }
 .menu-note { padding: 6px 14px 8px; max-width: 280px; font-size: 12.5px; }
-.context-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 150px; padding: 6px; border-radius: 14px; background: var(--g); box-shadow: 0 16px 40px var(--shadow), inset 0 0 0 1px var(--edge-line); }
+.context-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 150px; padding: 6px; border-radius: 14px; }
 
 /* Layers and top strip */
 .backdrop { position: absolute; inset: 0; overflow: hidden; pointer-events: none; --width: min(var(--given-width), calc(100% - 232px)); --height: var(--given-height); }
@@ -220,7 +242,7 @@
 .studio-shell[data-tab=Studio]:not(:has(.drawer[data-fills])) .studio-feedback { bottom: calc(218px + 14px); }
 .studio-feedback .icon-button { width: 28px; height: 28px; background: none; }
 .star-nudge { padding-right: 20px; }
-.notice { position: relative; z-index: 3; flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px auto 0; padding: 7px 9px 7px 18px; border-radius: 15px; background: var(--fill); font-weight: 600; max-width: calc(100% - 40px); }
+.notice { position: relative; z-index: 3; flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px auto 0; padding: 7px 9px 7px 18px; border-radius: 15px; font-weight: 600; max-width: calc(100% - 40px); }
 .notice .icon-button { width: 30px; height: 30px; background: none; }
 .notice[role=alert] { padding: 10px 18px; color: var(--warning); }
 .studio-shell .layout-warning { color: var(--warning); font-size: 12.5px; font-weight: 600; }
@@ -266,7 +288,7 @@
 /* Bubble */
 .bubble { position: fixed; z-index: 40; display: flex; border-radius: 26px; }
 .bubble:focus { outline: none; }
-.bubble::before { content: ""; position: absolute; top: -8px; left: calc(var(--arrow) - 10px); width: 20px; height: 20px; border-radius: 5px 0 0; transform: rotate(45deg); background: var(--g); box-shadow: inset 1px 1px 0 var(--edge-line); }
+.bubble::before { content: ""; position: absolute; top: -9px; left: calc(var(--arrow) - 10px); width: 20px; height: 20px; border-radius: 5px 0 0; transform: rotate(45deg); background: color-mix(in srgb, var(--solid) var(--float), transparent); box-shadow: inset 1px 1px 0 var(--rim-top); clip-path: polygon(-2px -2px, 22px -2px, -2px 22px); }
 .bubble-scroll { position: relative; flex: 1; min-width: 0; overflow-y: auto; padding: 18px 20px 12px; border-radius: inherit; }
 .full-bar h2 { font-size: 17px; }
 .full-bar p { margin: 6px 0 14px; font-size: 13.5px; line-height: 1.45; }

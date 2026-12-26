@@ -30,6 +30,8 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     private var preferredWidthDidChange: (() -> Void)?
     private var lastFitWidth: CGFloat?
     private var lastFitNaturalWidth: CGFloat?
+    /// On Liquid Glass the Dock is one capsule: larger icons, further apart.
+    private let isGlass = NotchGlass.isBuilding
 
     var supportsAutoResize: Bool { autoResize }
     var naturalContentWidth: CGFloat { preferredContentWidth }
@@ -96,7 +98,9 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     
     func updateSize() {
         if self.autoResize {
-            preferredContentWidth = DockAppSnapshotSource.preferredWidth(appCount: items.count)
+            preferredContentWidth = isGlass
+                ? DockAppSnapshotSource.preferredWidth(appCount: items.count, iconSize: 44, spacing: 4) + 24
+                : DockAppSnapshotSource.preferredWidth(appCount: items.count)
             if !usesPositionedWidth {
                 if let widthConstraint {
                     widthConstraint.constant = preferredContentWidth
@@ -118,7 +122,8 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     }
 
     func fitContent(to width: CGFloat) {
-        guard autoResize, let stackView else { return }
+        // Icons on glass keep their size, and the capsule scrolls.
+        guard autoResize, !isGlass, let stackView else { return }
         let widthChanged = lastFitWidth.map { abs($0 - width) > 0.01 } ?? true
         let contentChanged = lastFitNaturalWidth.map { abs($0 - preferredContentWidth) > 0.01 } ?? true
         guard widthChanged || contentChanged else { return }
@@ -143,6 +148,19 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         stackView.spacing = 1
         stackView.orientation = .horizontal
         self.stackView = stackView
+        if isGlass {
+            // An app icon has clear space of its own, so this reads as 12 between icons.
+            stackView.spacing = 4
+            stackView.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+            stackView.heightAnchor.constraint(equalToConstant: NotchGlass.unit).isActive = true
+            items.forEach { $0.showOnGlass(iconSize: 44) }
+            scrollView.drawsBackground = false
+            // Icons scrolled to an end leave by the capsule's own curve.
+            scrollView.contentView.wantsLayer = true
+            scrollView.contentView.layer?.cornerCurve = .continuous
+            scrollView.contentView.layer?.cornerRadius = NotchGlass.radius
+            scrollView.contentView.layer?.masksToBounds = true
+        }
         let visibleRect = self.scrollView.documentVisibleRect
         scrollView.documentView = stackView
         stackView.scroll(visibleRect.origin)
@@ -409,6 +427,15 @@ class DockBarItem: CustomButtonTouchBarItem {
     }
     private var displayIconSize: CGFloat = iconWidth
     private var iconWidthConstraint: NSLayoutConstraint?
+    private var dotTop: CGFloat?
+    var isOnGlass: Bool { dotTop != nil }
+
+    func showOnGlass(iconSize: CGFloat) {
+        dotTop = 44
+        setDisplayIconSize(iconSize)
+        view.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        redrawDotView()
+    }
     
     init(_ app: DockItem) {
         self.dockItem = app
@@ -458,8 +485,8 @@ class DockBarItem: CustomButtonTouchBarItem {
     
     func redrawDotView() {
         dotView.layer?.backgroundColor = isRunning ? NSColor.white.cgColor : NSColor.clear.cgColor
-        dotView.frame.size = NSSize(width: isFrontmost ? max(3, displayIconSize - 14) : 3, height: 3)
-        dotView.setFrameOrigin(NSPoint(x: displayIconSize / 2 - dotView.frame.size.width / 2, y: displayIconSize - 5))
+        dotView.frame.size = NSSize(width: isFrontmost ? isOnGlass ? 12 : max(3, displayIconSize - 14) : 3, height: 3)
+        dotView.setFrameOrigin(NSPoint(x: displayIconSize / 2 - dotView.frame.size.width / 2, y: dotTop ?? displayIconSize - 5))
     }
 
     func setDisplayIconSize(_ size: CGFloat) {

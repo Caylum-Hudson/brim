@@ -17,6 +17,7 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
         readout.kind = text.contains(where: \.isNumber) ? .value(text) : .action
         if case .action = readout.kind, !text.isEmpty { readout.name = text }
         readout.detail = view.toolTip
+        readout.note = condition
         return readout
     }
 
@@ -29,6 +30,7 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
     private let iconsImages = ["01d": "☀️", "01n": "☀️", "02d": "⛅️", "02n": "⛅️", "03d": "☁️", "03n": "☁️", "04d": "☁️", "04n": "☁️", "09d": "⛅️", "09n": "⛅️", "10d": "🌦", "10n": "🌦", "11d": "🌩", "11n": "🌩", "13d": "❄️", "13n": "❄️", "50d": "🌫", "50n": "🌫"]
     private let iconsText = ["01d": "☀", "01n": "☀", "02d": "☁", "02n": "☁", "03d": "☁", "03n": "☁", "04d": "☁", "04n": "☁", "09d": "☂", "09n": "☂", "10d": "☂", "10n": "☂", "11d": "☈", "11n": "☈", "13d": "☃", "13n": "☃", "50d": "♨", "50n": "♨"]
     private var iconsSource: Dictionary<String, String>
+    private var condition: String?
 
     private var manager: CLLocationManager!
 
@@ -100,9 +102,11 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
         request = URLSession.shared.dataTask(with:url) { [weak self] data, _, _ in
             guard let data, let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
                   let main = json["main"] as? [String:Any], let temp = main["temp"] as? Double, abs(temp) < 10000 else { return }
-            let icon = (json["weather"] as? [[String:Any]])?.first?["icon"] as? String ?? ""
+            let sky = (json["weather"] as? [[String:Any]])?.first
+            let icon = sky?["icon"] as? String ?? ""
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.condition = (sky?["description"] as? String)?.capitalized
                 self.setWeather(text:"\(self.iconsSource[icon] ?? "") \(Int(temp))\(self.units_str)")
             }
         }

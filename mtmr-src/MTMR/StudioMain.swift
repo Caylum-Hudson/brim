@@ -3,7 +3,11 @@ import Darwin
 
 #if STUDIO_SELF_TEST
 /// Checks open real windows. Nobody should see them flash up while Brim is being built.
-private enum HiddenTestWindows {
+enum HiddenTestWindows {
+    /// Real glass is only composited in a window that can be seen, so while glass pictures are
+    /// taken, a window that is on no screen at all keeps the opacity it asks for.
+    static var picturesOffScreen = false
+
     static func start() {
         for (original, replacement) in [
             (#selector(setter: NSWindow.alphaValue), #selector(NSWindow.checks_setAlphaValue(_:))),
@@ -18,7 +22,10 @@ private enum HiddenTestWindows {
 }
 
 private extension NSWindow {
-    @objc func checks_setAlphaValue(_: CGFloat) { checks_setAlphaValue(0) }
+    @objc func checks_setAlphaValue(_ value: CGFloat) {
+        let unseen = HiddenTestWindows.picturesOffScreen && !NSScreen.screens.contains { $0.frame.intersects(frame) }
+        checks_setAlphaValue(unseen ? value : 0)
+    }
     @objc func checks_order(_ place: OrderingMode, relativeTo other: Int) { alphaValue = 0; checks_order(place, relativeTo: other) }
     @objc func checks_orderFront(_ sender: Any?) { alphaValue = 0; checks_orderFront(sender) }
     @objc func checks_orderFrontRegardless() { alphaValue = 0; checks_orderFrontRegardless() }
@@ -79,6 +86,10 @@ enum StudioMain {
         }
         if let index = CommandLine.arguments.firstIndex(of: "--render-pieces"), CommandLine.arguments.count > index + 1 {
             NotchPieceChecks.render(to: CommandLine.arguments[index + 1])
+            return
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--render-glass"), CommandLine.arguments.count > index + 1 {
+            NotchPieceChecks.renderGlass(to: CommandLine.arguments[index + 1])
             return
         }
         if let index = CommandLine.arguments.firstIndex(of: "--film-carry"), CommandLine.arguments.count > index + 1 {

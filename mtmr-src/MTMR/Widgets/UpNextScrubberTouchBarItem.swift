@@ -161,6 +161,7 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
         stackView.orientation = .horizontal
         items = []
         promptItem = prompt
+        showOnGlass(stackView, [prompt])
         scrollView.documentView = stackView
         updateSize()
     }
@@ -176,9 +177,22 @@ class UpNextScrubberTouchBarItem: NSCustomTouchBarItem {
         let stackView = NSStackView(views: items.compactMap { $0.view })
         stackView.spacing = 5
         stackView.orientation = .horizontal
+        showOnGlass(stackView, items)
         let visibleRect = self.scrollView.documentVisibleRect
         self.scrollView.documentView = stackView
         stackView.scroll(visibleRect.origin)
+    }
+
+    /// On Liquid Glass every event is a module of its own, on Control Center's grid.
+    private func showOnGlass(_ stack: NSStackView, _ items: [CustomButtonTouchBarItem]) {
+        guard NotchGlass.isBuilding else { return }
+        stack.spacing = NotchGlass.gap
+        stack.heightAnchor.constraint(equalToConstant: NotchGlass.unit).isActive = true
+        for item in items {
+            item.view.widthAnchor.constraint(equalToConstant: NotchGlass.size(of: item.notchReadout).ideal).isActive = true
+            item.view.heightAnchor.constraint(equalToConstant: NotchGlass.unit).isActive = true
+        }
+        scrollView.drawsBackground = false
     }
 
     func updateSize() {
@@ -267,7 +281,25 @@ private class UpNextItem: CustomButtonTouchBarItem {
         return formatter
     }()
 
+    private let eventTitle: String
+    private let time: String
+    private let symbol: String
+
+    /// The event's name over its time, as a Liquid Glass capsule says things.
+    override var notchReadout: NotchReadout {
+        guard NotchGlass.isOn else { return super.notchReadout }
+        var readout = baseReadout()
+        readout.symbol = symbol
+        readout.image = nil
+        readout.name = time
+        readout.kind = .value(eventTitle)
+        return readout
+    }
+
     init(event: UpNextEventModel) {
+        eventTitle = event.title
+        time = UpNextItem.df.string(from: event.startDate)
+        symbol = event.sourceType == .reminders ? "checklist" : event.meetingURL != nil ? "video.fill" : "calendar"
         let identifier = UpNextItem.getIdentifier(event: event)
         let title = UpNextItem.getTitle(event: event)
         super.init(identifier: NSTouchBarItem.Identifier(rawValue: identifier), title: title)
