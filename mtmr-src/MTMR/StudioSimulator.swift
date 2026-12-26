@@ -2045,6 +2045,8 @@ final class StudioSimulator: NSPanel {
             let ring = NotchSelectionRing(frame: targetView.frame.insetBy(dx: 0, dy: 0))
             parent.superview?.addSubview(ring, positioned: .above, relativeTo: parent)
             ring.frame = parent.superview?.convert(targetView.bounds, from: targetView) ?? targetView.frame
+            // On glass the ring stands clear outside the module.
+            if NotchGlass.isOn { ring.frame = ring.frame.insetBy(dx: -4, dy: -4) }
             selectionRing = ring
             return
         }

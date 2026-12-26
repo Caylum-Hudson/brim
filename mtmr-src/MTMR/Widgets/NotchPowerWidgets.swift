@@ -766,8 +766,8 @@ final class NotchRecentTrayPopoverViewController: NSViewController {
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
 
             filterRow.topAnchor.constraint(equalTo: header.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
-            filterRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
-            filterRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            filterRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: NotchPopoverStyle.textInset),
+            filterRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -NotchPopoverStyle.textInset),
             filterRow.heightAnchor.constraint(equalToConstant: Self.filterBarHeight),
 
             scrollView.topAnchor.constraint(equalTo: filterRow.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
@@ -3243,7 +3243,10 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         more.alignment = .leading
         more.spacing = sectionSpacing
         if NotchGlass.isOn { more.edgeInsets.bottom = NotchPopoverStyle.bottomRoom - sectionSpacing }
-        controlsRow.widthAnchor.constraint(equalTo: more.widthAnchor).isActive = true
+        // On glass both start and end where the words above them do.
+        more.edgeInsets.left = NotchPopoverStyle.bareInset
+        more.edgeInsets.right = NotchPopoverStyle.bareInset
+        controlsRow.widthAnchor.constraint(equalTo: more.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset).isActive = true
         controlsRow.heightAnchor.constraint(equalToConstant: controlsRowHeight).isActive = true
         // Anything lowered or a scene in use has to be seen, with its way back.
         showMore = NotchShowMore(key: "appMixer", content: more, needsAttention: duckActive || activeSceneTag != nil) { [weak self] in
@@ -3356,6 +3359,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
     /// The word, or on glass a speaker that says the same.
     private func styleMute(_ button: NSButton, muted: Bool, app: String) {
         let word = muted ? "Muted" : "Mute"
+        appSliders[button.tag]?.quiet = muted
         button.title = word
         NotchPopoverStyle.styleActionButton(button, style: .compact, active: false)
         if NotchGlass.isOn {
@@ -3536,6 +3540,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             slider.isContinuous = true
             slider.tag = index
             slider.translatesAutoresizingMaskIntoConstraints = false
+            slider.quiet = app.isMuted
             appSliders[index] = slider
             row.addSubview(slider)
             NSLayoutConstraint.activate([
@@ -4280,8 +4285,8 @@ final class KeepAwakePopoverViewController: NSViewController {
         if let statusMessage, !isActive {
             let note = NSTextField(labelWithString: statusMessage)
             note.font = NotchPopoverStyle.secondaryFont
-            note.textColor = NotchPopoverStyle.state(.systemOrange)
             note.lineBreakMode = .byTruncatingTail
+            NotchPopoverStyle.warn(note, statusMessage, NotchPopoverStyle.state(.systemOrange, dot: true))
             stack.addArrangedSubview(note)
             note.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
@@ -4310,9 +4315,15 @@ final class KeepAwakePopoverViewController: NSViewController {
                 target: self,
                 action: #selector(turnOff)
             )
+            if NotchGlass.isOn, let sign = stopBtn.image?.withSymbolConfiguration(.init(paletteColors: [.systemRed])) {
+                sign.isTemplate = false
+                stopBtn.image = sign
+            }
             stopBtn.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
             stack.addArrangedSubview(stopBtn)
-            stopBtn.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            // On the pop-up's one margin; the rows' highlights reach past it.
+            if NotchGlass.isOn { stack.alignment = .centerX }
+            stopBtn.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset).isActive = true
             NotchPopoverStyle.widen(stopBtn)
         }
 
@@ -5442,12 +5453,14 @@ final class RunawayAppsPopoverViewController: NSViewController {
                 let level = item.isSustainedSpike ? .systemRed : item.energyImpact.color
                 let words = NSMutableAttributedString(string: "\u{25CF} ", attributes: [.foregroundColor: level, .font: NSFont.systemFont(ofSize: 7), .baselineOffset: 1])
                 words.append(NSAttributedString(string: item.energyImpact.rawValue, attributes: [.foregroundColor: NotchPopoverStyle.secondaryText, .font: energyLabel.font!]))
-                if item.energyImpact == .low && !item.isSustainedSpike { words.deleteCharacters(in: NSRange(location: 0, length: 2)) }
+                // Nothing to mark: the dot's place stays, so that the words keep one column.
+                if item.energyImpact == .low && !item.isSustainedSpike { words.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: 0, length: 1)) }
                 energyLabel.attributedStringValue = words
             }
-            energyLabel.alignment = .center
+            energyLabel.alignment = NotchGlass.isOn ? .left : .center
             energyLabel.translatesAutoresizingMaskIntoConstraints = false
             energyPill.addSubview(energyLabel)
+            if NotchGlass.isOn { energyLabel.widthAnchor.constraint(equalToConstant: 40).isActive = true }
             NSLayoutConstraint.activate([
                 energyLabel.leadingAnchor.constraint(equalTo: energyPill.leadingAnchor, constant: 4),
                 energyLabel.trailingAnchor.constraint(equalTo: energyPill.trailingAnchor, constant: -4),

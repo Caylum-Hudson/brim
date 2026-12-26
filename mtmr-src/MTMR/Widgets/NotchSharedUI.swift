@@ -184,7 +184,7 @@ private final class NotchGlassSliderCell: NSSliderCell {
         let knob = knobRect(flipped: flipped).midX
         NSColor(white: 1, alpha: isEnabled ? 0.12 : 0.08).setFill()
         NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
-        NSColor(white: 1, alpha: isEnabled ? 1 : 0.5).setFill()
+        NSColor(white: 1, alpha: !isEnabled ? 0.5 : (controlView as? FirstMouseSlider)?.quiet == true ? 0.4 : 1).setFill()
         NSBezierPath(roundedRect: NSRect(x: track.minX, y: track.minY, width: max(4, knob - track.minX), height: 4), xRadius: 2, yRadius: 2).fill()
     }
 }
@@ -238,6 +238,8 @@ private var overflowMenuHandlerKey: UInt8 = 0
 /// Sliders inside popovers attached to StudioSimulator (.nonactivatingPanel) must accept first mouse
 /// so dragging works immediately on the first click even when another app is frontmost.
 class FirstMouseSlider: NSSlider {
+    /// What it sets is muted: on glass its fill stands back.
+    var quiet = false { didSet { if quiet != oldValue { needsDisplay = true } } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     /// In glass it draws its own track, which macOS would gray in a window that is not key.
     static func make(value: Double, target: AnyObject? = nil, action: Selector? = nil) -> FirstMouseSlider {
@@ -288,11 +290,23 @@ private final class GlassSearchField: FirstMouseSearchField {
 }
 
 private final class GlassTextField: FirstMouseTextField {
+    override class var cellClass: AnyClass? {
+        get { GlassFieldCell.self }
+        set {}
+    }
+
     override func layout() {
         super.layout()
         sitOnGlass()
     }
     override func draw(_ dirtyRect: NSRect) { cell?.drawInterior(withFrame: bounds, in: self) }
+}
+
+/// A field made as tall as the button beside it keeps its words in the middle.
+private final class GlassFieldCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        super.drawingRect(forBounds: rect.insetBy(dx: 0, dy: max(0, floor((rect.height - 22) / 2))))
+    }
 }
 
 private extension NSTextField {
@@ -589,12 +603,38 @@ enum NotchPopoverStyle {
     /// Nothing in a Liquid Glass pop-up is an outlined box.
     static func outline(_ color: NSColor) -> NSColor { NotchGlass.isOn ? .clear : color }
     /// Small words in red, orange or green, as light as they must be to read on glass over white.
-    static func state(_ color: NSColor) -> NSColor {
-        guard NotchGlass.isOn, let base = color.usingColorSpace(.sRGB) else { return color }
+    /// Where a dot carries the color, the dot takes the system's own.
+    static func state(_ color: NSColor, dot: Bool = false) -> NSColor {
+        guard !dot, NotchGlass.isOn, let base = color.usingColorSpace(.sRGB) else { return color }
         for share in stride(from: 0.6, to: 1, by: 0.04) {
             if let made = base.blended(withFraction: share, of: .white), NotchGlass.luminance(made) >= 0.79 { return made }
         }
         return .white
+    }
+    /// On glass a warning is said in white words, with a small dot of the system's own color
+    /// before them. Elsewhere the words take the color.
+    static func warn(_ label: NSTextField, _ words: String, _ color: NSColor) {
+        guard NotchGlass.isOn else {
+            label.stringValue = words
+            label.textColor = color
+            return
+        }
+        let paragraph = NSMutableParagraphStyle()
+        (paragraph.alignment, paragraph.lineBreakMode) = (label.alignment, label.lineBreakMode)
+        let font = label.font ?? secondaryFont
+        let made = NSMutableAttributedString(string: "\u{25CF} ", attributes: [.foregroundColor: color, .font: NSFont.systemFont(ofSize: 7), .baselineOffset: 1])
+        made.append(NSAttributedString(string: words.trimmingCharacters(in: .whitespaces), attributes: [.foregroundColor: primaryText, .font: font]))
+        made.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: made.length))
+        label.attributedStringValue = made
+        label.setAccessibilityValue(words)
+    }
+    /// A small dot of a system color, to go before a button's words.
+    static func dot(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 6, height: 6), flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            return true
+        }
     }
     /// Fills the one button that is the thing to do.
     static var prominent: NSColor { NotchGlass.isOn ? NotchGlass.accent : accent }
@@ -612,8 +652,8 @@ enum NotchPopoverStyle {
     /// Glass over a white page is a middling gray, so words on it are whiter than elsewhere.
     static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 1 : 0.94) }
     // Over a white page a glass pop-up is mid gray, where 0.62 would not read.
-    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.84 : 0.62) }
-    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.83 : 0.56) }
+    static var secondaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0.95 : 0.62) }
+    static var mutedHintText: NSColor { NSColor.white.withAlphaComponent(NotchGlass.isOn ? 0.95 : 0.56) }
     static var destructiveTint: NSColor { NSColor.systemRed.withAlphaComponent(0.92) }
     static var destructiveFill: NSColor { NSColor.systemRed.withAlphaComponent(0.16) }
 
@@ -778,7 +818,8 @@ enum NotchPopoverStyle {
             case .primary: break
             case .destructive:
                 (restingBg, hoverBg, pressedBg) = (NSColor(white: 1, alpha: 0.1), NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.2))
-                tint = state(.systemRed)
+                // Its words stay white; a dot or its own symbol says it in red.
+                tint = primaryText
             case .secondary, .compact:
                 restingBg = NSColor(white: 1, alpha: active ? 0.22 : 0.1)
                 (hoverBg, pressedBg) = (NSColor(white: 1, alpha: active ? 0.28 : 0.16), NSColor(white: 1, alpha: 0.32))
@@ -986,7 +1027,7 @@ enum NotchPopoverStyle {
     /// word or glyph stands on the line.
     private static func headerTrailing(_ last: NSView?) -> CGFloat {
         guard NotchGlass.isOn, let button = last as? FirstMouseButton else { return -textInset }
-        if button.isRound { return -contentInset }
+        if button.isRound { return -textInset }
         guard (button.restingBackgroundColor?.alphaComponent ?? 0) == 0 else { return -textInset }
         return button.title.isEmpty ? -contentInset - 4 : -contentInset
     }

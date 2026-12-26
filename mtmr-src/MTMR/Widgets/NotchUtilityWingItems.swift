@@ -265,7 +265,8 @@ final class NotchMirrorPopoverViewController: NSViewController {
         if NotchGlass.isOn { NotchPopoverStyle.surface(containerView) }
         else { containerView.layer?.backgroundColor = NSColor(white: 0.08, alpha: 1.0).cgColor }
 
-        previewHostView.frame = containerView.bounds.insetBy(dx: 8, dy: 8)
+        let margin = NotchGlass.isOn ? NotchPopoverStyle.textInset : 8
+        previewHostView.frame = containerView.bounds.insetBy(dx: margin, dy: margin)
         previewHostView.autoresizingMask = [.width, .height]
         previewHostView.wantsLayer = true
         previewHostView.layer?.cornerRadius = NotchPopoverStyle.groupRadius
@@ -813,7 +814,9 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             target: self,
             action: #selector(handleAddChecklistItem)
         )
-        addItemButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
+        addItemButton.heightAnchor.constraint(equalToConstant: NotchGlass.isOn ? NotchPopoverStyle.actionButtonHeight : NotchPopoverStyle.compactButtonHeight).isActive = true
+        // As tall as the button beside it.
+        if NotchGlass.isOn { addItemField.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true }
 
         let addRow = NSStackView(views: [addItemField, addItemButton])
         addRow.orientation = .horizontal
@@ -885,8 +888,8 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             checklistContainer.bottomAnchor.constraint(equalTo: footer.topAnchor),
 
             addRow.topAnchor.constraint(equalTo: checklistContainer.topAnchor, constant: 8),
-            addRow.leadingAnchor.constraint(equalTo: checklistContainer.leadingAnchor, constant: inset),
-            addRow.trailingAnchor.constraint(equalTo: checklistContainer.trailingAnchor, constant: -inset),
+            addRow.leadingAnchor.constraint(equalTo: checklistContainer.leadingAnchor, constant: NotchPopoverStyle.textInset),
+            addRow.trailingAnchor.constraint(equalTo: checklistContainer.trailingAnchor, constant: -NotchPopoverStyle.textInset),
 
             addDivider.topAnchor.constraint(equalTo: addRow.bottomAnchor, constant: 8),
             addDivider.leadingAnchor.constraint(equalTo: checklistContainer.leadingAnchor),
@@ -2488,8 +2491,8 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
 
             searchField.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Self.searchTopGap),
-            searchField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
-            searchField.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            searchField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: NotchPopoverStyle.textInset),
+            searchField.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -NotchPopoverStyle.textInset),
             searchField.heightAnchor.constraint(equalToConstant: Self.searchHeight),
 
             scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: Self.searchBottomGap),
@@ -2673,12 +2676,10 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
 
     private func updateStatusBadge() {
         if isPaused {
-            statusBadge.stringValue = "Paused"
-            statusBadge.textColor = NSColor.systemOrange
+            NotchPopoverStyle.warn(statusBadge, "Paused", .systemOrange)
             NotchPopoverStyle.styleActionButton(settingsButton, style: .ghost, active: true)
         } else if NotchClipboardHistory.shared.needsPastePermission {
-            statusBadge.stringValue = "Needs permission"
-            statusBadge.textColor = NSColor.systemOrange
+            NotchPopoverStyle.warn(statusBadge, "Needs permission", .systemOrange)
             NotchPopoverStyle.styleActionButton(settingsButton, style: .ghost, active: true)
         } else if persistPinned {
             statusBadge.stringValue = "Keeps pinned"

@@ -722,14 +722,14 @@ final class AudioOutputPickerViewController: NSViewController {
                 let alertColor: NSColor = (pct ?? 100) <= 10 ? .systemRed : .systemOrange
                 let pill = AudioCapsuleView()
                 pill.wantsLayer = true
-                pill.layer?.backgroundColor = alertColor.withAlphaComponent(0.20).cgColor
+                pill.layer?.backgroundColor = alertColor.withAlphaComponent(NotchGlass.isOn ? 0 : 0.20).cgColor
                 pill.layer?.borderWidth = NotchPopoverStyle.separatorHeight
                 pill.layer?.borderColor = NotchPopoverStyle.outline(alertColor.withAlphaComponent(0.42)).cgColor
                 pill.translatesAutoresizingMaskIntoConstraints = false
 
                 let label = NSTextField(labelWithString: "\(battery) Low")
                 label.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: NotchPopoverStyle.weight(.semibold, glass: .medium))
-                label.textColor = alertColor
+                NotchPopoverStyle.warn(label, label.stringValue, alertColor)
                 label.translatesAutoresizingMaskIntoConstraints = false
                 pill.addSubview(label)
                 overlay.addSubview(pill)

@@ -814,14 +814,16 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
 
         status.font = NotchPopoverStyle.secondaryFont
         status.textColor = NotchPopoverStyle.secondaryText
-        status.preferredMaxLayoutWidth = width - inset * 2
+        status.preferredMaxLayoutWidth = width - NotchPopoverStyle.textInset * 2
         status.isHidden = true
 
         let row = NSStackView(views: [field, setButton])
         row.spacing = NotchPopoverStyle.sectionSpacing
         content.setViews([row, list, status, locationButton], in: .top)
         content.orientation = .vertical
-        content.alignment = .leading
+        // On glass, the field and the buttons stand on the pop-up's one margin; the suggestions'
+        // highlights reach past it.
+        content.alignment = NotchGlass.isOn ? .centerX : .leading
         content.spacing = NotchPopoverStyle.sectionSpacing
 
         for view in [header, content] {
@@ -837,16 +839,18 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
             content.topAnchor.constraint(equalTo: header.bottomAnchor, constant: inset),
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            row.widthAnchor.constraint(equalTo: content.widthAnchor),
+            row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset),
             list.widthAnchor.constraint(equalTo: content.widthAnchor),
-            status.widthAnchor.constraint(equalTo: content.widthAnchor),
-            locationButton.widthAnchor.constraint(equalTo: content.widthAnchor),
+            status.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset),
+            locationButton.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset),
         ])
         NotchPopoverStyle.widen(locationButton)
         if NotchGlass.isOn {
             NotchPopoverStyle.surface(root)
             // The same room under the last button as beside it.
             content.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -NotchPopoverStyle.bottomRoom).isActive = true
+            field.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
+            updateSet()
         }
         view = root
     }
@@ -982,6 +986,7 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
         let place = places[index]
         NotchPopoverRegistry.shared.recordTypingActivity()
         field.stringValue = place.savedName
+        updateSet()
         closeSuggestions()
         onPick(place)
     }
@@ -998,7 +1003,23 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
 
     @objc private func location() { onLocation() }
 
+    /// On glass there is nothing to set while the field is empty, and the button says so.
+    private func updateSet() {
+        guard NotchGlass.isOn else { return }
+        let ready = !field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        guard ready != setButton.isEnabled || setButton.alphaValue == 1 && !ready else { return }
+        setButton.isEnabled = ready
+        NotchPopoverStyle.styleActionButton(setButton, style: ready ? .primary : .secondary)
+        setButton.alphaValue = ready ? 1 : 0.45
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        updateSet()
+    }
+
     func controlTextDidChange(_: Notification) {
+        updateSet()
         NotchPopoverRegistry.shared.recordTypingActivity()
         if !status.isHidden { show("") }
         suggest(for: field.stringValue)

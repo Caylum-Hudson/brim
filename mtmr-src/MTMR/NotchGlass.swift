@@ -56,7 +56,7 @@ enum NotchGlass {
     static let mediaFont = NSFont.systemFont(ofSize: 12, weight: .bold)
     static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
     /// A time inside its own ring.
-    static let ringFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+    static let ringFont = NSFont.monospacedDigitSystemFont(ofSize: 11.7, weight: .semibold)
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
 
     // MARK: The slider
@@ -389,6 +389,8 @@ final class NotchGlassPanel: NSPanel {
 final class NotchGlassBlur: NSView {
     private let radius: Double
     private let reach: CGFloat
+    /// At the sides it takes longer to go: there a shorter fall turns letters to smear inside a word.
+    private let side: CGFloat
     private let rounding: CGFloat
     private var backdrop: CALayer?
     private var panel: NotchStandInPanel?
@@ -398,8 +400,8 @@ final class NotchGlassBlur: NSView {
     var isPanel: Bool { panel != nil }
 
     /// The radius of 3 is measured from the smear in Control Center. It falls to nothing over
-    /// `reach`; a fall shorter than the blur's own spread cuts words along a scalloped line.
-    /// With no reach it stops at the edge, for a blur that ends under a module's rim. There the
+    /// `reach` below and `side` to either hand; a fall shorter than the blur's own spread cuts
+    /// words along a scalloped line. With no reach it stops at the edge, for a blur that ends under a module's rim. There the
     /// stand-in's modules have material of their own, and need none.
     init?(reach: CGFloat = 48, radius: Double = 3, rounding: CGFloat = NotchGlass.radius) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return nil }
@@ -410,6 +412,7 @@ final class NotchGlassBlur: NSView {
 #endif
         guard type != nil || reach > 0 else { return nil }
         self.reach = reach
+        side = reach > 0 ? 80 : 0
         self.radius = radius
         self.rounding = rounding
         super.init(frame: .zero)
@@ -443,7 +446,7 @@ final class NotchGlassBlur: NSView {
         return blur
     }
 
-    /// Full over `rect`, gone `reach` below and beside it, and nothing above `ceiling`.
+    /// Full over `rect`, gone `reach` below it and `side` beside it, and nothing above `ceiling`.
     func cover(_ rect: NSRect, below ceiling: CGFloat) {
         if let panel {
             var body = rect.insetBy(dx: -margin, dy: -margin)
@@ -455,7 +458,7 @@ final class NotchGlassBlur: NSView {
             panel.show(body.offsetBy(dx: -outer.minX, dy: -outer.minY), radius: min(rounding + margin, body.height / 2, body.width / 2))
             return
         }
-        var outer = rect.insetBy(dx: -reach, dy: -reach)
+        var outer = rect.insetBy(dx: -side, dy: -reach)
         outer.size.height = max(1, min(outer.maxY, ceiling) - outer.minY)
         let inner = rect.offsetBy(dx: -outer.minX, dy: -outer.minY)
         guard outer != frame || inner != core else { return }
@@ -464,7 +467,17 @@ final class NotchGlassBlur: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         backdrop?.frame = bounds
-        if let mask = mask(), let backdrop, let blur = Self.filter(radius, mask: mask) { backdrop.filters = [blur] }
+        if let mask = mask(), let backdrop, let blur = Self.filter(radius, mask: mask) {
+            backdrop.filters = [blur]
+            // Where it goes, it also fades: a letter then loses its edge a little at a time,
+            // instead of turning to smear halfway through a word.
+            if reach > 0 {
+                let fading = backdrop.mask ?? CALayer()
+                fading.frame = bounds
+                fading.contents = mask
+                backdrop.mask = fading
+            }
+        }
         CATransaction.commit()
     }
 
@@ -477,7 +490,7 @@ final class NotchGlassBlur: NSView {
         let scale: CGFloat = 2, low: CGFloat = 10, above: CGFloat = 16
         let width = Int(ceil(bounds.width * scale)), height = Int(ceil(bounds.height * scale))
         let corner = min(rounding, core.width / 2, core.height / 2)
-        let key = "\(width) \(height) \(core) \(reach) \(rounding)"
+        let key = "\(width) \(height) \(core) \(reach) \(side) \(rounding)"
         if let made = Self.masks[key] { return made }
         var alpha = [UInt8](repeating: 0, count: width * height * 4)
         // Only what is beside the two corners differs along a row, so only that is worked out.
@@ -488,9 +501,9 @@ final class NotchGlassBlur: NSView {
             let dy = max(core.minY + corner - y, 0, y - (core.maxY - corner))
             let over = max(0, y - (core.maxY - low)) / above
             func share(_ dx: CGFloat) -> UInt8 {
-                let distance = max(0, hypot(dx, dy) - corner)
+                let away = hypot(dx, dy), distance = max(0, away - corner)
                 guard reach > 0 else { return distance > 0 ? 0 : 255 }
-                let t = min(1, hypot(distance / reach, over))
+                let t = min(1, hypot(distance > 0 ? distance / away * hypot(dx / side, dy / reach) : 0, over))
                 return UInt8((255 * (1 - t * t * t * (t * (t * 6 - 15) + 10))).rounded())
             }
             var between: [UInt8] = [0, 0, 0, share(0)]
@@ -604,39 +617,36 @@ private final class NotchStandInPanel: NSView {
     }
 }
 
-/// The order glass arrives in: the blur, then glass over the blurred picture, then what is
-/// written on it. It leaves in one quick fade, with the blur going last.
+/// The order glass arrives in: the blur first, then every module as one object, its glass, its
+/// discs and what is written on it together. It leaves in one quick fade, with the blur going last.
 enum NotchGlassArrival {
     static let blurArrives: CFTimeInterval = 0.07
-    static let glass = (start: 0.06, length: 0.12)
-    static let words = (start: 0.10, length: 0.16)
-    /// How glass and a white disc come in: most of the way at once, so that a half-there white
-    /// never sits over the colors behind it long enough to look brown.
+    static let module = (start: 0.04, length: 0.22)
+    /// Most of the way at once, so that a half-there white never sits over the colors behind it
+    /// long enough to look brown.
     static var curve: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0.1, 0.9, 0.3, 1) }
-    static let end = words.start + words.length
+    static let end = module.start + module.length
     static let leaves: CFTimeInterval = 0.09
     static let blurLeaves: CFTimeInterval = 0.07
 
-    /// Fades in every module under `view`, and then what each one says.
+    /// Fades in every module under `view`.
     static func run(in view: NSView) {
         let now = CACurrentMediaTime()
-        func fade(_ view: NSView, _ step: (start: Double, length: Double), _ timing: CAMediaTimingFunction? = nil) {
+        func fade(_ view: NSView) {
             guard let layer = view.layer else { return }
             let animation = CABasicAnimation(keyPath: "opacity")
             animation.fromValue = 0
-            animation.duration = step.length
-            animation.beginTime = now + step.start
+            animation.duration = module.length
+            animation.beginTime = now + module.start
             animation.fillMode = .backwards
-            animation.timingFunction = timing
+            animation.timingFunction = curve
             layer.add(animation, forKey: "arrive")
         }
         func walk(_ view: NSView) {
-            guard let module = NotchGlass.glass(in: view) else { return view.subviews.forEach(walk) }
-            // A white disc is a light of its own, and comes with its glyph, not after it.
-            if !module.arriveAsDisc(at: now) { fade(module, glass, curve) }
-            module.words.forEach { fade($0, words) }
+            guard let glass = NotchGlass.glass(in: view) else { return view.subviews.forEach(walk) }
+            fade(glass)
             // A widget's own icons and buttons beside its glass are part of what it says.
-            view.subviews.filter { $0 !== module }.forEach { fade($0, words) }
+            view.subviews.filter { $0 !== glass }.forEach(fade)
         }
         walk(view)
     }
@@ -666,24 +676,6 @@ final class NotchGlassView: NSView {
         }
     }
 
-    /// The layers of words and glyphs, which arrive after the glass.
-    var words: [NSView] { isWhiteDisc ? [] : [primary, vibrant] }
-
-    /// A white disc fades in as the glass does, a moment ahead of it, its glyph with it. Both grow
-    /// with the glass. False for any other module.
-    func arriveAsDisc(at now: CFTimeInterval) -> Bool {
-        guard isWhiteDisc else { return false }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.duration = NotchGlassArrival.glass.length
-        fade.beginTime = now + NotchGlassArrival.glass.start - 0.01
-        fade.timingFunction = NotchGlassArrival.curve
-        fade.fillMode = .backwards
-        disc.add(fade, forKey: "arrive")
-        face.layer?.add(fade, forKey: "arrive")
-        return true
-    }
-
     /// How much of its size the glass has, while the notch opens. What is on it stays put.
     var growth: CGFloat = 1 { didSet { if growth != oldValue { arrange() } } }
 
@@ -710,6 +702,10 @@ final class NotchGlassView: NSView {
     /// drawn over it.
     private let disc = CALayer()
     private let face = NotchGlassPass()
+    /// A very faint shadow round a module on the bar, so that it keeps its size against a white
+    /// page. Black that faint does not show over anything darker.
+    private let lift = CALayer()
+    private let around = CAShapeLayer()
     private let isFallback: Bool
     /// A stand-in on the notch stands on one panel, so it is only a lighter shape on that.
     private var onPanel = false
@@ -785,7 +781,14 @@ final class NotchGlassView: NSView {
         let under = NotchGlassHolder()
         under.wantsLayer = true
         under.autoresizingMask = [.width, .height]
-        addSubview(under)
+        addSubview(under, positioned: .below, relativeTo: backing)
+        lift.shadowColor = NSColor.black.cgColor
+        lift.shadowOpacity = 0.16
+        lift.shadowRadius = 7
+        lift.shadowOffset = CGSize(width: 0, height: 2)
+        around.fillRule = .evenOdd
+        lift.mask = around
+        under.layer?.addSublayer(lift)
         under.layer?.addSublayer(disc)
         face.wantsLayer = true
         addSubview(face)
@@ -797,8 +800,7 @@ final class NotchGlassView: NSView {
         vibrant.layer?.compositingFilter = "plusL"
         primary.draws = { [unowned self] in self.draw(in: $0, vibrant: false) }
         vibrant.draws = { [unowned self] in self.draw(in: $0, vibrant: true) }
-        ring.borderColor = NSColor(white: 1, alpha: 0.92).cgColor
-        ring.borderWidth = 1.5
+        ring.borderWidth = 2
         ring.cornerCurve = .continuous
         ring.zPosition = 1
         layer?.addSublayer(ring)
@@ -871,7 +873,7 @@ final class NotchGlassView: NSView {
             // Hues stay as they are. What is over one lets all through, which keeps the dark half
             // untouched. When solid, clear glass passes on a pure white that the bar's glass never
             // does, so its curve must not fall as steeply or it would turn black.
-            curve.setValue(!solid ? (dense ? [1.0, 1.58, 0.104, 0.713] : [1.0, 1.6, 0.525, 0.687]) : clear ? [1.0, 1.0, 0.55, 0.33] : [1.0, 1.0, 0.58, 0.06], forKey: "inputValues")
+            curve.setValue(!solid ? (dense ? [1.0, 1.58, 0.104, 0.84] : [1.0, 1.6, 0.525, 0.687]) : clear ? [1.0, 1.0, 0.55, 0.33] : [1.0, 1.0, 0.58, 0.06], forKey: "inputValues")
             curve.setValue(1.0, forKey: "inputAmount")
             let layer = backdrop.init()
             layer.filters = [curve]
@@ -945,8 +947,8 @@ final class NotchGlassView: NSView {
         rimShade?.frame = own
         rimShade?.mask?.frame = own
         rimShade?.mask?.cornerRadius = radius
-        ring.frame = body
-        ring.cornerRadius = radius
+        ring.frame = body.insetBy(dx: -4, dy: -4)
+        ring.cornerRadius = radius + 4
         wash.frame = own
         wash.cornerRadius = radius
         shine.frame = own
@@ -967,6 +969,15 @@ final class NotchGlassView: NSView {
         if holder.superview === self { holder.isHidden = isDisc }
         disc.isHidden = !isDisc
         face.isHidden = !isDisc
+        lift.isHidden = isDisc || onPanel || popoverBlur != nil || module.dense
+        lift.frame = body
+        let shape = CGPath(roundedRect: own, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        lift.shadowPath = shape
+        // Only round the glass: under it the shadow would darken what the glass shows.
+        let ringed = CGMutablePath()
+        ringed.addRect(own.insetBy(dx: -24, dy: -24))
+        ringed.addPath(shape)
+        around.path = ringed
         disc.frame = body
         disc.cornerRadius = radius
         disc.shadowPath = CGPath(roundedRect: own, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -1002,6 +1013,7 @@ final class NotchGlassView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         ring.isHidden = !module.selected
+        ring.borderColor = NotchGlass.accent.cgColor
         // Never quite clear, so white words hold up over a white page.
         wash.backgroundColor = NSColor(white: onPanel ? 1 : 0, alpha: onPanel ? 0.09 : 0.4).cgColor
         smoke.backgroundColor = NotchGlass.smoke.cgColor
@@ -1018,12 +1030,26 @@ final class NotchGlassView: NSView {
 
     // MARK: Where the controls of a song are
 
+    private static func endSizes(sun: Bool) -> (low: CGFloat, high: CGFloat) {
+        sun ? (11.5 * 1.03, 11.5 * 1.03) : (11.5 * 1.04, 11.5 * 1.04)
+    }
+
+    /// Where the symbol at the far end is centered. A larger speaker grows toward the track, so
+    /// that its right edge stays where it was.
+    private static func highCenter(width: CGFloat, high: String, sun: Bool) -> CGFloat {
+        guard !sun, let was = made(high, 11.5, .semibold, .white)?.1.width,
+              let now = made(high, endSizes(sun: sun).high, .semibold, .white)?.1.width else { return width - 24 }
+        return width - 24 + (was + 0.5 - now) / 2
+    }
+
     /// From where to where a slider's track runs: as far from its symbols as Control Center's.
     static func track(width: CGFloat, low: String, high: String) -> (from: CGFloat, to: CGFloat) {
         func ink(_ name: String) -> CGFloat { made(name, 11.5, .semibold, .white)?.1.width ?? 13 }
-        let highCenter = width - 24
+        let sun = low.hasPrefix("sun")
+        let highCenter = highCenter(width: width, high: high, sun: sun)
+        let highInk = made(high, sun ? 11.5 : endSizes(sun: sun).high, .semibold, .white)?.1.width ?? 13
         // The sun is smaller than the speaker, and Display's track starts nearer to it.
-        return (16.5 + ink(low) + (low.hasPrefix("sun") ? 5 : 8.5), highCenter - ink(high) / 2 - 6.5)
+        return (16.5 + ink(low) + (sun ? 5 : 8.5), highCenter - highInk / 2 - 6.5)
     }
 
     /// Three controls at four columns, play alone at three, and none below that. Judged on the
@@ -1032,7 +1058,7 @@ final class NotchGlassView: NSView {
         let grid = NotchGlass.snap(bounds.width)
         guard case .media = module.content, grid >= NotchGlass.span(3) else { return [] }
         if grid >= NotchGlass.span(4) {
-            return [(.previous, bounds.width - 82), (.playPause, bounds.width - 54), (.next, bounds.width - 26)]
+            return [(.previous, bounds.width - 99), (.playPause, bounds.width - 62.5), (.next, bounds.width - 26)]
         }
         return [(.playPause, bounds.width - 30)]
     }
@@ -1040,7 +1066,7 @@ final class NotchGlassView: NSView {
     /// The control under a point in the widget's own view.
     func control(at point: NSPoint) -> NotchGlassModule.Control? {
         let x = convert(point, from: superview).x
-        guard let nearest = transport.min(by: { abs($0.1 - x) < abs($1.1 - x) }), abs(nearest.1 - x) <= 16 else { return nil }
+        guard let nearest = transport.min(by: { abs($0.1 - x) < abs($1.1 - x) }), abs(nearest.1 - x) <= 18 else { return nil }
         return nearest.0
     }
 
@@ -1094,7 +1120,7 @@ final class NotchGlassView: NSView {
                 let radius = min(w, h) / 2 - 7.25
                 if !vibrant { ringArc(context, at: middle, radius: radius, value: progress, line: 2.5) }
                 let fits = Self.width(title, NotchGlass.ringFont) <= radius * 2 - 8
-                words(context, title, fits ? NotchGlass.ringFont : NotchGlass.valueFont, .primary, vibrant: vibrant,
+                words(context, title, fits ? NotchGlass.ringFont : .monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .primary, vibrant: vibrant,
                       x: 4, baseline: h / 2 + (fits ? 4.75 : 4), width: w - 8, centered: true)
                 return
             }
@@ -1132,10 +1158,7 @@ final class NotchGlassView: NSView {
                     }
                     words(context, title, NotchGlass.titleFont, .primary, vibrant: vibrant, x: left + NotchGlass.dot, baseline: h / 2 + 4.25, width: width)
                 } else {
-                    if let fill = module.fill, !vibrant {
-                        fill.withAlphaComponent(0.3).setFill()
-                        NSBezierPath(ovalIn: bounds).fill()
-                    }
+                    if let fill = module.fill, !vibrant { tint(fill, NSBezierPath(ovalIn: bounds)) }
                     words(context, title, NotchGlass.titleFont, .primary, vibrant: vibrant, x: 7, baseline: h / 2 + 4.25, width: w - 14, centered: true)
                 }
             } else if isCircle {
@@ -1164,7 +1187,7 @@ final class NotchGlassView: NSView {
                 let icon: (NotchGlass.Glyph, CGFloat, NSFont.Weight)
                 switch control {
                 case .previous: icon = Self.icon("backward.fill", 12.5, .medium)
-                case .playPause: icon = Self.icon(playing ? "pause.fill" : "play.fill", 17, .semibold)
+                case .playPause: icon = Self.icon(playing ? "pause.fill" : "play.fill", 17.85, .semibold)
                 case .next: icon = Self.icon("forward.fill", 12.5, .medium)
                 }
                 // A symbol takes its color's alpha twice.
@@ -1215,8 +1238,9 @@ final class NotchGlassView: NSView {
             }
             ink = module.tint ?? .black
         } else if let fill = module.fill {
-            // A color of the user's own is not "on": only the glyph takes it.
-            ink = NotchGlass.onGlass(fill)
+            // A color of the user's own is not "on": it tints the glass, as behind words.
+            tint(fill, NSBezierPath(ovalIn: bounds))
+            ink = .white
         }
         if value.isEmpty {
             symbol(glyph, at: CGPoint(x: w / 2, y: h / 2), size: 17, color: ink)
@@ -1226,15 +1250,24 @@ final class NotchGlassView: NSView {
         }
     }
 
+    /// The soft tint of a color of the user's own, out to the rim.
+    private func tint(_ color: NSColor, _ shape: NSBezierPath) {
+        color.withAlphaComponent(0.3).setFill()
+        shape.fill()
+    }
+
     private func iconCircle(_ glyph: NotchGlass.Glyph, at center: CGPoint) {
         let circle = NSRect(x: center.x - 18, y: center.y - 18, width: 36, height: 36)
         var ink = module.tint ?? .white
         if module.on {
             NSColor.white.setFill()
             ink = module.tint ?? NotchGlass.accentOnWhite
+        } else if let fill = module.fill {
+            // Here the color is the small disc's.
+            fill.setFill()
+            ink = NotchGlass.luminance(fill) > 0.55 ? NSColor(white: 0.05, alpha: 1) : .white
         } else {
             white(0.25).setFill()
-            if let fill = module.fill { ink = NotchGlass.onGlass(fill) }
         }
         NSBezierPath(ovalIn: circle).fill()
         symbol(glyph, at: center, size: 13.5, color: ink)
@@ -1267,10 +1300,10 @@ final class NotchGlassView: NSView {
     /// A ring with its sign inside, and the number under it.
     private func gauge(_ context: CGContext, _ glyph: NotchGlass.Glyph, value: String, progress: Double, at x: CGFloat, width: CGFloat, color: NSColor, vibrant: Bool) {
         let number = !value.isEmpty && Self.width(value, NotchGlass.valueFont) <= width
-        let center = CGPoint(x: x, y: bounds.height / 2 - (number ? 7 : 0))
+        let center = CGPoint(x: x, y: bounds.height / 2 - (number ? 8.5 : 0))
         if !vibrant {
-            ringArc(context, at: center, radius: 12.5, value: progress, line: 3)
-            symbol(glyph, at: center, size: 11, color: color)
+            ringArc(context, at: center, radius: 11.5, value: progress, line: 3)
+            symbol(glyph, at: center, size: 10, color: color)
         }
         // On the line every circle's number stands on.
         if number { words(context, value, NotchGlass.valueFont, .primary, vibrant: vibrant, x: x - width / 2, baseline: bounds.height / 2 + 17, width: width, centered: true) }
@@ -1354,20 +1387,12 @@ final class NotchGlassView: NSView {
             text(context, title, NotchGlass.titleFont, .white, x: 16, baseline: 23, width: w - 32, shade: 0.25)
             // Half, as Control Center's: a symbol takes its color's alpha twice.
             let color = idle ? white(0.71) : NSColor.white
-            // Its left edge stands under the title's first letter.
-            let speaker = Self.made(low, 11.5, .semibold, color)?.1.width ?? 13
-            let sun = low.hasPrefix("sun"), size: CGFloat = sun ? 11.5 * 1.03 : 11.5
-            symbol(Self.icon(low, size, .semibold), at: CGPoint(x: 16.5 + speaker / 2 - (sun ? 1 : 0), y: y + 0.25), color: color)
-            // Control Center's loud speaker stands a touch higher and wider than the symbol.
-            let loud = CGPoint(x: w - 24, y: y + (sun ? 0.25 : -0.25))
-            context.saveGState()
-            if !sun, let width = Self.made(high, size, .semibold, color)?.1.width {
-                context.translateBy(x: loud.x, y: 0)
-                context.scaleBy(x: 1 + 0.5 / width, y: 1)
-                context.translateBy(x: -loud.x, y: 0)
-            }
-            symbol(Self.icon(high, size, .semibold), at: loud, color: color)
-            context.restoreGState()
+            // Sizes as measured on Control Center's own. The first one's left edge stands under
+            // the title's first letter.
+            let sun = low.hasPrefix("sun"), size = Self.endSizes(sun: sun)
+            let first = Self.made(low, size.low, .semibold, color)?.1.width ?? 13
+            symbol(Self.icon(low, size.low, .semibold), at: CGPoint(x: 16.5 + first / 2 - (sun ? 1 : 0), y: y + 0.25), color: color)
+            symbol(Self.icon(high, size.high, .semibold), at: CGPoint(x: Self.highCenter(width: w, high: high, sun: sun), y: y + (sun ? 0.25 : -0.25)), color: color)
             if !idle { capsule(NSRect(x: track.minX, y: track.minY, width: max(4, track.width * value), height: 4), .white) }
         } else {
             context.saveGState()
@@ -1409,7 +1434,7 @@ final class NotchGlassView: NSView {
         return result
     }
 
-    private static func inkBox(_ image: NSImage) -> CGRect {
+    static func inkBox(_ image: NSImage) -> CGRect {
         let size = image.size
         let w = Int(ceil(size.width * 2)), h = Int(ceil(size.height * 2))
         guard w > 0, h > 0, let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -1436,7 +1461,8 @@ final class NotchGlassView: NSView {
         return CGRect(x: CGFloat(minX) / 2, y: (CGFloat(minY) - pad) / 2, width: CGFloat(maxX - minX + 1) / 2, height: CGFloat(maxY - minY + 1) / 2)
     }
 
-    private func symbol(_ glyph: NotchGlass.Glyph, at point: CGPoint, size: CGFloat, weight: NSFont.Weight = .semibold, color: NSColor) {
+    private func symbol(_ glyph: NotchGlass.Glyph, at point: CGPoint, size: CGFloat, weight: NSFont.Weight = .semibold, color: NSColor,
+                        operation: NSCompositingOperation = .sourceOver) {
         if let image = glyph.image {
             // An app's own icon is shown larger than a symbol drawn in ink.
             picture(image, at: point, side: image.isTemplate ? size + 6 : (size * 2.1).rounded(), color: color)
@@ -1450,16 +1476,17 @@ final class NotchGlassView: NSView {
         if glyph.symbol == "wifi" { point.x -= 0.5; point.y += 0.5 }
         if glyph.symbol == "rectangle.on.rectangle" { weight = .bold }
         // Dark Mode's disc is drawn a little larger there too.
-        if glyph.symbol == "appearance.darkmode.inverse" || glyph.symbol == "circle.lefthalf.filled" { size *= 1.02 }
+        if glyph.symbol == "appearance.darkmode.inverse" || glyph.symbol == "circle.lefthalf.filled" { size *= 1.02; weight = .bold }
         guard !glyph.symbol.isEmpty, let (image, ink) = Self.made(glyph.symbol, size, weight, color) else { return }
         // Whole device pixels keep hairlines crisp.
         let x = ((point.x - ink.width / 2) * 2).rounded() / 2 - ink.minX
         let y = ((point.y - ink.height / 2) * 2).rounded() / 2 - ink.minY
         image.draw(in: NSRect(x: x, y: y, width: image.size.width, height: image.size.height),
-                   from: .zero, operation: .sourceOver, fraction: imageAlpha * color.alphaComponent, respectFlipped: true, hints: nil)
+                   from: .zero, operation: operation, fraction: imageAlpha * color.alphaComponent, respectFlipped: true, hints: nil)
     }
 
-    /// A battery filled as far as it is charged, the rest of it dim.
+    /// A battery filled as far as it is charged, the rest of it dim. Nearly empty, it has a
+    /// frame, so that the little that is left is seen on any color.
     private func battery(_ level: Double, charging: Bool, at point: CGPoint, size: CGFloat, color: NSColor) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let width = (size * 1.4 * 2).rounded() / 2, height = (size * 0.72 * 2).rounded() / 2
@@ -1469,26 +1496,45 @@ final class NotchGlassView: NSView {
         let ink = charging ? NSColor.systemGreen : color
         let dim = color == .black ? NSColor(white: 0, alpha: 0.25) : white(0.35)
         let shape = CGPath(roundedRect: body, cornerWidth: height * 0.3, cornerHeight: height * 0.3, transform: nil)
+        let low = !charging && full <= 0.2
         context.saveGState()
         context.setAlpha(imageAlpha)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        context.saveGState()
         context.addPath(shape)
         context.clip()
-        context.setFillColor(dim.cgColor)
-        context.fill(body)
+        if !low {
+            context.setFillColor(dim.cgColor)
+            context.fill(body)
+        }
         context.setFillColor(ink.cgColor)
-        context.fill(CGRect(x: body.minX, y: body.minY, width: max(2, width * full), height: height))
+        context.fill(CGRect(x: body.minX, y: body.minY, width: max(low ? 5.5 : 2, width * full), height: height))
         context.restoreGState()
+        // Past the end of the body, a small rounded tip.
+        let frame = color == .black ? color : NSColor.white
         context.saveGState()
-        context.setAlpha(imageAlpha)
         context.clip(to: CGRect(x: body.maxX + gap, y: body.minY, width: nub, height: height))
-        context.setFillColor((full >= 1 ? ink : dim).cgColor)
+        context.setFillColor((low ? frame : full >= 1 ? ink : dim).cgColor)
         context.fillEllipse(in: CGRect(x: body.maxX + gap - nub, y: body.midY - height * 0.2, width: nub * 2, height: height * 0.4))
         context.restoreGState()
-        guard charging else { return }
-        // A bolt over the level, set off from it by a dark edge.
-        let center = CGPoint(x: body.midX, y: body.midY)
-        symbol(Self.icon("bolt.fill", size * 0.82, .black), at: center, color: NSColor(white: 0.1, alpha: 0.85))
-        symbol(Self.icon("bolt.fill", size * 0.6, .bold), at: center, color: .white)
+        if low {
+            context.setStrokeColor(frame.cgColor)
+            context.setLineWidth(1)
+            context.addPath(CGPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), cornerWidth: height * 0.3, cornerHeight: height * 0.3, transform: nil))
+            context.strokePath()
+        }
+        let center = CGPoint(x: body.midX, y: body.midY), bolt = Self.icon("bolt.fill", size * 0.6, .bold)
+        if charging {
+            // The bolt, a little larger all round, is cut out of the battery under it.
+            for step in 0..<16 {
+                let angle = CGFloat(step) * .pi / 8
+                symbol(bolt.0, at: CGPoint(x: center.x + cos(angle) * 1.25, y: center.y + sin(angle) * 1.25), size: bolt.1, weight: bolt.2,
+                       color: .white, operation: .destinationOut)
+            }
+        }
+        context.endTransparencyLayer()
+        context.restoreGState()
+        if charging { symbol(bolt, at: center, color: color == .black ? color : .white) }
     }
 
     /// An app's icon or a picture the user chose keeps its colors; a template takes the ink.

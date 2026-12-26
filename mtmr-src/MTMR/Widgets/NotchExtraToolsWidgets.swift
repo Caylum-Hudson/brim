@@ -512,7 +512,9 @@ final class ColorPickerPopoverViewController: NSViewController {
 
         let bodyStack = NSStackView()
         bodyStack.orientation = .vertical
-        bodyStack.alignment = .leading
+        // On glass, buttons, choices and colors stand on the pop-up's one margin, narrower than
+        // the rows whose highlights reach past it.
+        bodyStack.alignment = NotchGlass.isOn ? .centerX : .leading
         bodyStack.spacing = NotchPopoverStyle.sectionSpacing
         bodyStack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(bodyStack)
@@ -527,7 +529,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         pickButton.layer?.cornerRadius = NotchPopoverStyle.controlRadius
         pickButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
         bodyStack.addArrangedSubview(pickButton)
-        pickButton.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        pickButton.widthAnchor.constraint(equalTo: bodyStack.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset).isActive = true
         NotchPopoverStyle.widen(pickButton)
 
         // Active selected color value + copy action
@@ -578,7 +580,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         }
         NotchPopoverStyle.choices(BrimColorFormat.supportedFormats.compactMap { formatButtons[$0] }).forEach(formatStack.addArrangedSubview)
         bodyStack.addArrangedSubview(formatStack)
-        formatStack.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        formatStack.widthAnchor.constraint(equalTo: bodyStack.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset).isActive = true
 
         // Recent swatches
         swatchesContainer.orientation = .vertical
@@ -600,7 +602,7 @@ final class ColorPickerPopoverViewController: NSViewController {
         bodyStack.addArrangedSubview(historyScrollView)
         NSLayoutConstraint.activate([
             historyHeightConstraint,
-            historyScrollView.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
+            historyScrollView.widthAnchor.constraint(equalTo: bodyStack.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset),
             historyDocument.widthAnchor.constraint(equalTo: historyScrollView.contentView.widthAnchor),
             swatchesContainer.topAnchor.constraint(equalTo: historyDocument.topAnchor),
             swatchesContainer.leadingAnchor.constraint(equalTo: historyDocument.leadingAnchor),
@@ -864,13 +866,14 @@ final class ColorPickerPopoverViewController: NSViewController {
 
         let pill = NSTextField(labelWithString: " \(badge.label) ")
         pill.font = NSFont.systemFont(ofSize: 8.8, weight: NotchPopoverStyle.weight(.bold, glass: .medium))
-        pill.textColor = NotchPopoverStyle.state(badge.color)
         pill.wantsLayer = true
         pill.layer?.cornerRadius = 4
-        pill.layer?.backgroundColor = badge.color.withAlphaComponent(0.18).cgColor
+        pill.layer?.backgroundColor = badge.color.withAlphaComponent(NotchGlass.isOn ? 0 : 0.18).cgColor
         pill.layer?.borderWidth = 0.75
         pill.layer?.borderColor = NotchPopoverStyle.outline(badge.color.withAlphaComponent(0.45)).cgColor
         pill.alignment = .center
+        // A pass is no warning, but its dot keeps the column.
+        NotchPopoverStyle.warn(pill, pill.stringValue, NotchPopoverStyle.state(badge.color, dot: true))
         pill.translatesAutoresizingMaskIntoConstraints = false
 
         row.addSubview(swatch)
@@ -2153,7 +2156,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
 
         // Convert Mode Content
         convertContainer.orientation = .vertical
-        convertContainer.alignment = .leading
+        convertContainer.alignment = NotchGlass.isOn ? .centerX : .leading
         convertContainer.spacing = NotchPopoverStyle.sectionSpacing
         convertContainer.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(convertContainer)
@@ -2164,7 +2167,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
         searchField.translatesAutoresizingMaskIntoConstraints = false
         searchField.heightAnchor.constraint(equalToConstant: 26).isActive = true
         convertContainer.addArrangedSubview(searchField)
-        searchField.widthAnchor.constraint(equalTo: convertContainer.widthAnchor).isActive = true
+        searchField.widthAnchor.constraint(equalTo: convertContainer.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset).isActive = true
 
         // Result card (concentric 14pt containerRadius + 6pt compactRadius button at 8pt inset)
         resultCard.layer?.borderWidth = 1.0
@@ -2546,11 +2549,17 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
     private func updateRateStatusUI() {
         let status = BrimQuickConverter.rateStatus()
         let color: NSColor = status.isStale ? .systemOrange : .systemGreen
-        rateStatusPill.stringValue = "  \(status.label)  "
-        rateStatusPill.textColor = status.isStale ? NotchPopoverStyle.state(.systemOrange) : NotchPopoverStyle.secondaryText
-        rateStatusPill.layer?.backgroundColor = color.withAlphaComponent(0.14).cgColor
+        if status.isStale {
+            NotchPopoverStyle.warn(rateStatusPill, "  \(status.label)  ", NotchPopoverStyle.state(.systemOrange, dot: true))
+        } else {
+            rateStatusPill.stringValue = "  \(status.label)  "
+            rateStatusPill.textColor = NotchPopoverStyle.secondaryText
+            if NotchGlass.isOn { rateStatusPill.setAccessibilityValue(rateStatusPill.stringValue) }
+        }
+        // On glass a warning has no tinted box: its dot says it.
+        rateStatusPill.layer?.backgroundColor = color.withAlphaComponent(NotchGlass.isOn && status.isStale ? 0 : 0.14).cgColor
         rateStatusPill.layer?.borderWidth = NotchPopoverStyle.separatorHeight
-        rateStatusPill.layer?.borderColor = NotchPopoverStyle.outline(color.withAlphaComponent(0.40)).cgColor
+        rateStatusPill.layer?.borderColor = NotchPopoverStyle.outline(color.withAlphaComponent(NotchGlass.isOn && status.isStale ? 0 : 0.40)).cgColor
     }
 
     private func updateEvaluation() {
@@ -2646,8 +2655,7 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
             if updatedRates != nil {
                 self.updateEvaluation()
             } else {
-                self.rateStatusPill.stringValue = "  Offline · using saved rates  "
-                self.rateStatusPill.textColor = NotchPopoverStyle.state(.systemOrange)
+                NotchPopoverStyle.warn(self.rateStatusPill, "  Offline · using saved rates  ", NotchPopoverStyle.state(.systemOrange, dot: true))
             }
         }
     }

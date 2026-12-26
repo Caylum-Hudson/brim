@@ -1776,7 +1776,7 @@ final class MeetingModePopoverViewController: NSViewController {
     }
 
     func showCalendarDeniedHint() {
-        calendarHintLabel.stringValue = "Calendar access is off. Turn it on in System Settings → Privacy & Security → Calendars."
+        NotchPopoverStyle.warn(calendarHintLabel, "Calendar access is off. Turn it on in System Settings → Privacy & Security → Calendars.", NotchPopoverStyle.state(.systemOrange, dot: true))
         calendarHintLabel.isHidden = false
         calendarHintHeightConstraint.isActive = false
         calendarHintTopConstraint.constant = 6
@@ -1810,9 +1810,12 @@ final class MeetingModePopoverViewController: NSViewController {
 
     private func showMediaHint() {
         let shown = autoPauseMedia && !blockedApps.isEmpty
-        mediaHintLabel.stringValue = shown
-            ? "Brim isn’t allowed to pause \(blockedApps.joined(separator: " or ")). Turn it on in System Settings → Privacy & Security → Automation."
-            : ""
+        if shown {
+            NotchPopoverStyle.warn(mediaHintLabel, "Brim isn’t allowed to pause \(blockedApps.joined(separator: " or ")). Turn it on in System Settings → Privacy & Security → Automation.",
+                                   NotchPopoverStyle.state(.systemOrange, dot: true))
+        } else {
+            mediaHintLabel.stringValue = ""
+        }
         // Hidden views leave the stack, so their sizes don't fight its zero height.
         mediaHintHiddenConstraint.isActive = false
         mediaHintLabel.isHidden = !shown
@@ -1855,19 +1858,23 @@ final class MeetingModePopoverViewController: NSViewController {
         if hardware.isMicMuted {
             hardwareDot.layer?.backgroundColor = NSColor.systemRed.cgColor
             hardwareStatusLabel.stringValue = activeParts.isEmpty ? "Muted" : "\(activeParts.joined(separator: " · ")) · Muted"
-            hardwareStatusLabel.textColor = NotchPopoverStyle.destructiveTint
+            // On glass the red dot beside it says so.
+            hardwareStatusLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NotchPopoverStyle.destructiveTint
+            if NotchGlass.isOn { micMuteButton.image = NotchPopoverStyle.dot(.systemRed) }
             micMuteButton.title = "Unmute"
             NotchPopoverStyle.styleActionButton(micMuteButton, style: .destructive)
         } else if !activeParts.isEmpty {
             hardwareDot.layer?.backgroundColor = NSColor.systemGreen.cgColor
             hardwareStatusLabel.stringValue = activeParts.joined(separator: " · ")
             hardwareStatusLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NSColor.systemGreen
+            if NotchGlass.isOn { micMuteButton.image = nil }
             micMuteButton.title = "Mute"
             NotchPopoverStyle.styleActionButton(micMuteButton, style: .compact)
         } else {
             hardwareDot.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.30).cgColor
             hardwareStatusLabel.stringValue = "No active call"
             hardwareStatusLabel.textColor = NotchPopoverStyle.secondaryText
+            if NotchGlass.isOn { micMuteButton.image = nil }
             micMuteButton.title = "Mute"
             NotchPopoverStyle.styleActionButton(micMuteButton, style: .compact)
         }
@@ -1885,8 +1892,9 @@ final class MeetingModePopoverViewController: NSViewController {
             NotchPopoverStyle.styleActionButton(safeModeButton, style: .compact, active: false)
         }
         if let safeModeProblem {
-            safeModeDetailLabel.stringValue = safeModeProblem
-            safeModeDetailLabel.textColor = NotchPopoverStyle.state(.systemOrange)
+            NotchPopoverStyle.warn(safeModeDetailLabel, safeModeProblem, NotchPopoverStyle.state(.systemOrange, dot: true))
+        } else if NotchGlass.isOn {
+            safeModeDetailLabel.setAccessibilityValue(safeModeDetailLabel.stringValue)
         }
         fitSafeCard()
         showMediaHint()

@@ -289,16 +289,17 @@ final class NotchSelectionRing: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
         if NotchGlass.isOn {
-            // In the module's own shape: the empty spot is a soft fill, and a selected module
-            // has a thin white outline.
-            let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: min(33, bounds.height / 2 - 1), yRadius: min(33, bounds.height / 2 - 1))
+            // In the module's own shape: the empty spot is a soft fill, gray enough to show over
+            // a white page too, and a selected Dock or slider has a ring of the accent, outside it.
+            let corner = min(isSpot ? 33 : NotchGlass.radius + 3, bounds.height / 2 - 1)
+            let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: corner, yRadius: corner)
             if isSpot {
-                NSColor(white: 1, alpha: 0.17).setFill()
+                NSColor(white: 0.55, alpha: 0.3).setFill()
                 shape.fill()
                 return
             }
-            shape.lineWidth = 1.5
-            NSColor(white: 1, alpha: 0.85).setStroke()
+            shape.lineWidth = 2
+            NotchGlass.accent.setStroke()
             shape.stroke()
             return
         }
@@ -1176,7 +1177,7 @@ final class NotchPiecesView: NSView {
     }
 
     private static func growth(at time: CFTimeInterval) -> CGFloat {
-        let done = (time - NotchGlassArrival.glass.start) / (NotchGlassArrival.end - NotchGlassArrival.glass.start)
+        let done = (time - NotchGlassArrival.module.start) / NotchGlassArrival.module.length
         return 1 - 0.04 * CGFloat(pow(1 - min(1, max(0, done)), 3))
     }
 

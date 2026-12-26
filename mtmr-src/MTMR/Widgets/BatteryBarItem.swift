@@ -344,13 +344,20 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         let footer = NSTextField(labelWithString: "On-demand IOKit read · 0% idle CPU")
         footer.font = NSFont.systemFont(ofSize: 9.5, weight: .regular)
         footer.textColor = NotchGlass.isOn ? NotchPopoverStyle.mutedHintText : NSColor(white: 1.0, alpha: 0.40)
+        // On glass, in from the list's edge to where the other words start.
+        var foot: NSView = footer
+        if NotchGlass.isOn {
+            let indented = NSStackView(views: [footer])
+            indented.edgeInsets.left = NotchPopoverStyle.bareInset
+            foot = indented
+        }
 
         guard snapshot.hasBattery else {
             let empty = NSTextField(labelWithString: "No internal battery detected")
             empty.font = NSFont.systemFont(ofSize: 11.5, weight: NotchPopoverStyle.weight(.medium))
             empty.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NSColor(white: 1.0, alpha: 0.65)
             stack.addArrangedSubview(empty)
-            stack.addArrangedSubview(footer)
+            stack.addArrangedSubview(foot)
             fit()
             return
         }
@@ -361,7 +368,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         func power(_ watts: String, _ doing: String) -> String {
             NotchGlass.isOn ? "\(watts.trimmingCharacters(in: CharacterSet(charactersIn: "+-"))) · \(doing)" : "\(watts) (\(doing))"
         }
-        let chargeColor: NSColor = (snapshot.percent <= 15 && !snapshot.isACPower) ? NotchPopoverStyle.state(.systemRed) : .white
+        let chargeColor: NSColor = (snapshot.percent <= 15 && !snapshot.isACPower) ? NotchPopoverStyle.state(.systemRed, dot: true) : .white
         addRow(label: "Charge", value: chargeValue, valueColor: chargeColor)
 
         if let rawWatts = snapshot.wattage {
@@ -407,7 +414,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
                 healthText = String(format: "%.0f%%", health)
             }
             // On glass only a worn battery is colored.
-            let healthColor: NSColor = health >= 85 ? NotchGlass.isOn ? .white : .systemGreen : NotchPopoverStyle.state(health >= 70 ? .systemYellow : .systemOrange)
+            let healthColor: NSColor = health >= 85 ? NotchGlass.isOn ? .white : .systemGreen : NotchPopoverStyle.state(health >= 70 ? .systemYellow : .systemOrange, dot: true)
             addRow(label: "Health", value: healthText, valueColor: healthColor, to: details)
         } else {
             addRow(label: "Health", value: "Unavailable", valueColor: NSColor(white: 1.0, alpha: 0.5), to: details)
@@ -418,11 +425,11 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         }
 
         if let tempC = snapshot.temperatureCelsius {
-            let tempColor: NSColor = tempC >= 42 ? NotchPopoverStyle.state(.systemOrange) : NSColor(white: 1.0, alpha: 0.9)
+            let tempColor: NSColor = tempC >= 42 ? NotchPopoverStyle.state(.systemOrange, dot: true) : NSColor(white: 1.0, alpha: 0.9)
             addRow(label: "Temp", value: String(format: "%.1f °C", tempC), valueColor: tempColor, to: details)
         }
 
-        details.addArrangedSubview(footer)
+        details.addArrangedSubview(foot)
         let showMore = NotchShowMore(key: "battery", content: details, needsAttention: needsAttention)
         showMore.onToggle = { [weak self] in self?.fit() }
         stack.addArrangedSubview(showMore)
@@ -462,6 +469,7 @@ final class BatteryInspectorPopoverViewController: NSViewController {
         valLabel.textColor = isPlain ? NotchPopoverStyle.secondaryText : valueColor
         valLabel.alignment = .right
         valLabel.lineBreakMode = .byTruncatingTail
+        if NotchGlass.isOn, !isPlain { NotchPopoverStyle.warn(valLabel, value, valueColor) }
         valLabel.translatesAutoresizingMaskIntoConstraints = false
 
         row.addSubview(keyLabel)
