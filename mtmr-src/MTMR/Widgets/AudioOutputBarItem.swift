@@ -546,7 +546,7 @@ final class AudioOutputPickerViewController: NSViewController {
     override func loadView() {
         let width: CGFloat = NotchPopoverStyle.compactWidth
         let inset: CGFloat = NotchPopoverStyle.contentInset
-        let rowHeight: CGFloat = NotchPopoverStyle.rowHeight
+        let rowHeight: CGFloat = NotchPopoverStyle.sliderLine(NotchPopoverStyle.rowHeight)
         let rowSpacing: CGFloat = NotchPopoverStyle.rowGap(4)
         let maxListHeight = NotchPopoverStyle.listHeightLimit(268, chrome: NotchPopoverStyle.headerHeight + inset * 2)
 
@@ -650,12 +650,14 @@ final class AudioOutputPickerViewController: NSViewController {
         btn.layer?.cornerRadius = NotchPopoverStyle.controlRadius
         btn.layer?.cornerCurve = .continuous
         btn.layer?.masksToBounds = true
-        btn.layer?.borderWidth = isActive ? 1.0 : 0
-        btn.restingBackgroundColor = isActive ? NotchPopoverStyle.selectedFill : .clear
-        btn.hoverBackgroundColor = isActive ? NotchPopoverStyle.accent.withAlphaComponent(0.28) : NotchPopoverStyle.surfaceHoverFill
-        btn.pressedBackgroundColor = isActive ? NotchPopoverStyle.accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
-        btn.restingBorderColor = isActive ? NotchPopoverStyle.selectedStroke : .clear
-        btn.hoverBorderColor = isActive ? NotchPopoverStyle.outline(NotchPopoverStyle.accent) : .clear
+        // On glass the white disc says which one it is; a highlight is for the pointer.
+        let lit = isActive && !NotchGlass.isOn
+        btn.layer?.borderWidth = lit ? 1.0 : 0
+        btn.restingBackgroundColor = lit ? NotchPopoverStyle.selectedFill : .clear
+        btn.hoverBackgroundColor = lit ? NotchPopoverStyle.accent.withAlphaComponent(0.28) : NotchPopoverStyle.surfaceHoverFill
+        btn.pressedBackgroundColor = lit ? NotchPopoverStyle.accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.18)
+        btn.restingBorderColor = lit ? NotchPopoverStyle.selectedStroke : .clear
+        btn.hoverBorderColor = lit ? NotchPopoverStyle.outline(NotchPopoverStyle.accent) : .clear
         btn.translatesAutoresizingMaskIntoConstraints = false
         btn.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
         btn.setAccessibilityLabel(isActive ? "\(device.name), selected" : device.name)
@@ -697,6 +699,22 @@ final class AudioOutputPickerViewController: NSViewController {
         overlay.addSubview(iconView)
         overlay.addSubview(nameLabel)
 
+        // As Control Center's Sound panel: a round disc before each device, and no check mark.
+        if NotchGlass.isOn {
+            checkView.isHidden = true
+            iconView.image = NotchPopoverStyle.disc(AudioOutputBarItem.symbolName(for: device), chosen: isActive)
+            iconView.contentTintColor = nil
+            nameLabel.font = NotchPopoverStyle.bodyFont
+        }
+        NSLayoutConstraint.activate(NotchGlass.isOn ? [
+            iconView.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: NotchPopoverStyle.bareInset),
+            iconView.widthAnchor.constraint(equalToConstant: 26),
+            iconView.heightAnchor.constraint(equalToConstant: 26),
+        ] : [
+            iconView.leadingAnchor.constraint(equalTo: checkView.trailingAnchor, constant: 6),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+        ])
         NSLayoutConstraint.activate([
             overlay.leadingAnchor.constraint(equalTo: btn.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: btn.trailingAnchor),
@@ -708,10 +726,7 @@ final class AudioOutputPickerViewController: NSViewController {
             checkView.widthAnchor.constraint(equalToConstant: 14),
             checkView.heightAnchor.constraint(equalToConstant: 14),
 
-            iconView.leadingAnchor.constraint(equalTo: checkView.trailingAnchor, constant: 6),
             iconView.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 16),
-            iconView.heightAnchor.constraint(equalToConstant: 16),
 
             nameLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
             nameLabel.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),

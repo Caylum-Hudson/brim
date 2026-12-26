@@ -460,6 +460,28 @@ enum NotchPieceChecks {
         wait(0.6)
         precondition(glasses(view("dark")).count == 1 && panel.columns == nil && keeps())
 
+        // Every module ends at its full size after opening, in the row and in the shelf tray,
+        // even when the display stops refreshing partway (asleep or locked).
+        func endsFull() -> Bool {
+            let all = glasses(panel.contentView!)
+            return !all.isEmpty && all.allSatisfy(\.isFullSize)
+        }
+        panel.setStudioKeepOpen(false)
+        for stalls in [false, true] {
+            panel.collapseNotch(animated: false)
+            panel.expandNotch(animated: true)
+            panel.removeAllMonitors()
+            if stalls { pieces.stallOpening() }
+            wait(0.6)
+            precondition(pieces.mode == .open && endsFull(), "The row ends at full size, stalled: \(stalls)")
+            panel.openShelfTray()
+            if stalls { pieces.stallOpening() }
+            wait(0.6)
+            precondition(pieces.mode == .tray && endsFull(), "The shelf tray ends at full size, stalled: \(stalls)")
+        }
+        panel.setStudioKeepOpen(true)
+        wait(0.6)
+
         // Fuller than the screen, it rests on whole modules and never shows part of one.
         precondition(controller.previewEditorLayout((0..<40).map { widget("sleep", "many\($0)") }, persistent: true))
         wait(1.1)
@@ -773,8 +795,11 @@ enum NotchPieceChecks {
             send(.leftMouseDragged, NSPoint(x: held.x + 8, y: held.y))
             send(.leftMouseDragged, end)
             wait(0.7)
+            // On a busy Mac the ticks come late, and the slide is not over just because its time is.
+            let limit = Date().addingTimeInterval(5)
+            while pieces.isSliding, Date() < limit { wait(0.05) }
             let shown = frames(of: id)
-            precondition(outlined(pieces) == shown[id], "The outline is around the spot: \(String(describing: outlined(pieces))) \(shown[id]!)")
+            precondition(outlined(pieces) == shown[id], "The outline is around the spot: \(String(describing: outlined(pieces))) \(shown[id]!), sliding: \(pieces.isSliding)")
             preview()
             for nudge: CGFloat in [0, 2, -2, 0] {
                 send(.leftMouseDragged, NSPoint(x: end.x + nudge, y: end.y))

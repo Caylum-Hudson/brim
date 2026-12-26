@@ -97,6 +97,7 @@ enum NotchPopoverChecks {
         checkShowMore()
         checkNothingRemoved()
         checkQuietRows()
+        checkWidths()
         writeSheet(rendered, to: folder.appendingPathComponent("sheet.png"))
         precondition(problems.isEmpty, "Pop-up layout: " + problems.joined(separator: "\n"))
         print("PASS: \(rendered.count) pop-up states fit 1280×800, 1440×900 and 1512×982 from either end of the notch, clip nothing, and keep every control behind Show More.")
@@ -200,6 +201,42 @@ enum NotchPopoverChecks {
                                                context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
                 let items = row.menu(for: event)?.items.map(\.title) ?? []
                 precondition(items.contains(extra.title) && items.contains("Pin File"), "\(name): the menu lacks what rests (\(items))")
+            }
+        }
+    }
+
+    /// Very long names (a song, a meeting, an app, a device) are cut at the tail on glass: no
+    /// pop-up grows for them.
+    private static func checkWidths() {
+        let look = AppSettings.notchLook
+        AppSettings.notchLook = NotchLook.glass.rawValue
+        defer { AppSettings.notchLook = look }
+        let long = String(repeating: "A Very Long Name That Really Does Not Fit ", count: 3)
+        for sample in samples() {
+            NotchShowMore.checksForgetChoices()
+            let controller = sample.make()
+            _ = controller.view
+            let width = contentSize(controller).width
+            showMore(in: controller.view)?.button.performClick(nil)
+            // Names the made-up data cannot hold: a running app's, and the output device's.
+            for case let popup as NSPopUpButton in descendants(controller.view) {
+                popup.addItem(withTitle: long)
+                popup.select(popup.lastItem)
+            }
+            for case let label as NSTextField in descendants(controller.view) where label.toolTip?.hasPrefix("Active output device:") == true {
+                label.stringValue = long
+            }
+            // As a pop-up sizes itself: to its content, or to what Auto Layout insists on.
+            let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 10, height: 10), styleMask: [.borderless], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentViewController = controller
+            window.layoutIfNeeded()
+            let laid = controller.view.frame.width
+            window.contentViewController = nil
+            precondition(laid == width, "\(sample.name): \(Int(laid)) pt wide, not \(Int(width))")
+            if sample.name == "now-playing-full" || sample.name == "meeting-full" {
+                let names = descendants(controller.view).compactMap { $0 as? NSTextField }.filter { $0.stringValue.hasPrefix("A Very Long Name") }
+                precondition(names.count >= 2 && names.allSatisfy { $0.toolTip == $0.stringValue }, "\(sample.name): a cut name should be readable in full")
             }
         }
     }

@@ -978,8 +978,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
     /// The glass tray's room: the same above and below the box to drop on as beside it, the
     /// buttons clear of the curve of the rim, and names and thumbnails near the other rim.
-    private static let trayGap: CGFloat = 12, trayAfterDrop: CGFloat = 14, trayEnd: CGFloat = 22
-    private static var trayLeading: CGFloat { NotchGlass.isOn ? 16 : 2 }
+    private static let trayGap: CGFloat = 12, trayAfterDrop: CGFloat = 14, trayEnd: CGFloat = 9
+    private static var trayLeading: CGFloat { NotchGlass.isOn ? 7 : 2 }
     /// The buttons at the end of the tray, in one row on glass.
     private static var trayButton: CGFloat { NotchGlass.isOn ? 32 : pinButtonSize }
     private static func trayRow(_ count: Int) -> CGFloat { CGFloat(count) * trayButton + CGFloat(count - 1) * trayGap }
@@ -1191,6 +1191,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         toolsButton.title = ""
         toolsButton.isBordered = false
         toolsButton.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "File actions")
+        // Glass: the filled wand, which weighs as much as the two beside it.
+        toolsButton.glassImage = NSImage(systemSymbolName: "wand.and.stars.inverse", accessibilityDescription: "File actions")
         toolsButton.toolTip = "More actions for these files"
         toolsButton.target = self
         toolsButton.action = #selector(openSmartActionsMenu(_:))

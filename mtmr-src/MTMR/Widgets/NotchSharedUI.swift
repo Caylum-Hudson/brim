@@ -207,6 +207,38 @@ private final class NotchSelectionLayout: NSLayoutManager {
     }
 }
 
+/// An on/off setting in a glass pop-up: its words, and a small switch at the row's right end.
+/// Drawn here, as macOS grays its own switch in a window that is not key.
+final class NotchSwitchButton: FirstMouseButton {
+    override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 36, height: 24) }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
+    override func draw(_ dirtyRect: NSRect) {
+        let words = NSMutableAttributedString(attributedString: attributedTitle)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        words.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: words.length))
+        let height = ceil(words.size().height)
+        words.draw(with: NSRect(x: 0, y: (bounds.height - height) / 2, width: max(0, bounds.width - 34), height: height), options: [.usesLineFragmentOrigin])
+        let track = NSRect(x: bounds.maxX - 26, y: (bounds.height - 15) / 2, width: 26, height: 15)
+        (state == .on ? NotchGlass.accent : NSColor(white: 1, alpha: 0.25)).withAlphaComponent(state == .on ? (isEnabled ? 1 : 0.5) : 0.25).setFill()
+        NSBezierPath(roundedRect: track, xRadius: 7.5, yRadius: 7.5).fill()
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: NSRect(x: state == .on ? track.maxX - 14 : track.minX + 1, y: track.minY + 1, width: 13, height: 13)).fill()
+    }
+}
+
+/// A glass pop-up's hairline: drawn only between the pop-up's side margins.
+private final class NotchHairline: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let root = window?.contentView ?? superview ?? self
+        let left = convert(NSPoint(x: NotchPopoverStyle.textInset, y: 0), from: root).x
+        let right = convert(NSPoint(x: root.bounds.width - NotchPopoverStyle.textInset, y: 0), from: root).x
+        NotchPopoverStyle.dividerColor.setFill()
+        NSRect(x: max(0, left), y: 0, width: max(0, min(bounds.width, right) - max(0, left)), height: bounds.height).fill()
+    }
+}
+
 /// Reminders' round box in glass, a little apart from its words and beside their first line.
 final class NotchCheckButton: FirstMouseButton {
     func wearCircles(height: CGFloat = 16) {
@@ -522,10 +554,19 @@ enum NotchPopoverStyle {
     static var bareInset: CGFloat { textInset - contentInset }
     /// How far in a row or card holds its words: `plain`, or in glass what reaches the one edge.
     static func rowPad(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? bareInset : plain }
-    static var headerHeight: CGFloat { NotchGlass.isOn ? 42 : 36 }
+    static var headerHeight: CGFloat { NotchGlass.isOn ? 38 : 36 }
     // One rhythm in a glass pop-up: a row of one line is 30, of two 44, of a slider 34, and the
     // sections stand 12 apart. Other looks keep what each pop-up had.
-    static var sectionSpacing: CGFloat { NotchGlass.isOn ? 12 : 8 }
+    /// On glass a long name is cut at its tail, so the pop-up keeps its width. Pointing at it
+    /// gives the whole name, which VoiceOver reads in any case.
+    static func truncatesName(_ label: NSTextField) {
+        guard NotchGlass.isOn else { return }
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.toolTip = label.stringValue
+    }
+
+    static let sectionSpacing: CGFloat = 8
     static var rowHeight: CGFloat { line(34) }
     static func line(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? 30 : plain }
     static func tallLine(_ plain: CGFloat) -> CGFloat { NotchGlass.isOn ? 44 : plain }
@@ -632,10 +673,13 @@ enum NotchPopoverStyle {
         guard let textView, let container = textView.textContainer, !(textView.layoutManager is NotchSelectionLayout) else { return }
         container.replaceLayoutManager(NotchSelectionLayout())
     }
-    /// A checkbox, in glass Reminders' round one once it wears its circles.
+    /// A checkbox, in glass a setting with a small switch at the end of its row.
     static func checkbox(_ title: String, target: AnyObject? = nil, action: Selector? = nil) -> FirstMouseButton {
-        NotchGlass.isOn ? NotchCheckButton(checkboxWithTitle: title, target: target, action: action)
-            : FirstMouseButton(checkboxWithTitle: title, target: target, action: action)
+        guard NotchGlass.isOn else { return FirstMouseButton(checkboxWithTitle: title, target: target, action: action) }
+        let button = NotchSwitchButton(checkboxWithTitle: title, target: target, action: action)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        button.setAccessibilitySubrole(NSAccessibility.Subrole(rawValue: "AXSwitch"))
+        return button
     }
     /// The words of a row's checkbox: in glass a row like any other, elsewhere a small quiet one.
     static func checkboxWords(_ title: String) -> NSAttributedString {
@@ -714,8 +758,8 @@ enum NotchPopoverStyle {
     static var mainRowRestingFill: NSColor { NSColor(white: 1.0, alpha: 0.08) }
     static var hoverFill: NSColor { NSColor(white: 1.0, alpha: 0.13) }
     static var hairlineColor: NSColor { NSColor(white: 1.0, alpha: 0.09) }
-    /// A glass pop-up parts its sections with space alone.
-    static var dividerColor: NSColor { NotchGlass.isOn ? .clear : hairlineColor }
+    /// Parts a glass pop-up's groups, from margin to margin, as in Control Center's panels.
+    static var dividerColor: NSColor { NotchGlass.isOn ? NSColor(white: 1, alpha: 0.12) : hairlineColor }
     /// Glass over a white page is a middling gray, so words on it are whiter than elsewhere.
     static var primaryText: NSColor { NSColor(white: 1.0, alpha: NotchGlass.isOn ? 1 : 0.94) }
     // Over a white page a glass pop-up is mid gray, where 0.62 would not read.
@@ -734,13 +778,53 @@ enum NotchPopoverStyle {
         case ghost
     }
 
+    // MARK: Glass Rows
+
+    /// On glass, what acts on the whole pop-up is a plain row of words, as "Wi-Fi Settings" is
+    /// in Control Center, lit only under the pointer.
+    static func plainRow(_ button: FirstMouseButton) {
+        guard NotchGlass.isOn else { return }
+        button.isBordered = false
+        button.image = nil
+        button.imagePosition = .noImage
+        button.alignment = .left
+        let paragraph = NSMutableParagraphStyle()
+        (paragraph.firstLineHeadIndent, paragraph.lineBreakMode) = (bareInset, .byTruncatingTail)
+        button.attributedTitle = NSAttributedString(string: button.title, attributes: [.font: bodyFont, .foregroundColor: primaryText, .paragraphStyle: paragraph])
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 8
+        button.layer?.cornerCurve = .continuous
+        button.layer?.borderWidth = 0
+        button.layer?.backgroundColor = NSColor.clear.cgColor
+        (button.restingBorderColor, button.hoverBorderColor) = (.clear, .clear)
+        (button.restingBackgroundColor, button.hoverBackgroundColor, button.pressedBackgroundColor) = (.clear, hoverFill, NSColor(white: 1, alpha: 0.2))
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    /// The round disc before a choice that has an icon, as in Control Center's Sound panel:
+    /// white with a dark glyph when it is the one, else faint with a white glyph.
+    static func disc(_ symbol: String, chosen: Bool) -> NSImage {
+        NSImage(size: NSSize(width: 26, height: 26), flipped: false) { rect in
+            NSColor(white: 1, alpha: chosen ? 1 : 0.16).setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+                .applying(.init(paletteColors: [chosen ? NSColor(white: 0.12, alpha: 1) : .white]))
+            if let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
+                let fit = min(1, 18 / max(glyph.size.width, glyph.size.height))
+                let size = NSSize(width: glyph.size.width * fit, height: glyph.size.height * fit)
+                glyph.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+            }
+            return true
+        }
+    }
+
     // MARK: Hairline Divider & Card Container
 
     /// Standard 0.5pt horizontal hairline divider (`white 9%`) for Notch popovers.
     static func makeDivider() -> NSView {
-        let line = NSView()
+        let line = NotchGlass.isOn ? NotchHairline() : NSView()
         line.wantsLayer = true
-        line.layer?.backgroundColor = dividerColor.cgColor
+        if !NotchGlass.isOn { line.layer?.backgroundColor = dividerColor.cgColor }
         line.translatesAutoresizingMaskIntoConstraints = false
         line.heightAnchor.constraint(equalToConstant: separatorHeight).isActive = true
         return line
@@ -1274,7 +1358,8 @@ enum NotchPopoverStyle {
     static func makeFooterBar(
         leadingViews: [NSView] = [],
         trailingViews: [NSView] = [],
-        showsDivider: Bool = true
+        showsDivider: Bool = true,
+        leading: CGFloat? = nil
     ) -> NSView {
         let bar = NSView()
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -1310,7 +1395,7 @@ enum NotchPopoverStyle {
         }
 
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: textInset),
+            row.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: leading ?? textInset),
             row.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -textInset),
             NotchGlass.isOn ? row.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -bottomRoom)
                 : row.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
@@ -1397,6 +1482,8 @@ final class NotchShowMore: NSStackView {
     private(set) var isExpanded: Bool
     /// The pop-up resizes itself here.
     var onToggle: () -> Void = {}
+    /// What the row is called instead, where what it opens has a name of its own.
+    var name: String? { didSet { refresh() } }
 
     /// `needsAttention` opens it whatever was last chosen: something hidden is running or wrong.
     /// `summary` names what is switched on inside, so closing never hides that.
@@ -1424,11 +1511,15 @@ final class NotchShowMore: NSStackView {
         button.action = #selector(toggle)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.setAccessibilityRole(.disclosureTriangle)
+        if NotchGlass.isOn {
+            button.hoverBackgroundColor = NotchPopoverStyle.hoverFill
+            button.layer?.cornerRadius = 8
+        }
 
         let labels = NotchShowMoreLabels()
         chevron.contentTintColor = NotchPopoverStyle.secondaryText
         chevron.setAccessibilityElement(false)
-        titleLabel.font = NotchPopoverStyle.bodyMediumFont
+        titleLabel.font = NotchGlass.isOn ? NotchPopoverStyle.bodyFont : NotchPopoverStyle.bodyMediumFont
         titleLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NotchPopoverStyle.secondaryText
         summaryLabel.font = NotchPopoverStyle.secondaryFont
         summaryLabel.textColor = NotchPopoverStyle.mutedHintText
@@ -1438,6 +1529,13 @@ final class NotchShowMore: NSStackView {
         for view in [labels, chevron, titleLabel, summaryLabel] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false }
         button.addSubview(labels)
         [chevron, titleLabel, summaryLabel].forEach { labels.addSubview($0) }
+        // On glass it opens the pop-up's last group, under a hairline.
+        if NotchGlass.isOn {
+            let line = NotchPopoverStyle.makeDivider()
+            addArrangedSubview(line)
+            line.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+            setCustomSpacing(NotchPopoverStyle.sectionSpacing, after: line)
+        }
         addArrangedSubview(button)
         content.translatesAutoresizingMaskIntoConstraints = false
         addArrangedSubview(content)
@@ -1450,15 +1548,22 @@ final class NotchShowMore: NSStackView {
             labels.trailingAnchor.constraint(equalTo: button.trailingAnchor),
             labels.topAnchor.constraint(equalTo: button.topAnchor),
             labels.bottomAnchor.constraint(equalTo: button.bottomAnchor),
-            chevron.leadingAnchor.constraint(equalTo: labels.leadingAnchor, constant: 6),
             chevron.centerYAnchor.constraint(equalTo: labels.centerYAnchor),
             chevron.widthAnchor.constraint(equalToConstant: 12),
             chevron.heightAnchor.constraint(equalToConstant: 12),
-            titleLabel.leadingAnchor.constraint(equalTo: chevron.trailingAnchor, constant: 6),
             titleLabel.centerYAnchor.constraint(equalTo: labels.centerYAnchor),
             summaryLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 8),
-            summaryLabel.trailingAnchor.constraint(equalTo: labels.trailingAnchor, constant: -8),
             summaryLabel.centerYAnchor.constraint(equalTo: labels.centerYAnchor),
+        ])
+        // On glass a row like any other, its chevron at the right end.
+        NSLayoutConstraint.activate(NotchGlass.isOn ? [
+            titleLabel.leadingAnchor.constraint(equalTo: labels.leadingAnchor, constant: NotchPopoverStyle.bareInset),
+            chevron.trailingAnchor.constraint(equalTo: labels.trailingAnchor, constant: -NotchPopoverStyle.bareInset),
+            summaryLabel.trailingAnchor.constraint(equalTo: chevron.leadingAnchor, constant: -6),
+        ] : [
+            chevron.leadingAnchor.constraint(equalTo: labels.leadingAnchor, constant: 6),
+            titleLabel.leadingAnchor.constraint(equalTo: chevron.trailingAnchor, constant: 6),
+            summaryLabel.trailingAnchor.constraint(equalTo: labels.trailingAnchor, constant: -8),
         ])
         refresh()
     }
@@ -1469,19 +1574,29 @@ final class NotchShowMore: NSStackView {
 
     /// The row, plus what it hides when open.
     var height: CGFloat {
-        Self.rowHeight + (isExpanded ? Self.gap + content.fittingSize.height : 0)
+        let above = NotchGlass.isOn ? NotchPopoverStyle.separatorHeight + NotchPopoverStyle.sectionSpacing : 0
+        return above + (lead?.fittingSize.height ?? 0) + Self.rowHeight + (isExpanded ? Self.gap + content.fittingSize.height : 0)
+    }
+
+    private var lead: NSView?
+    /// On glass, puts a row of the pop-up's own into the last group, over this one.
+    func lead(with row: NSView) {
+        lead = row
+        insertArrangedSubview(row, at: arrangedSubviews.firstIndex(of: button) ?? 0)
+        row.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        setCustomSpacing(0, after: row)
     }
 
     /// Call when something inside has been switched on or off.
     func refresh() {
-        let title = isExpanded ? "Show Less" : "Show More"
+        let title = name ?? (isExpanded ? "Show Less" : "Show More")
         let detail = summary()
         content.isHidden = !isExpanded
         titleLabel.stringValue = title
-        summaryLabel.stringValue = detail
+        summaryLabel.stringValue = detail == title ? "" : detail
         chevron.image = NSImage(systemSymbolName: isExpanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
-        button.setAccessibilityLabel(detail.isEmpty ? title : "\(title), \(detail)")
+        button.setAccessibilityLabel(detail.isEmpty || detail == title ? title : "\(title), \(detail)")
         button.setAccessibilityExpanded(isExpanded)
     }
 

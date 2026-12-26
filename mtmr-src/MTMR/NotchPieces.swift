@@ -298,9 +298,13 @@ final class NotchSelectionRing: NSView {
                 shape.fill()
                 return
             }
-            shape.lineWidth = 2
-            NotchGlass.selection.setStroke()
-            shape.stroke()
+            // The light edge outside, then the ring of the accent within it.
+            for (inset, width, ink) in [(CGFloat(0.25), CGFloat(0.5), NotchGlass.selectionEdge), (1.5, 2, NotchGlass.selection)] {
+                let line = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: corner + 1 - inset, yRadius: corner + 1 - inset)
+                line.lineWidth = width
+                ink.setStroke()
+                line.stroke()
+            }
             return
         }
         let tile = bounds.height < 44 ? NotchTile.miniRadius : NotchTile.radius
@@ -888,7 +892,6 @@ final class NotchPiecesView: NSView {
         guard let first = frames.first else { return hideBlur() }
         if blur == nil, let made = NotchGlassBlur() {
             addSubview(made, positioned: .below, relativeTo: nil)
-            made.appear()
             blur = made
         }
         // Full up to the modules' own edges, and gone a little past them.
@@ -1111,6 +1114,7 @@ final class NotchPiecesView: NSView {
         if previous != .open { shown = Shown() }
         hideLabel()
         grower.stop()
+        growthRun += 1
         setGrowth(1)
         // What is leaving keeps the blur behind it until it has gone.
         let before = shown(in: previous).map(\.frame)
@@ -1166,9 +1170,19 @@ final class NotchPiecesView: NSView {
         grown = 0
         setGrowth(Self.growth(at: 0))
         grower.start(for: self)
+        // A display that stops refreshing (asleep, locked) stops the ticks. Once, when it
+        // should be over, the glass is given its full size whatever happened.
+        growthRun += 1
+        let run = growthRun
+        DispatchQueue.main.asyncAfter(deadline: .now() + NotchGlassArrival.end + 0.05) { [weak self] in
+            guard let self, self.growthRun == run else { return }
+            self.grower.stop()
+            self.setGrowth(1)
+        }
     }
 
     private var grown: CFTimeInterval = 0
+    private var growthRun = 0
     private lazy var grower: NotchTicker = NotchTicker { [weak self] time in
         guard let self else { return }
         self.grown += time
@@ -1254,10 +1268,16 @@ final class NotchPiecesView: NSView {
     }
 
 #if STUDIO_SELF_TEST
+    var isSliding: Bool { slide != nil }
+
+    /// As a display that stops refreshing just after the opening began.
+    func stallOpening() { grower.stop() }
+
     /// Holds the opening just begun at one moment of it, for a picture: the real animations,
     /// stopped. Nil lets them run.
     func holdOpening(at time: CFTimeInterval?, since start: CFTimeInterval) {
         grower.stop()
+        growthRun += 1
         guard let layer else { return }
         layer.speed = time == nil ? 1 : 0
         layer.timeOffset = time.map { start + $0 } ?? 0
@@ -1325,7 +1345,6 @@ final class NotchPiecesView: NSView {
         if labelBlur == nil, let made = NotchGlassBlur() {
             // Under the modules, which it must not soften.
             addSubview(made, positioned: blur == nil ? .below : .above, relativeTo: blur)
-            made.appear()
             // A stand-in's panel is the label's own shape, clear of the row's.
             made.margin = 0
             labelBlur = made

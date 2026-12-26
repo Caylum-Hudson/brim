@@ -819,7 +819,9 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
 
         let row = NSStackView(views: [field, setButton])
         row.spacing = 8
-        content.setViews([row, list, status, locationButton], in: .top)
+        // On glass the way to the place is the last row, under a hairline.
+        let line = NotchGlass.isOn ? NotchPopoverStyle.makeDivider() : nil
+        content.setViews([row, list, status] + (line.map { [$0] } ?? []) + [locationButton], in: .top)
         content.orientation = .vertical
         // On glass, the field and the buttons stand on the pop-up's one margin; the suggestions'
         // highlights reach past it.
@@ -842,9 +844,10 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
             row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset),
             list.widthAnchor.constraint(equalTo: content.widthAnchor),
             status.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset),
-            locationButton.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset),
+            locationButton.widthAnchor.constraint(equalTo: content.widthAnchor, constant: NotchGlass.isOn ? 0 : -2 * NotchPopoverStyle.bareInset),
         ])
-        NotchPopoverStyle.widen(locationButton)
+        line?.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        NotchPopoverStyle.plainRow(locationButton)
         if NotchGlass.isOn {
             NotchPopoverStyle.surface(root)
             // The same room under the last button as beside it.
@@ -881,7 +884,7 @@ final class WeatherCityViewController: NSViewController, NSTextFieldDelegate {
         let title = access == .off || access == .denied ? "Open Location Settings" : "Use My Location"
         locationButton.title = title
         NotchPopoverStyle.styleActionButton(locationButton, style: .secondary)
-        NotchPopoverStyle.widen(locationButton)
+        NotchPopoverStyle.plainRow(locationButton)
         locationButton.setAccessibilityLabel(title)
     }
 

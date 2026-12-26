@@ -23,8 +23,10 @@ enum NotchGlass {
 
     /// The user's accent, exactly as macOS fills its own prominent buttons with it.
     static var accent: NSColor { resolved(.controlAccentColor, .darkAqua) }
-    /// Studio's ring round the selected module: the accent, light enough to stand on any background.
-    static var selection: NSColor { accent.blended(withFraction: 0.35, of: .white) ?? accent }
+    /// Studio's ring round the selected module: the accent itself, with a fine light edge outside
+    /// it for a dark background or one of its own color.
+    static var selection: NSColor { accent }
+    static var selectionEdge: NSColor { NSColor(white: 1, alpha: 0.6) }
     /// Words on a button filled with the accent.
     static var onAccent: NSColor { luminance(accent) < 0.4 ? .white : NSColor(white: 0.05, alpha: 1) }
     static func luminance(_ color: NSColor) -> CGFloat {
@@ -414,7 +416,7 @@ final class NotchGlassBlur: NSView {
 #endif
         guard type != nil || reach > 0 else { return nil }
         self.reach = reach
-        side = reach > 0 ? 80 : 0
+        side = reach > 0 ? 120 : 0
         self.radius = radius
         self.rounding = rounding
         super.init(frame: .zero)
@@ -469,17 +471,9 @@ final class NotchGlassBlur: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         backdrop?.frame = bounds
-        if let mask = mask(), let backdrop, let blur = Self.filter(radius, mask: mask) {
-            backdrop.filters = [blur]
-            // Where it goes, it also fades: a letter then loses its edge a little at a time,
-            // instead of turning to smear halfway through a word.
-            if reach > 0 {
-                let fading = backdrop.mask ?? CALayer()
-                fading.frame = bounds
-                fading.contents = mask
-                backdrop.mask = fading
-            }
-        }
+        // Only the radius falls. A fading blur would leave sharp letters lying over their own
+        // blurred copy, which reads as a doubled line.
+        if let mask = mask(), let backdrop, let blur = Self.filter(radius, mask: mask) { backdrop.filters = [blur] }
         CATransaction.commit()
     }
 
@@ -526,23 +520,21 @@ final class NotchGlassBlur: NSView {
         return image
     }
 
-    /// It is there before the modules on it, and goes after them.
-    func appear() { fade(to: 1, duration: NotchGlassArrival.blurArrives, after: 0) }
+    /// It is there in full before the modules on it, so that no words are read through them as
+    /// they arrive, and it goes after them.
     func leave(after delay: CFTimeInterval = 0) {
         CATransaction.begin()
         CATransaction.setCompletionBlock { [self] in removeFromSuperview() }
-        fade(to: 0, duration: 0.08, after: delay)
+        if let layer {
+            let animation = CABasicAnimation(keyPath: "opacity")
+            animation.fromValue = layer.presentation()?.opacity ?? 1
+            animation.duration = 0.08
+            animation.beginTime = CACurrentMediaTime() + delay
+            animation.fillMode = .backwards
+            layer.opacity = 0
+            layer.add(animation, forKey: "fade")
+        }
         CATransaction.commit()
-    }
-    private func fade(to opacity: Float, duration: CFTimeInterval, after delay: CFTimeInterval) {
-        guard let layer else { return }
-        let animation = CABasicAnimation(keyPath: "opacity")
-        animation.fromValue = layer.presentation()?.opacity ?? 1 - opacity
-        animation.duration = duration
-        animation.beginTime = CACurrentMediaTime() + delay
-        animation.fillMode = .backwards
-        layer.opacity = opacity
-        layer.add(animation, forKey: "fade")
     }
 }
 
@@ -624,7 +616,6 @@ private final class NotchStandInPanel: NSView {
 /// The order glass arrives in: the blur first, then every module as one object, its glass, its
 /// discs and what is written on it together. It leaves in one quick fade, with the blur going last.
 enum NotchGlassArrival {
-    static let blurArrives: CFTimeInterval = 0.07
     /// A module's glass, and a white disc with its glyph, are nearly there before what is on the
     /// glass is a third in, so the page's words are never read through half-faded content.
     static let glass = (start: 0.02, length: 0.12)
@@ -686,6 +677,9 @@ final class NotchGlassView: NSView {
 
     /// How much of its size the glass has, while the notch opens. What is on it stays put.
     var growth: CGFloat = 1 { didSet { if growth != oldValue { arrange() } } }
+#if STUDIO_SELF_TEST
+    var isFullSize: Bool { growth == 1 && backing.frame == bounds }
+#endif
     /// What is on the glass, which arrives a little after it.
     var contentViews: [NSView] { [primary, vibrant] }
 
@@ -700,6 +694,7 @@ final class NotchGlassView: NSView {
     private let primary = NotchGlassPass()
     private let vibrant = NotchGlassPass()
     private let ring = CALayer()
+    private let ringEdge = CALayer()
     private let wash = CALayer()
     /// The stand-in's faint line of light along the top.
     private let shine = CALayer()
@@ -820,6 +815,10 @@ final class NotchGlassView: NSView {
         ring.cornerCurve = .continuous
         ring.zPosition = 1
         layer?.addSublayer(ring)
+        ringEdge.borderWidth = 0.5
+        ringEdge.borderColor = NotchGlass.selectionEdge.cgColor
+        ringEdge.cornerCurve = .continuous
+        ring.addSublayer(ringEdge)
         observer = NotificationCenter.default.addObserver(forName: NotchGlass.amountChanged, object: nil, queue: .main) { [weak self] _ in self?.apply() }
         apply()
     }
@@ -871,10 +870,11 @@ final class NotchGlassView: NSView {
         class_addMethod(type(of: window), selector, imp_implementationWithBlock(answer), "B@:")
     }
 
-    /// Glass is left as it is up to a middling gray. Above that less and less of its light gets
-    /// through, down to about 130 over pure white: white words hold up, what is brighter behind is
-    /// still brighter, and a white page does not turn to gray plastic. Dark backgrounds look exactly
-    /// as in Control Center. Less transparency or more contrast gets it darker and as solid as can be.
+    /// Glass is left as it is up to a gray of about 100. Above that it is compressed, never
+    /// clamped: each step of what is behind still adds about a fifth of a step, up to about 130
+    /// over pure white. White words hold up, lines of text behind show as soft darker bands, and
+    /// a white page does not turn to gray plastic. Dark backgrounds look exactly as in Control
+    /// Center. Less transparency or more contrast gets it darker and as solid as can be.
     /// A pop-up's knee comes sooner and ends at about 111 over a white page, where its small words
     /// still read. A transform on anything around it breaks it into a grey slab, so glass is only
     /// ever faded and moved by its frame.
@@ -889,7 +889,7 @@ final class NotchGlassView: NSView {
             // Hues stay as they are. What is over one lets all through, which keeps the dark half
             // untouched. When solid, clear glass passes on a pure white that the bar's glass never
             // does, so its curve must not fall as steeply or it would turn black.
-            curve.setValue(!solid ? (dense ? [1.0, 1.58, 0.104, 0.84] : [1.0, 1.6, 0.525, 0.52]) : clear ? [1.0, 1.0, 0.55, 0.33] : [1.0, 1.0, 0.58, 0.06], forKey: "inputValues")
+            curve.setValue(!solid ? (dense ? [1.0, 1.58, 0.104, 0.84] : [1.0, 1.42, 0.3, 0.74]) : clear ? [1.0, 1.0, 0.55, 0.33] : [1.0, 1.0, 0.58, 0.06], forKey: "inputValues")
             curve.setValue(1.0, forKey: "inputAmount")
             let layer = backdrop.init()
             layer.filters = [curve]
@@ -968,6 +968,8 @@ final class NotchGlassView: NSView {
         dimmer.isHidden = isWhiteDisc || onPanel
         ring.frame = body.insetBy(dx: -4, dy: -4)
         ring.cornerRadius = radius + 4
+        ringEdge.frame = ring.bounds.insetBy(dx: -0.5, dy: -0.5)
+        ringEdge.cornerRadius = radius + 4.5
         wash.frame = own
         wash.cornerRadius = radius
         shine.frame = own
@@ -1098,7 +1100,7 @@ final class NotchGlassView: NSView {
         /// Titles and values: 0.85 over black, white over bright glass.
         case primary
         /// Second lines: 0.64 over black, and over bright glass still a step below the titles,
-        /// about 85% of theirs above the glass.
+        /// about 88% of theirs above the glass.
         case secondary
         /// What a paused song says under its title, and its controls: the same light added to
         /// whatever is behind, as Control Center's.
@@ -1106,7 +1108,7 @@ final class NotchGlassView: NSView {
         var alpha: (over: CGFloat, added: CGFloat) {
             switch self {
             case .primary: return (0.7, 0.13)
-            case .secondary: return (0.42, 0.2)
+            case .secondary: return (0.4, 0.225)
             case .paused: return (0, 0.31)
             }
         }
@@ -1143,8 +1145,8 @@ final class NotchGlassView: NSView {
                 return
             }
             if isCircle, let progress, !module.countdown {
-                gauge(context, glyph, value: title.contains(where: \.isNumber) ? title : "", progress: progress,
-                      at: w / 2, width: w - 8, color: module.tint ?? .white, vibrant: vibrant)
+                gauge(context, value: title, label: Self.gaugeLabel(glyph.symbol, name: status), progress: progress,
+                      at: w / 2, color: module.tint ?? .white, vibrant: vibrant)
                 return
             }
             if isCircle {
@@ -1318,54 +1320,47 @@ final class NotchGlassView: NSView {
     }
 
     private func gauges(_ context: CGContext, _ list: [NotchReadout.Gauge], vibrant: Bool) {
-        let w = bounds.width, h = bounds.height
+        let w = bounds.width
         // Alone in a circle it is the same ring and number as in a row of them.
         let shown = w < 100 ? Array(list.prefix(1)) : list
         let inset: CGFloat = w < 100 ? 4 : 14
         let each = (w - inset * 2) / CGFloat(max(1, shown.count))
         for (index, item) in shown.enumerated() {
-            gauge(context, .init(symbol: item.symbol), value: item.value, progress: item.progress,
-                  at: inset + each * (CGFloat(index) + 0.5), width: each, color: .white, vibrant: vibrant)
+            gauge(context, value: item.value, label: Self.gaugeLabel(item.symbol, name: item.name), progress: item.progress,
+                  at: inset + each * (CGFloat(index) + 0.5), color: .white, vibrant: vibrant)
         }
     }
 
-    /// A ring with its sign inside, and the number under it.
-    private func gauge(_ context: CGContext, _ glyph: NotchGlass.Glyph, value: String, progress: Double, at x: CGFloat, width: CGFloat, color: NSColor, vibrant: Bool) {
-        let number = !value.isEmpty && Self.width(value, NotchGlass.valueFont) <= width
-        let center = CGPoint(x: x, y: bounds.height / 2 - (number ? 8.5 : 0))
+    /// The system's circular gauge, as on the Lock Screen and the watch: a ring open at the foot,
+    /// the number in the middle and what it measures in the gap.
+    private func gauge(_ context: CGContext, value: String, label: String, progress: Double, at x: CGFloat, color: NSColor, vibrant: Bool) {
+        // A point and a half down, so that the ring and its label together look centered.
+        let center = CGPoint(x: x, y: bounds.height / 2 + 1.5), radius: CGFloat = 21.5
         if !vibrant {
-            ringArc(context, at: center, radius: 12, value: progress, line: 4)
-            switch glyph.symbol {
-            case "cpu.fill": chip(memory: false, at: center, color: color)
-            case "memorychip.fill": chip(memory: true, at: center, color: color)
-            default: symbol(glyph, at: center, size: 11, weight: .bold, color: color)
+            context.setLineWidth(5)
+            context.setLineCap(.round)
+            func arc(_ share: CGFloat, _ ink: NSColor) {
+                context.setStrokeColor(ink.cgColor)
+                context.addArc(center: center, radius: radius, startAngle: .pi * 0.75, endAngle: .pi * (0.75 + 1.5 * share), clockwise: false)
+                context.strokePath()
             }
+            arc(1, white(0.25))
+            let amount = CGFloat(min(1, max(0, progress.isFinite ? progress : 0)))
+            if amount > 0.004 { arc(amount, color.withAlphaComponent(color.alphaComponent * imageAlpha)) }
         }
-        // On the line every circle's number stands on.
-        if number { words(context, value, NotchGlass.valueFont, .primary, vibrant: vibrant, x: x - width / 2, baseline: bounds.height / 2 + 17, width: width, centered: true) }
+        var font = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        if Self.width(value, font) > 32 { font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold) }
+        words(context, value, font, .primary, vibrant: vibrant, x: x - 19, baseline: center.y + font.capHeight / 2, width: 38, centered: true)
+        words(context, label, .systemFont(ofSize: 8, weight: .semibold), .secondary, vibrant: vibrant, x: x - 14, baseline: center.y + 20, width: 28, centered: true)
     }
 
-    /// The processor and memory chips, with pins two points thick on whole points: the system's
-    /// own have pins that blur away on a plain (1x) screen.
-    private func chip(memory: Bool, at center: CGPoint, color: NSColor) {
-        let body = memory ? NSSize(width: 14, height: 8) : NSSize(width: 10, height: 10)
-        let rect = NSRect(x: (center.x - body.width / 2).rounded(.down), y: (center.y - body.height / 2).rounded(.down),
-                          width: body.width, height: body.height)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5)
-        if !memory { path.appendRect(rect.insetBy(dx: 3, dy: 3)) }
-        path.windingRule = .evenOdd
-        for offset in stride(from: CGFloat(2), to: body.width, by: 4) {
-            path.appendRect(NSRect(x: rect.minX + offset, y: rect.minY - 2, width: 2, height: 2))
-            path.appendRect(NSRect(x: rect.minX + offset, y: rect.maxY, width: 2, height: 2))
+    /// A few capitals for the gap in a gauge.
+    private static func gaugeLabel(_ symbol: String, name: String) -> String {
+        for (start, label) in [("cpu", "CPU"), ("memorychip", "MEM"), ("display", "GPU"), ("thermometer", "TEMP"),
+                               ("speaker", "VOL"), ("cup", "TIME"), ("timer", "TIME")] where symbol.hasPrefix(start) {
+            return label
         }
-        if !memory {
-            for offset in [CGFloat(2), 6] {
-                path.appendRect(NSRect(x: rect.minX - 2, y: rect.minY + offset, width: 2, height: 2))
-                path.appendRect(NSRect(x: rect.maxX, y: rect.minY + offset, width: 2, height: 2))
-            }
-        }
-        color.withAlphaComponent(color.alphaComponent * imageAlpha).setFill()
-        path.fill()
+        return String(name.prefix(4)).uppercased()
     }
 
     /// The files as a little fan of sheets. Where one lies on another a thin gap is cut between
@@ -1383,7 +1378,11 @@ final class NotchGlassView: NSView {
             if index > 0 {
                 context.setBlendMode(.destinationOut)
                 NSColor.black.setFill()
-                NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: -1), xRadius: 5 * side, yRadius: 5 * side).fill()
+                // With a little more above, or a corner of one behind sticks out over it.
+                var gap = rect.insetBy(dx: -1, dy: -1)
+                gap.origin.y -= 4 * side
+                gap.size.height += 4 * side
+                NSBezierPath(roundedRect: gap, xRadius: 5 * side, yRadius: 5 * side).fill()
                 context.setBlendMode(.normal)
             }
             NSBezierPath(roundedRect: rect, xRadius: 4 * side, yRadius: 4 * side).addClip()

@@ -258,6 +258,7 @@ final class NotchMirrorPopoverViewController: NSViewController {
     private let previewHostView = NSView()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let settingsButton = FirstMouseButton(title: "Open Settings", target: nil, action: nil)
+    private lazy var settingsLine = NotchPopoverStyle.makeDivider()
 
     override func loadView() {
         containerView.frame = NSRect(x: 0, y: 0, width: 264, height: 198)
@@ -289,21 +290,34 @@ final class NotchMirrorPopoverViewController: NSViewController {
         settingsButton.isHidden = true
         settingsButton.translatesAutoresizingMaskIntoConstraints = false
         containerView.addSubview(settingsButton)
-        if NotchGlass.isOn {
-            NotchPopoverStyle.styleActionButton(settingsButton, style: .secondary)
-            settingsButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
-            settingsButton.widthAnchor.constraint(equalToConstant: settingsButton.intrinsicContentSize.width + 24).isActive = true
-        }
+        // On glass "Open Settings" is the pop-up's last row, under a hairline.
+        NotchPopoverStyle.plainRow(settingsButton)
 
         NSLayoutConstraint.activate([
             statusLabel.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
-            statusLabel.centerYAnchor.constraint(equalTo: containerView.centerYAnchor, constant: -10),
+            statusLabel.centerYAnchor.constraint(equalTo: containerView.centerYAnchor, constant: NotchGlass.isOn ? -22 : -10),
             statusLabel.leadingAnchor.constraint(greaterThanOrEqualTo: containerView.leadingAnchor, constant: 20),
             statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: containerView.trailingAnchor, constant: -20),
-
-            settingsButton.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 10),
-            settingsButton.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
         ])
+        if NotchGlass.isOn {
+            settingsLine.isHidden = true
+            containerView.addSubview(settingsLine)
+            let edge = NotchPopoverStyle.contentInset
+            NSLayoutConstraint.activate([
+                settingsButton.heightAnchor.constraint(equalToConstant: 30),
+                settingsButton.leadingAnchor.constraint(equalTo: containerView.leadingAnchor, constant: edge),
+                settingsButton.trailingAnchor.constraint(equalTo: containerView.trailingAnchor, constant: -edge),
+                settingsButton.bottomAnchor.constraint(equalTo: containerView.bottomAnchor, constant: -edge),
+                settingsLine.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+                settingsLine.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+                settingsLine.bottomAnchor.constraint(equalTo: settingsButton.topAnchor, constant: -NotchPopoverStyle.sectionSpacing),
+            ])
+        } else {
+            NSLayoutConstraint.activate([
+                settingsButton.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 10),
+                settingsButton.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
+            ])
+        }
 
         view = containerView
     }
@@ -316,14 +330,29 @@ final class NotchMirrorPopoverViewController: NSViewController {
     }
 
     func showMessage(_ message: String, showSettingsButton: Bool) {
-        statusLabel.stringValue = message
+        statusLabel.stringValue = NotchGlass.isOn ? message.replacingOccurrences(of: "\u{2192}", with: ">") : message
         statusLabel.isHidden = false
         settingsButton.isHidden = !showSettingsButton
+        makeRoomForSettings()
+    }
+
+    /// The picture's place ends above the settings row while there is one.
+    private func makeRoomForSettings() {
+        guard NotchGlass.isOn else { return }
+        settingsLine.isHidden = settingsButton.isHidden
+        let margin = NotchPopoverStyle.textInset
+        var frame = view.bounds.insetBy(dx: margin, dy: margin)
+        if !settingsButton.isHidden {
+            let row = NotchPopoverStyle.contentInset + 30 + 2 * NotchPopoverStyle.sectionSpacing + NotchPopoverStyle.separatorHeight
+            (frame.origin.y, frame.size.height) = (row, frame.maxY - row)
+        }
+        previewHostView.frame = frame
     }
 
     func attachPreviewLayer(_ layer: AVCaptureVideoPreviewLayer) {
         statusLabel.isHidden = true
         settingsButton.isHidden = true
+        makeRoomForSettings()
         previewHostView.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
         layer.frame = previewHostView.bounds
         layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
@@ -852,7 +881,10 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         shareExportButton.target = self
         shareExportButton.action = #selector(showShareExportMenu(_:))
         shareExportButton.toolTip = "Send to Notes, Reminders or a text file"
-        shareExportButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.compactButtonHeight).isActive = true
+        shareExportButton.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.line(NotchPopoverStyle.compactButtonHeight)).isActive = true
+        // On glass a plain row under the list, as wide as the pop-up.
+        NotchPopoverStyle.plainRow(shareExportButton)
+        if NotchGlass.isOn { shareExportButton.setContentHuggingPriority(.init(200), for: .horizontal) }
 
         statusLabel.font = NotchPopoverStyle.secondaryFont
         statusLabel.textColor = NotchGlass.isOn ? NotchPopoverStyle.secondaryText : NotchPopoverStyle.accent
@@ -863,7 +895,8 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
         let footer = NotchPopoverStyle.makeFooterBar(
             leadingViews: [shareExportButton],
             trailingViews: [statusLabel],
-            showsDivider: true
+            showsDivider: true,
+            leading: NotchGlass.isOn ? NotchPopoverStyle.contentInset : nil
         )
 
         root.addSubview(header)
@@ -1119,7 +1152,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
                 checkbox.attributedTitle = NSAttributedString(string: parsed.title, attributes: attrs)
                 (checkbox as? NotchCheckButton)?.wearCircles()
                 checklistStack.addArrangedSubview(checkbox)
-                checkbox.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -24).isActive = true
+                checkbox.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -2 * NotchPopoverStyle.textInset).isActive = true
             } else if line.trimmingCharacters(in: .whitespaces).isEmpty {
                 let spacer = NSView()
                 spacer.translatesAutoresizingMaskIntoConstraints = false
@@ -1132,20 +1165,20 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
                 label.font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
                 label.textColor = NotchPopoverStyle.primaryText
                 checklistStack.addArrangedSubview(label)
-                label.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -24).isActive = true
+                label.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -2 * NotchPopoverStyle.textInset).isActive = true
             } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
                 let clean = String(line.dropFirst(2))
                 let label = NSTextField(wrappingLabelWithString: "•  \(clean)")
                 label.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
                 label.textColor = NotchPopoverStyle.primaryText
                 checklistStack.addArrangedSubview(label)
-                label.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -24).isActive = true
+                label.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -2 * NotchPopoverStyle.textInset).isActive = true
             } else {
                 let label = NSTextField(wrappingLabelWithString: line)
                 label.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
                 label.textColor = NotchGlass.isOn ? NotchPopoverStyle.primaryText : NSColor(white: 1.0, alpha: 0.84)
                 checklistStack.addArrangedSubview(label)
-                label.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -24).isActive = true
+                label.widthAnchor.constraint(lessThanOrEqualTo: checklistStack.widthAnchor, constant: -2 * NotchPopoverStyle.textInset).isActive = true
             }
         }
     }
@@ -3328,7 +3361,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
 
     override func loadView() {
         let width: CGFloat = 304
-        let height: CGFloat = 144
+        let height: CGFloat = NotchGlass.isOn ? 189 : 144
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         root.wantsLayer = true
         NotchPopoverStyle.surface(root)
@@ -3456,19 +3489,31 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             durationLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
             durationLabel.widthAnchor.constraint(equalToConstant: 34),
 
-            controlsStack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: NotchGlass.isOn ? -8 : -12),
             controlsStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: NotchGlass.isOn ? 12.5 : 12),
             controlsStack.heightAnchor.constraint(equalToConstant: 26),
-
-            openPlayerButton.centerYAnchor.constraint(equalTo: controlsStack.centerYAnchor),
-            openPlayerButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
-            openPlayerButton.heightAnchor.constraint(equalToConstant: NotchGlass.isOn ? NotchPopoverStyle.compactButtonHeight : 22),
         ])
         if NotchGlass.isOn {
-            openPlayerButton.isBordered = false
-            openPlayerButton.imageHugsTitle = true
-            (openPlayerButton.horizontalPadding, openPlayerButton.buttonHeight) = (10, NotchPopoverStyle.compactButtonHeight)
-            NotchPopoverStyle.styleActionButton(openPlayerButton, style: .compact)
+            // "Open Spotify" is the pop-up's last row, under a hairline.
+            let line = NotchPopoverStyle.makeDivider()
+            root.addSubview(line)
+            openPlayerButton.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            NotchPopoverStyle.plainRow(openPlayerButton)
+            NSLayoutConstraint.activate([
+                line.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                line.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                line.topAnchor.constraint(equalTo: controlsStack.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
+                openPlayerButton.topAnchor.constraint(equalTo: line.bottomAnchor, constant: NotchPopoverStyle.sectionSpacing),
+                openPlayerButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: NotchPopoverStyle.contentInset),
+                openPlayerButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -NotchPopoverStyle.contentInset),
+                openPlayerButton.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -NotchPopoverStyle.contentInset),
+            ])
+        } else {
+            NSLayoutConstraint.activate([
+                controlsStack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
+                openPlayerButton.centerYAnchor.constraint(equalTo: controlsStack.centerYAnchor),
+                openPlayerButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -edge),
+                openPlayerButton.heightAnchor.constraint(equalToConstant: 22),
+            ])
         }
 
         view = root
@@ -3489,7 +3534,16 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
     }
 
     private func fallbackArtworkImage() -> NSImage? {
-        notchWingSymbol("music.note", description: "Now Playing", size: 22, color: NotchPalette.current.rim)
+        let note = notchWingSymbol("music.note", description: "Now Playing", size: 22, color: NotchPalette.current.rim)
+        guard NotchGlass.isOn, let note, note.size.height > 0 else { return note }
+        // Half the tile's size, in the middle of it: the image view would stretch it over all.
+        let tile = NSImage(size: NSSize(width: 52, height: 52), flipped: false) { rect in
+            let size = NSSize(width: note.size.width * 26 / note.size.height, height: 26)
+            note.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+            return true
+        }
+        tile.accessibilityDescription = "Now Playing"
+        return tile
     }
 
     override func viewWillAppear() {
@@ -3670,6 +3724,8 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         if let player = next.player, !next.title.isEmpty {
             titleLabel.stringValue = next.title
             artistLabel.stringValue = next.artist.isEmpty ? player.displayName : next.artist
+            NotchPopoverStyle.truncatesName(titleLabel)
+            NotchPopoverStyle.truncatesName(artistLabel)
             playerBadgeLabel.stringValue = player.displayName
             playerBadgeView.isHidden = false
             setOpenPlayerTitle("Open \(player.displayName)")
@@ -3708,6 +3764,8 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             artworkView.image = fallbackArtworkImage()
             titleLabel.stringValue = "Nothing Playing"
             artistLabel.stringValue = "Play music in Spotify or Music"
+            NotchPopoverStyle.truncatesName(titleLabel)
+            NotchPopoverStyle.truncatesName(artistLabel)
             playerBadgeView.isHidden = true
             progressSlider.isEnabled = false
             progressSlider.doubleValue = 0
@@ -3720,8 +3778,8 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
 
     private func setOpenPlayerTitle(_ title: String) {
         openPlayerButton.title = title
-        // A new title needs the capsule's words again.
-        if NotchGlass.isOn { NotchPopoverStyle.styleActionButton(openPlayerButton, style: .compact) }
+        // A new title needs the row's words again.
+        NotchPopoverStyle.plainRow(openPlayerButton)
     }
 
     private func loadArtwork(for snap: NowPlayingSnapshot) {

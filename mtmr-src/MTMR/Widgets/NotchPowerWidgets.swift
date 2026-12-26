@@ -3006,7 +3006,8 @@ final class NotchAppVolumePopoverViewController: NSViewController {
     private static var appRowHeight: CGFloat { NotchPopoverStyle.sliderLine(34) }
     private static var appRowSpacing: CGFloat { NotchPopoverStyle.rowGap(4) }
     /// The route line above the master slider.
-    private static var masterHeight: CGFloat { NotchGlass.isOn ? 52 : 58 }
+    /// On glass the Master row stands 12 points under the device line.
+    private static var masterHeight: CGFloat { 58 }
     private static let maxAppsScrollHeight: CGFloat = min(NotchPopoverStyle.maxScrollableListHeight, 272)
 
     private var showMore: NotchShowMore!
@@ -3248,7 +3249,6 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         rememberCheckbox.action = #selector(toggleRememberVolumes(_:))
         rememberCheckbox.controlSize = .small
         rememberCheckbox.attributedTitle = NotchPopoverStyle.checkboxWords("Remember levels")
-        (rememberCheckbox as? NotchCheckButton)?.wearCircles()
         rememberCheckbox.toolTip = "Save per-app volume sliders and auto-apply them when opening the mixer"
         rememberCheckbox.translatesAutoresizingMaskIntoConstraints = false
 
@@ -3257,12 +3257,13 @@ final class NotchAppVolumePopoverViewController: NSViewController {
         more.orientation = .vertical
         more.alignment = .leading
         more.spacing = sectionSpacing
-        // On glass the checkbox, 16 high, sits in the middle of a row of its own.
-        if NotchGlass.isOn { (more.spacing, more.edgeInsets.bottom) = (7, 7) }
+        // On glass the switch, 24 high, sits in the middle of a row of its own.
+        if NotchGlass.isOn { (more.spacing, more.edgeInsets.bottom) = (3, 3) }
         // On glass both start and end where the words above them do.
         more.edgeInsets.left = NotchPopoverStyle.bareInset
         more.edgeInsets.right = NotchPopoverStyle.bareInset
         controlsRow.widthAnchor.constraint(equalTo: more.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset).isActive = true
+        if NotchGlass.isOn { rememberCheckbox.widthAnchor.constraint(equalTo: controlsRow.widthAnchor).isActive = true }
         controlsRow.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.line(controlsRowHeight)).isActive = true
         // Anything lowered or a scene in use has to be seen, with its way back.
         showMore = NotchShowMore(key: "appMixer", content: more, needsAttention: duckActive || activeSceneTag != nil) { [weak self] in
@@ -3283,7 +3284,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             masterCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
             masterCard.heightAnchor.constraint(equalToConstant: Self.masterHeight),
 
-            routeIcon.topAnchor.constraint(equalTo: masterCard.topAnchor, constant: 8),
+            routeIcon.topAnchor.constraint(equalTo: masterCard.topAnchor, constant: NotchGlass.isOn ? 4 : 8),
             routeIcon.leadingAnchor.constraint(equalTo: masterCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
             routeIcon.widthAnchor.constraint(equalToConstant: 12),
             routeIcon.heightAnchor.constraint(equalToConstant: 12),
@@ -3309,7 +3310,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
             masterMuteBtn.heightAnchor.constraint(equalToConstant: 24),
 
             // Glass shows no line here, so the space alone parts the two.
-            listDivider.topAnchor.constraint(equalTo: masterCard.bottomAnchor, constant: NotchPopoverStyle.rowGap(sectionSpacing)),
+            listDivider.topAnchor.constraint(equalTo: masterCard.bottomAnchor, constant: sectionSpacing),
             listDivider.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             listDivider.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
@@ -3366,7 +3367,7 @@ final class NotchAppVolumePopoverViewController: NSViewController {
     private func fit() {
         let section = NotchPopoverStyle.sectionSpacing
         // Header, master card, divider, list, Show More, each with a gap.
-        let chrome = NotchPopoverStyle.headerHeight + section + Self.masterHeight + NotchPopoverStyle.rowGap(section) + 0.5 + section
+        let chrome = NotchPopoverStyle.headerHeight + section + Self.masterHeight + section + 0.5 + section
             + section + showMore.height + (NotchGlass.isOn ? NotchPopoverStyle.contentInset : section)
         let listHeight = NotchPopoverStyle.listHeightLimit(min(appsNaturalHeight, Self.maxAppsScrollHeight), chrome: chrome)
         appsHeightConstraint.constant = min(appsNaturalHeight, listHeight)
@@ -4225,10 +4226,10 @@ final class KeepAwakePopoverViewController: NSViewController {
         if statusMessage != nil && !isActive {
             h += 22 + section
         }
-        if isActive {
+        // On glass "Stop" and the hairline are part of the last group.
+        if isActive && !NotchGlass.isOn {
             h += section + 28
         }
-        // Glass shows no divider, so it has none.
         h += (NotchGlass.isOn ? 0 : section + NotchPopoverStyle.separatorHeight) + section + showMore.height
         h += inset
         return h
@@ -4269,7 +4270,7 @@ final class KeepAwakePopoverViewController: NSViewController {
         var trailing: [NSView] = []
         if isActive, NotchGlass.isOn {
             // A status is not a button: plain words, with a small dot.
-            let words = NSMutableAttributedString(string: "\u{25CF} ", attributes: [.foregroundColor: NotchGlass.accent, .font: NSFont.systemFont(ofSize: 7), .baselineOffset: 1])
+            let words = NSMutableAttributedString(string: "\u{25CF} ", attributes: [.foregroundColor: NotchPopoverStyle.primaryText, .font: NSFont.systemFont(ofSize: 7), .baselineOffset: 1])
             words.append(NSAttributedString(string: "Active", attributes: [.foregroundColor: NotchPopoverStyle.secondaryText, .font: NotchPopoverStyle.secondaryFont]))
             let status = NSTextField(labelWithString: "Active")
             status.attributedStringValue = words
@@ -4334,6 +4335,7 @@ final class KeepAwakePopoverViewController: NSViewController {
         stack.addArrangedSubview(durationList)
         durationList.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
+        var stop: FirstMouseButton?
         if isActive {
             let stopBtn = NotchPopoverStyle.makeActionButton(
                 title: "Stop",
@@ -4342,16 +4344,15 @@ final class KeepAwakePopoverViewController: NSViewController {
                 target: self,
                 action: #selector(turnOff)
             )
-            if NotchGlass.isOn, let sign = stopBtn.image?.withSymbolConfiguration(.init(paletteColors: [.systemRed])) {
-                sign.isTemplate = false
-                stopBtn.image = sign
+            stopBtn.heightAnchor.constraint(equalToConstant: NotchGlass.isOn ? NotchPopoverStyle.line(28) : NotchPopoverStyle.actionButtonHeight).isActive = true
+            if NotchGlass.isOn {
+                NotchPopoverStyle.plainRow(stopBtn)
+                stop = stopBtn
+            } else {
+                stack.addArrangedSubview(stopBtn)
+                stopBtn.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                NotchPopoverStyle.widen(stopBtn)
             }
-            stopBtn.heightAnchor.constraint(equalToConstant: NotchPopoverStyle.actionButtonHeight).isActive = true
-            stack.addArrangedSubview(stopBtn)
-            // On the pop-up's one margin; the rows' highlights reach past it.
-            if NotchGlass.isOn { stack.alignment = .centerX }
-            stopBtn.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * NotchPopoverStyle.bareInset).isActive = true
-            NotchPopoverStyle.widen(stopBtn)
         }
 
         if !NotchGlass.isOn {
@@ -4371,7 +4372,6 @@ final class KeepAwakePopoverViewController: NSViewController {
                 .foregroundColor: NotchPopoverStyle.primaryText,
             ]
         )
-        (lowBatToggle as? NotchCheckButton)?.wearCircles()
         lowBatToggle.translatesAutoresizingMaskIntoConstraints = false
 
         let ruleLabel = NSTextField(labelWithString: "Keep awake while app is open:")
@@ -4408,6 +4408,13 @@ final class KeepAwakePopoverViewController: NSViewController {
         } else {
             appPopup.selectItem(at: 0)
         }
+        if NotchGlass.isOn {
+            // A running app's long name is cut at its tail instead of widening the pop-up.
+            appPopup.cell?.lineBreakMode = .byTruncatingTail
+            appPopup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            appPopup.toolTip = appPopup.titleOfSelectedItem
+            if #available(macOS 26.0, *) { appPopup.borderShape = .capsule }
+        }
 
         optionsCard.addSubview(lowBatToggle)
         optionsCard.addSubview(ruleLabel)
@@ -4417,7 +4424,9 @@ final class KeepAwakePopoverViewController: NSViewController {
             NotchGlass.isOn ? lowBatToggle.centerYAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 15)
                 : lowBatToggle.topAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 9),
             lowBatToggle.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
-            lowBatToggle.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
+            // A switch stands at the row's end; a checkbox keeps beside its words.
+            NotchGlass.isOn ? lowBatToggle.trailingAnchor.constraint(equalTo: optionsCard.trailingAnchor, constant: -NotchPopoverStyle.rowPad(10))
+                : lowBatToggle.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
 
             ruleLabel.topAnchor.constraint(equalTo: lowBatToggle.bottomAnchor, constant: 8),
             ruleLabel.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
@@ -4429,6 +4438,7 @@ final class KeepAwakePopoverViewController: NSViewController {
 
         stack.addArrangedSubview(showMore)
         showMore.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        if let stop { showMore.lead(with: stop) }
 
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: root.topAnchor),
@@ -4453,12 +4463,14 @@ final class KeepAwakePopoverViewController: NSViewController {
         btn.layer?.cornerRadius = NotchPopoverStyle.controlRadius
         btn.layer?.cornerCurve = .continuous
         btn.layer?.masksToBounds = true
-        btn.layer?.borderWidth = isSelected ? 1.0 : 0
-        btn.restingBackgroundColor = isSelected ? NotchPopoverStyle.selectedFill : .clear
-        btn.hoverBackgroundColor = isSelected ? NotchPopoverStyle.accent.withAlphaComponent(0.28) : NotchPopoverStyle.surfaceHoverFill
-        btn.pressedBackgroundColor = isSelected ? NotchPopoverStyle.accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.16)
-        btn.restingBorderColor = isSelected ? NotchPopoverStyle.selectedStroke : .clear
-        btn.hoverBorderColor = isSelected ? NotchPopoverStyle.outline(NotchPopoverStyle.accent) : .clear
+        // On glass the check mark alone says which one is on; a highlight is for the pointer.
+        let lit = isSelected && !NotchGlass.isOn
+        btn.layer?.borderWidth = lit ? 1.0 : 0
+        btn.restingBackgroundColor = lit ? NotchPopoverStyle.selectedFill : .clear
+        btn.hoverBackgroundColor = lit ? NotchPopoverStyle.accent.withAlphaComponent(0.28) : NotchPopoverStyle.surfaceHoverFill
+        btn.pressedBackgroundColor = lit ? NotchPopoverStyle.accent.withAlphaComponent(0.34) : NSColor(white: 1.0, alpha: 0.16)
+        btn.restingBorderColor = lit ? NotchPopoverStyle.selectedStroke : .clear
+        btn.hoverBorderColor = lit ? NotchPopoverStyle.outline(NotchPopoverStyle.accent) : .clear
         btn.translatesAutoresizingMaskIntoConstraints = false
         btn.heightAnchor.constraint(equalToConstant: Self.durationRowHeight).isActive = true
         btn.setAccessibilityLabel(isSelected ? "\(title), selected" : title)
@@ -4519,6 +4531,7 @@ final class KeepAwakePopoverViewController: NSViewController {
         let idx = sender.indexOfSelectedItem
         guard appPickerItems.indices.contains(idx) else { return }
         watchedAppBundleID = appPickerItems[idx].bundleID
+        if NotchGlass.isOn { sender.toolTip = sender.titleOfSelectedItem }
         showMore.refresh()
         onSelectWatchedApp(watchedAppBundleID)
     }
@@ -5479,12 +5492,13 @@ final class RunawayAppsPopoverViewController: NSViewController {
             energyPill.layer?.backgroundColor = item.energyImpact.color.withAlphaComponent(NotchGlass.isOn ? 0 : 0.16).cgColor
             energyPill.translatesAutoresizingMaskIntoConstraints = false
             let energyLabel = NSTextField(labelWithString: item.energyImpact.rawValue)
-            energyLabel.font = NSFont.systemFont(ofSize: 9.5, weight: NotchPopoverStyle.weight(.semibold))
+            // On glass the level has the row's own size and line.
+            energyLabel.font = NotchGlass.isOn ? NotchPopoverStyle.bodyFont : NSFont.systemFont(ofSize: 9.5, weight: NotchPopoverStyle.weight(.semibold))
             energyLabel.textColor = item.energyImpact.color
             // In glass the words stay white, and a dot says the level in the system's own color.
             if NotchGlass.isOn {
                 let level = item.isSustainedSpike ? .systemRed : item.energyImpact.color
-                let words = NSMutableAttributedString(string: "\u{25CF} ", attributes: [.foregroundColor: level, .font: NSFont.systemFont(ofSize: 7), .baselineOffset: 1])
+                let words = NSMutableAttributedString(string: "\u{25CF} ", attributes: [.foregroundColor: level, .font: NSFont.systemFont(ofSize: 8), .baselineOffset: 1])
                 words.append(NSAttributedString(string: item.energyImpact == .medium ? "Medium" : item.energyImpact.rawValue, attributes: [.foregroundColor: NotchPopoverStyle.secondaryText, .font: energyLabel.font!]))
                 // Nothing to mark: the dot's place stays, so that the words keep one column.
                 if item.energyImpact == .low && !item.isSustainedSpike { words.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: 0, length: 1)) }
@@ -5493,7 +5507,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
             energyLabel.alignment = NotchGlass.isOn ? .left : .center
             energyLabel.translatesAutoresizingMaskIntoConstraints = false
             energyPill.addSubview(energyLabel)
-            if NotchGlass.isOn { energyLabel.widthAnchor.constraint(equalToConstant: 52).isActive = true }
+            if NotchGlass.isOn { energyLabel.widthAnchor.constraint(equalToConstant: 64).isActive = true }
             NSLayoutConstraint.activate([
                 energyLabel.leadingAnchor.constraint(equalTo: energyPill.leadingAnchor, constant: 4),
                 energyLabel.trailingAnchor.constraint(equalTo: energyPill.trailingAnchor, constant: -4),
@@ -5571,7 +5585,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
                     status.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -7),
 
                     energyPill.trailingAnchor.constraint(equalTo: pct.leadingAnchor, constant: -6),
-                    energyPill.centerYAnchor.constraint(equalTo: name.centerYAnchor),
+                    NotchGlass.isOn ? energyLabel.firstBaselineAnchor.constraint(equalTo: name.firstBaselineAnchor) : energyPill.centerYAnchor.constraint(equalTo: name.centerYAnchor),
                     energyPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
                     pct.centerYAnchor.constraint(equalTo: name.centerYAnchor),
@@ -5594,7 +5608,7 @@ final class RunawayAppsPopoverViewController: NSViewController {
                     name.centerYAnchor.constraint(equalTo: row.centerYAnchor),
 
                     energyPill.trailingAnchor.constraint(equalTo: pct.leadingAnchor, constant: -6),
-                    energyPill.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                    NotchGlass.isOn ? energyLabel.firstBaselineAnchor.constraint(equalTo: name.firstBaselineAnchor) : energyPill.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                     energyPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
                     pct.centerYAnchor.constraint(equalTo: row.centerYAnchor),

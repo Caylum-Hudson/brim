@@ -57,7 +57,7 @@ private func extraWidgetRoundedFont(size: CGFloat, weight: NSFont.Weight) -> NSF
     return NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
 }
 
-private func makeSwatchImage(color: NSColor, size: CGFloat = 14, leading: CGFloat = 0) -> NSImage {
+private func makeSwatchImage(color: NSColor, size: CGFloat = 14, leading: CGFloat = 0, checked: Bool = false) -> NSImage {
     let image = NSImage(size: NSSize(width: size + leading, height: size), flipped: false) { bounds in
         let rect = bounds.divided(atDistance: leading, from: .minXEdge).remainder.insetBy(dx: 0.5, dy: 0.5)
         let r = NotchPopoverStyle.microRadius
@@ -67,6 +67,14 @@ private func makeSwatchImage(color: NSColor, size: CGFloat = 14, leading: CGFloa
         NSColor(white: 1.0, alpha: 0.25).setStroke()
         path.lineWidth = 0.75
         path.stroke()
+        if checked, let rgb = color.usingColorSpace(.sRGB) {
+            let light = 0.299 * rgb.redComponent + 0.587 * rgb.greenComponent + 0.114 * rgb.blueComponent > 0.6
+            let configuration = NSImage.SymbolConfiguration(pointSize: 7, weight: .bold)
+                .applying(.init(paletteColors: [light ? .black : .white]))
+            if let mark = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
+                mark.draw(in: NSRect(x: rect.midX - mark.size.width / 2, y: rect.midY - mark.size.height / 2, width: mark.size.width, height: mark.size.height))
+            }
+        }
         return true
     }
     image.isTemplate = false
@@ -640,6 +648,8 @@ final class ColorPickerPopoverViewController: NSViewController {
             contrastStack.bottomAnchor.constraint(equalTo: contrastCard.bottomAnchor, constant: NotchGlass.isOn ? 0 : -8),
         ])
         showMore = NotchShowMore(key: "colorPicker", content: contrastCard) { "Contrast Check" }
+        // On glass the row is called by what it opens.
+        if NotchGlass.isOn { showMore.name = "Contrast Check" }
         showMore.onToggle = { [weak self] in self?.updatePreferredSize() }
         bodyStack.addArrangedSubview(showMore)
         showMore.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
@@ -771,14 +781,17 @@ final class ColorPickerPopoverViewController: NSViewController {
                     btn.layer?.cornerRadius = NotchPopoverStyle.compactRadius
                     btn.layer?.cornerCurve = .continuous
                     // A color to copy is a button, so on glass it keeps a faint fill.
-                    btn.layer?.backgroundColor = (isSelected
+                    // On glass the chosen one carries a check mark, not a fill.
+                    let lit = isSelected && !NotchGlass.isOn
+                    btn.layer?.backgroundColor = (lit
                         ? NotchPopoverStyle.selectedFill
                         : NotchGlass.isOn ? NSColor(white: 1, alpha: 0.07) : NotchPopoverStyle.surfaceFill).cgColor
-                    btn.layer?.borderWidth = isSelected ? 1.0 : NotchPopoverStyle.separatorHeight
-                    btn.layer?.borderColor = (isSelected
+                    btn.layer?.borderWidth = lit ? 1.0 : NotchPopoverStyle.separatorHeight
+                    btn.layer?.borderColor = (lit
                         ? NotchPopoverStyle.selectedStroke
                         : NotchPopoverStyle.cardBorderColor).cgColor
-                    btn.image = makeSwatchImage(color: color, size: 12, leading: 7)
+                    btn.image = makeSwatchImage(color: color, size: 12, leading: 7, checked: isSelected && NotchGlass.isOn)
+                    if isSelected, NotchGlass.isOn { btn.setAccessibilityValue("Selected") }
                     btn.imagePosition = .imageLeading
                     btn.alignment = .left
                     btn.toolTip = "Copy \(labelText)"

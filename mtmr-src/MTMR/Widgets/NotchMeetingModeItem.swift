@@ -1595,7 +1595,6 @@ final class MeetingModePopoverViewController: NSViewController {
         if NotchGlass.isOn {
             for box in [autoPauseCheckbox, micHotkeyCheckbox] {
                 box.attributedTitle = NotchPopoverStyle.checkboxWords(box.title)
-                (box as? NotchCheckButton)?.wearCircles()
             }
         }
         autoPauseCheckbox.translatesAutoresizingMaskIntoConstraints = false
@@ -1619,9 +1618,12 @@ final class MeetingModePopoverViewController: NSViewController {
         ])
         NSLayoutConstraint.activate([
             autoPauseCheckbox.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: NotchPopoverStyle.rowPad(10)),
-            autoPauseCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
+            // A switch stands at the row's end; a checkbox keeps beside its words.
+            NotchGlass.isOn ? autoPauseCheckbox.trailingAnchor.constraint(equalTo: optionsCard.trailingAnchor, constant: -NotchPopoverStyle.rowPad(10))
+                : autoPauseCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
             micHotkeyCheckbox.leadingAnchor.constraint(equalTo: autoPauseCheckbox.leadingAnchor),
-            micHotkeyCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
+            NotchGlass.isOn ? micHotkeyCheckbox.trailingAnchor.constraint(equalTo: autoPauseCheckbox.trailingAnchor)
+                : micHotkeyCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: optionsCard.trailingAnchor, constant: -10),
         ])
 
         let sectionDivider = NotchPopoverStyle.makeDivider()
@@ -1704,12 +1706,11 @@ final class MeetingModePopoverViewController: NSViewController {
             safeCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             safeCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
 
-            // Glass shows no line here, so it is only the space between two sections.
             sectionDivider.topAnchor.constraint(equalTo: safeCard.bottomAnchor, constant: NotchGlass.isOn ? NotchPopoverStyle.sectionSpacing : 10),
             sectionDivider.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             sectionDivider.trailingAnchor.constraint(equalTo: root.trailingAnchor),
 
-            upNextHeader.topAnchor.constraint(equalTo: sectionDivider.bottomAnchor, constant: NotchGlass.isOn ? 0 : 9),
+            upNextHeader.topAnchor.constraint(equalTo: sectionDivider.bottomAnchor, constant: NotchGlass.isOn ? NotchPopoverStyle.sectionSpacing : 9),
             upNextHeader.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset + NotchPopoverStyle.rowPad(0)),
 
             meetingsStack.topAnchor.constraint(equalTo: upNextHeader.bottomAnchor, constant: 6),
@@ -1756,7 +1757,7 @@ final class MeetingModePopoverViewController: NSViewController {
         // Added up section by section: the root view's fitting size sticks at the last size set.
         let banner: CGFloat = joinBannerCard.isHidden ? inset : inset + Self.bannerHeight + section
         let cards: CGFloat = Self.callHeight + section + safeCardHeightConstraint.constant
-        let above: CGFloat = NotchGlass.isOn ? section + NotchPopoverStyle.separatorHeight : 10 + NotchPopoverStyle.separatorHeight + 9
+        let above: CGFloat = NotchGlass.isOn ? 2 * section + NotchPopoverStyle.separatorHeight : 10 + NotchPopoverStyle.separatorHeight + 9
         let upNext: CGFloat = above + 13 + 6 + meetingsStack.fittingSize.height
         let hint = calendarHintLabel.isHidden ? 0 : calendarHintTopConstraint.constant + ceil(calendarHintLabel.intrinsicContentSize.height)
             + calendarSettingsTopConstraint.constant + calendarSettingsHeightConstraint.constant
@@ -1856,6 +1857,7 @@ final class MeetingModePopoverViewController: NSViewController {
            let link = imminent.link {
             joinBannerURL = link.url
             joinBannerTitle.stringValue = imminent.title.isEmpty ? "Upcoming Meeting" : imminent.title
+            NotchPopoverStyle.truncatesName(joinBannerTitle)
             joinBannerSubtitle.stringValue = imminent.isInProgress
                 ? "Live now · \(link.provider)"
                 : "Starts in \(max(1, imminent.minutesUntilStart))m · \(link.provider)"
@@ -1982,7 +1984,6 @@ final class MeetingModePopoverViewController: NSViewController {
         for (idx, meeting) in meetings.prefix(3).enumerated() {
             let row = makeCard()
             // The next meeting keeps one faint fill, unless the banner above already has it.
-            if NotchGlass.isOn, idx == 0, joinBannerCard.isHidden { row.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor }
             let dot = NSView()
             dot.wantsLayer = true
             dot.layer?.cornerRadius = 3
@@ -1994,6 +1995,7 @@ final class MeetingModePopoverViewController: NSViewController {
             nameLabel.textColor = NotchPopoverStyle.primaryText
             nameLabel.lineBreakMode = .byTruncatingTail
             nameLabel.translatesAutoresizingMaskIntoConstraints = false
+            NotchPopoverStyle.truncatesName(nameLabel)
 
             let timeText: String
             if meeting.isInProgress {
