@@ -59,10 +59,14 @@ bar.addEventListener('pointerover',()=>{been=true;clearTimeout(timer)});bar.addE
 ui.addEventListener('pointerdown',e=>{if(!bar.contains(e.target))host.shut()});
 // Brim itself: the app's own editor, in a window on this Mac.
 const win=$('win'),AT=[146,126];let frame=null;
-const edit=o=>{if(o===!win.hidden)return;if(o){closeTimer();if(!frame){frame=el('iframe');frame.title='Brim, the app';win.append(frame)}win.hidden=false;host.edit(true,frame,AT);frame.src=frame.src||'try/index.html';open(true);say('This is Brim. Drag a widget up to the notch.')}else{frame.contentWindow.__brimSave?.();setTimeout(()=>{win.hidden=true;host.edit(false,frame,AT);frame.remove();frame=null;open(true);say('That’s your notch now. Go on, use it.')},60)}$('app').textContent=o?'Close Brim':'Open Brim'};
+const edit=o=>{if(o===!win.hidden)return;if(o){closeTimer();if(!frame){frame=el('iframe');frame.title='Brim, the app';win.append(frame)}win.hidden=false;host.edit(true,frame,AT);frame.src=frame.src||'try/index.html';open(true);say('This is Brim. Drag a widget up to the notch.')}else return leave();$('app').textContent=o?'Close Brim':'Open Brim'};
+// Closing keeps the layout. Brim won't save an unfinished widget, so the window stays until it's finished or closed again.
+let leaving=false,warned=false;
+const leave=async()=>{if(leaving)return;leaving=true;let kept=true;try{kept=await frame.contentWindow.__brimSave?.()!==false}catch{kept=false}leaving=false;if(!kept&&!warned){warned=true;say('One widget isn’t finished, and Brim shows what it needs. Close again to leave without saving.');return}
+const lost=!kept;warned=false;setTimeout(()=>{win.hidden=true;host.edit(false,frame,AT);frame.remove();frame=null;open(true);$('app').textContent='Open Brim';say(lost?'Closed without saving. Your notch is as it was.':'That’s your notch now. Go on, use it.')},60)};
 const closeTimer=()=>clearTimeout(timer);
 host.openEditor=()=>innerWidth>900&&edit(true);$('app').onclick=()=>edit(win.hidden);$('hat').onclick=()=>edit(win.hidden);$('shut').onclick=()=>edit(false);
-host.onApply=()=>!win.hidden&&say('Saved to your notch. Close Brim to use it.');
+host.onApply=()=>{warned=false;if(!win.hidden&&!leaving)say('Saved to your notch. Close Brim to use it.')};
 // The four looks, and the starting setups where there is no room for the app.
 const LOOK={glass:'Glass. It takes its color from what’s behind it.',dials:'Dials. Your readings at a glance.',blocks:'Color Blocks. Hard to miss.',classic:'Classic. Everything in one bar.'};
 const marks=()=>{$('looks').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.look===host.look));$('mine').hidden=!host.changed()};

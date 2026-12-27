@@ -17,6 +17,12 @@ await build({
   plugins: [react(), {
     name: 'answered-by-the-page', enforce: 'pre',
     transform(code, id) {
+      // Study and Work start with the app Brim's own setups give them. A visitor's Mac can't be asked for its apps.
+      if (id.endsWith('src/components/Studio/WidgetDrawer.jsx')) {
+        const empty = 'template: sessionButton(name)';
+        if (code.split(empty).length !== 2) throw new Error('WidgetDrawer.jsx no longer has the sessions this build fills in.');
+        return code.replace(empty, "template: sessionButton(name, [name === 'Study' ? 'com.apple.Notes' : 'com.apple.iCal'])");
+      }
       if (!id.endsWith('src/StudioShell.jsx')) return null;
       const check = "location.protocol === 'mtmr-app:'";
       if (code.split(check).length !== 2) throw new Error('StudioShell.jsx no longer has the check this build replaces.');
