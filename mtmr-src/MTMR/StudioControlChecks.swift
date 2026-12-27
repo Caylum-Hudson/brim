@@ -1301,6 +1301,7 @@ enum StudioControlChecks {
         runSimulatorRequestChecks()
         runWeatherCityChecks()
         runWeatherForecastChecks()
+        runWeatherFollowChecks()
         runWeatherBridgeChecks()
         runNotchEscapeChecks()
     }
@@ -1395,6 +1396,20 @@ enum StudioControlChecks {
         print("PASS: /api/simulator accepts all \(values.count) options the editor sends; Dials, Color Blocks, Classic and Liquid Glass each apply, redraw, persist and read back.")
     }
 
+    /// A pop-up that counts as up without ever being put on screen.
+    private final class CheckPopover: NSPopover {
+        var onClose: () -> Void = {}
+        private var closed = false
+        override var isShown: Bool { !closed }
+        override func close() {
+            guard !closed else { return }
+            closed = true
+            onClose()
+            delegate?.popoverDidClose?(Notification(name: NSPopover.didCloseNotification, object: self))
+        }
+        override func performClose(_: Any?) { close() }
+    }
+
     /// Escape, sent as a real key through the open notch's own monitor. The pop-ups stand in
     /// invisible windows far off screen, in the order the app has them: notch first.
     static func runNotchEscapeChecks() {
@@ -1405,6 +1420,10 @@ enum StudioControlChecks {
                     NotchScratchpadBarItem.activePadDefaultsKey, padKey]
         let saved = keys.map { defaults.object(forKey: $0) }
         let originalEnvironment = OpenMeteoWeatherBarItem.environment
+        // Now Playing would otherwise ask a running player for its track as its window opens,
+        // and macOS would put a permission prompt on screen.
+        let keptOffline = NotchNowPlayingPopoverViewController.checksKeepOffline
+        NotchNowPlayingPopoverViewController.checksKeepOffline = true
         let directory = temporaryDirectory("escape-selftest")
         let file = directory.appendingPathComponent("Notes.txt")
         try! Data("Sample".utf8).write(to: file)
@@ -1415,6 +1434,7 @@ enum StudioControlChecks {
             panel.clear()
             panel.close()
             OpenMeteoWeatherBarItem.environment = originalEnvironment
+            NotchNowPlayingPopoverViewController.checksKeepOffline = keptOffline
             for (key, value) in zip(keys, saved) { if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) } }
             AppSettings.clearSessionOverrides()
             try? FileManager.default.removeItem(at: directory)
@@ -1505,13 +1525,51 @@ enum StudioControlChecks {
             precondition(!panel.isNotchOpen, "Then the notch")
         }
 
-        // The forecast takes no keyboard, so Escape closes it along with the notch, and when
-        // it does get the key it closes by itself.
+        /// The same key, as it reaches Brim while another app is in front.
+        func escapeElsewhere(repeating: Bool = false) {
+            panel.handleKeyDown(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                 isARepeat: repeating, keyCode: 53)!, global: true)
+        }
+        /// Puts a pop-up up as a widget does, in a window that stands in for its own.
+        func register(_ controller: NSViewController) -> (CheckPopover, NSWindow) {
+            let popover = CheckPopover()
+            let popUp = window()
+            popUp.contentViewController = controller
+            popUp.orderFront(nil)
+            popover.contentViewController = controller
+            popover.onClose = { finish(popUp) }
+            NotchPopoverRegistry.shared.register(popover, activity: .quickPopover)
+            return (popover, popUp)
+        }
+        func empty() -> NSViewController {
+            let controller = NSViewController()
+            controller.view = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+            return controller
+        }
+        /// Clipboard or Scratchpad, which close themselves, put up as their widgets do.
+        func selfClosing(pad: Bool) -> (NSViewController, CheckPopover, NSWindow) {
+            var close: () -> Void = {}
+            let controller: NSViewController = pad ? NotchScratchpadPopoverViewController(defaultsKey: padKey) : NotchClipboardPopoverViewController(
+                entries: [], plainTextMode: false, isPaused: false, persistPinned: false, ignoredBundleIDsProvider: { [] },
+                onSelect: { _, _ in }, onCopyString: { _ in }, onTogglePin: { _ in }, onTogglePlainText: { _ in },
+                onTogglePause: { _ in }, onTogglePersistPinned: { _ in }, onToggleIgnoredBundleID: { _ in },
+                onClearUnpinned: {}, onClearAll: {}, onRequestClose: { close() })
+            let (popover, popUp) = register(controller)
+            close = { popover.close() }
+            (controller as? NotchScratchpadPopoverViewController)?.hostPopover = popover
+            controller.viewWillAppear()
+            controller.viewDidAppear()
+            return (controller, popover, popUp)
+        }
+        // The pointer is nowhere near, which is when the notch would be in a hurry to close.
+        panel.pointerLocation = { NSPoint(x: -50000, y: -50000) }
+
+        // The forecast takes no keyboard. Escape closes it, then the notch.
         do {
             var stub = WeatherEnvironment()
-            var popUp: NSWindow?
             var keyboardTaken = 0
-            weak var subject: OpenMeteoWeatherBarItem?
+            var shown: [NSWindow] = []
             stub.load = { url, done in
                 done(Data((url.host == "api.open-meteo.com" ? #"{"current":{"temperature_2m":18}}"#
                            : #"{"results":[{"name":"Hamilton","latitude":1,"longitude":2}]}"#).utf8))
@@ -1520,25 +1578,196 @@ enum StudioControlChecks {
             stub.access = { _ in .denied }
             stub.canType = { _ in true }
             stub.takeKeyboard = { _ in keyboardTaken += 1 }
-            stub.present = { popover, _ in popUp = host(popover.contentViewController!) }
-            stub.dismiss = { popover in
-                finish(popUp!)
-                subject?.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover))
+            stub.makePopover = { CheckPopover() }
+            stub.present = { popover, _ in
+                let popUp = host(popover.contentViewController!)
+                shown.append(popUp)
+                (popover as! CheckPopover).onClose = { finish(popUp) }
             }
             OpenMeteoWeatherBarItem.environment = stub
-            openNotch()
             let item = OpenMeteoWeatherBarItem(identifier: .init("check.weather.forecast.escape"), city: "Hamilton",
                                                store: StudioStore(directory: directory))
-            subject = item
             let anchor = window()
             anchor.contentView!.addSubview(item.view)
+            for elsewhere in [false, true] {
+                openNotch()
+                item.callActions(for: .singleTap)
+                precondition(item.forecastView != nil && keyboardTaken == 0 && !OpenMeteoWeatherBarItem.isEnteringCity)
+                precondition(!(shown.last!.firstResponder is NSText) && !(shown.last!.firstResponder is NSControl), "It takes no focus")
+                if elsewhere { escapeElsewhere() } else { escape(shown.last!) }
+                precondition(item.popover == nil && item.forecastView == nil && panel.isNotchOpen, "First Escape closes only the forecast")
+                precondition(panel.scheduledCollapseDeadline.map { $0 - CFAbsoluteTimeGetCurrent() > 1 } == true,
+                             "The notch waits for another press")
+                if elsewhere { escapeElsewhere(repeating: true) }
+                precondition(panel.isNotchOpen, "A held key is one press")
+                if elsewhere { escapeElsewhere() } else { escape(panel) }
+                precondition(!panel.isNotchOpen, "Then the notch")
+            }
+            openNotch()
             item.callActions(for: .singleTap)
-            precondition(item.forecastView != nil && keyboardTaken == 0 && !OpenMeteoWeatherBarItem.isEnteringCity)
-            precondition(!(popUp!.firstResponder is NSText) && !(popUp!.firstResponder is NSControl), "It takes no focus")
-            escape(popUp!)
-            precondition(!panel.isNotchOpen, "Escape is not swallowed")
             item.forecastView!.cancelOperation(nil)
-            precondition(item.popover == nil && item.forecastView == nil)
+            precondition(item.popover == nil && item.forecastView == nil && panel.isNotchOpen)
+        }
+
+        // Every kind of pop-up: one Escape for it, the next for the notch, wherever the key goes.
+        do {
+            var seen = Set<String>()
+            let pads = [NotchScratchpadBarItem.padDefaultsKey(for: 0)]
+            let text = pads.map { defaults.object(forKey: $0) }
+            defer { for (key, value) in zip(pads, text) { defaults.set(value, forKey: key) } }
+            let names = ["app-mixer-typical", "audio-typical", "battery-typical", "now-playing-typical", "meeting-typical", "keep-awake-off",
+                         "cpu-guard-typical", "recent-typical", "clipboard-typical", "scratchpad-empty", "color-typical", "convert-empty",
+                         "mirror-starting", "shelf-text", "weather-empty", "weather-forecast"]
+            for sample in NotchPopoverChecks.samples() where names.contains(sample.name) {
+                for route in ["the notch's window", "the pop-up's window", "another app"] {
+                    openNotch()
+                    // A sample's own buttons do nothing, so the two that close themselves are made to work.
+                    let controller: NSViewController, popover: CheckPopover, popUp: NSWindow
+                    if ["clipboard-typical", "scratchpad-empty"].contains(sample.name) {
+                        (controller, popover, popUp) = selfClosing(pad: sample.name == "scratchpad-empty")
+                    } else {
+                        controller = sample.make()
+                        (popover, popUp) = register(controller)
+                    }
+                    // Typing in a pop-up is checked below.
+                    popUp.makeFirstResponder(nil)
+                    func press() {
+                        switch route {
+                        case "another app": escapeElsewhere()
+                        case "the pop-up's window" where popover.isShown: escape(popUp)
+                        default: escape(panel)
+                        }
+                    }
+                    press()
+                    precondition(!popover.isShown && panel.isNotchOpen, "\(sample.name), \(route): first Escape closes only the pop-up")
+                    press()
+                    precondition(!panel.isNotchOpen, "\(sample.name), \(route): then the notch")
+                    controller.viewWillDisappear()
+                }
+                seen.insert(sample.name)
+            }
+            precondition(seen.count == names.count, "Missing: \(Set(names).subtracting(seen))")
+        }
+
+        // Clipboard and Scratchpad close themselves while being typed in, and the notch still
+        // waits, whether it hears the key first or their own monitor does.
+        for (pad, unheard) in [(false, false), (false, true), (true, false), (true, true)] {
+            openNotch()
+            let (controller, popover, popUp) = selfClosing(pad: pad)
+            let field: NSView? = pad ? find(NSTextView.self, in: controller.view, where: \.isEditable) : find(NSSearchField.self, in: controller.view)
+            precondition(popUp.makeFirstResponder(field!))
+            // Without the notch's monitors, only the pop-up's own hears the key.
+            if unheard { panel.removeAllMonitors() }
+            escape(popUp)
+            let name = "\(pad ? "Scratchpad" : "Clipboard")\(unheard ? ", its own monitor first" : "")"
+            precondition(!popover.isShown && panel.isNotchOpen, name)
+            precondition(panel.scheduledCollapseDeadline.map { $0 - CFAbsoluteTimeGetCurrent() > 1 } == true, "\(name): the notch waits")
+            controller.viewWillDisappear()
+            escapeElsewhere()
+            precondition(!panel.isNotchOpen)
+        }
+
+        // What is open inside a pop-up goes first: typed text, a list, a new name.
+        for elsewhere in [false, true] {
+            openNotch()
+            let convert = QuickConvertPopoverViewController()
+            let (popover, popUp) = register(convert)
+            convert.hostPopover = popover
+            let field = find(NSSearchField.self, in: convert.view)!
+            field.stringValue = "72F to C"
+            func press(_ window: NSWindow) {
+                if elsewhere { return escapeElsewhere() }
+                precondition(popUp.makeFirstResponder(field) || !popover.isShown)
+                escape(window, typing: true)
+            }
+            press(popUp)
+            precondition(field.stringValue.isEmpty && popover.isShown && panel.isNotchOpen, "First Escape clears what was typed")
+            press(popUp)
+            precondition(!popover.isShown && panel.isNotchOpen, "Then the pop-up")
+            if elsewhere { escapeElsewhere() } else { escape(panel) }
+            precondition(!panel.isNotchOpen)
+        }
+        do {
+            openNotch()
+            let shelf = NotchShelfQuickLookPopoverVC(item: .file(id: UUID(), url: file, icon: NSImage(named: NSImage.applicationIconName)!, displayName: "Notes.txt"),
+                                                     initialMode: .rename, onCopy: {}, onAirDrop: {}, onRemove: {}, onDismiss: {})
+            let (popover, popUp) = register(shelf)
+            shelf.viewWillAppear()
+            shelf.viewDidAppear()
+            let field = find(FirstMouseTextField.self, in: shelf.view) { !$0.isHidden }
+                ?? { preconditionFailure("The shelf did not start renaming") }()
+            escapeElsewhere()
+            precondition(field.isHidden && popover.isShown && panel.isNotchOpen, "First Escape ends the rename")
+            escapeElsewhere()
+            precondition(!popover.isShown && panel.isNotchOpen)
+            escapeElsewhere()
+            precondition(!panel.isNotchOpen)
+            finish(popUp)
+        }
+
+        // What keeps Escape to itself: an approval, a menu, the color sampler.
+        do {
+            openNotch()
+            let (popover, popUp) = register(empty())
+            NotchApprovalHold.begin()
+            escape(popUp)
+            escapeElsewhere()
+            NotchApprovalHold.end()
+            precondition(popover.isShown && panel.isNotchOpen, "Nothing during an approval")
+
+            NotchColorPickerBarItem.isSamplingScreen = true
+            escape(popUp)
+            escapeElsewhere()
+            NotchColorPickerBarItem.isSamplingScreen = false
+            precondition(popover.isShown && panel.isNotchOpen, "The sampler's key")
+
+            var tracked = false
+            let timer = Timer(timeInterval: 0.01, repeats: false) { _ in
+                escapeElsewhere()
+                tracked = true
+            }
+            RunLoop.current.add(timer, forMode: .eventTracking)
+            for _ in 0..<100 where !tracked { _ = RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.02)) }
+            precondition(tracked && popover.isShown && panel.isNotchOpen, "A menu closes itself first")
+            popover.close()
+        }
+
+        // Studio holding the notch open, and a pinned notch.
+        do {
+            openNotch()
+            panel.setStudioKeepOpen(true)
+            let (popover, popUp) = register(empty())
+            escape(popUp)
+            precondition(!popover.isShown && panel.isNotchOpen, "A pop-up may close")
+            escape(panel)
+            escapeElsewhere()
+            precondition(panel.isNotchOpen, "The notch stays while Studio holds it")
+            panel.setStudioKeepOpen(false)
+
+            openNotch()
+            panel.perform(Selector(("handleTogglePinNotification")))
+            precondition(panel.isPinned)
+            let (pinned, pinnedPopUp) = register(empty())
+            escape(pinnedPopUp)
+            precondition(!pinned.isShown && panel.isNotchOpen)
+            escape(panel)
+            precondition(!panel.isNotchOpen, "A pinned notch still closes on Escape, as before")
+            panel.perform(Selector(("handleTogglePinNotification")))
+            panel.collapseNotch(animated: false)
+            precondition(!panel.isPinned)
+        }
+
+        // A pop-up that never registered hangs from the notch all the same.
+        do {
+            openNotch()
+            let child = window()
+            child.alphaValue = 0
+            panel.addChildWindow(child, ordered: .above)
+            escape(panel)
+            precondition(!child.isVisible && panel.isNotchOpen, "First Escape closes it")
+            escape(panel)
+            precondition(!panel.isNotchOpen)
+            panel.removeChildWindow(child)
         }
 
         // Clipboard closes itself once its search field is being typed in.
@@ -1596,17 +1825,7 @@ enum StudioControlChecks {
             finish(popUp)
         }
 
-        // Quick Convert has no Escape of its own in the notch, so it closes with the notch as before.
-        do {
-            openNotch()
-            let convert = QuickConvertPopoverViewController()
-            let popUp = host(convert)
-            precondition(popUp.makeFirstResponder(find(NSSearchField.self, in: convert.view)!))
-            escape(popUp)
-            precondition(!panel.isNotchOpen)
-            finish(popUp)
-        }
-        print("PASS: Escape closes the city list, the weather pop-up, then the notch; Clipboard, Scratchpad and shelf renaming take it while typing; Quick Convert behaves as before.")
+        print("PASS: Escape closes one thing at a time, for every kind of pop-up and from another app: typed text, a list or a rename, then the pop-up, then the notch; approvals, menus, the color sampler, Studio and a pinned notch behave.")
     }
 
     static func runWeatherCityChecks() {
@@ -2223,7 +2442,7 @@ enum StudioControlChecks {
         for (code, day, night) in [(0, "sun.max.fill", "moon.stars.fill"), (1, "cloud.sun.fill", "cloud.moon.fill"), (2, "cloud.sun.fill", "cloud.moon.fill"),
                                    (3, "cloud.sun.fill", "cloud.moon.fill"), (45, "cloud.fog.fill", "cloud.fog.fill"), (61, "cloud.rain.fill", "cloud.rain.fill"),
                                    (71, "snowflake", "snowflake"), (95, "cloud.bolt.rain.fill", "cloud.bolt.rain.fill")] {
-            precondition(OpenMeteoWeatherBarItem.symbolName(forWMOCode: code) == day
+            precondition(OpenMeteoWeatherBarItem.symbolName(forWMOCode: code, night: false) == day
                          && OpenMeteoWeatherBarItem.symbolName(forWMOCode: code, night: true) == night, "\(code)")
             precondition([day, night].allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }, "\(code)")
         }
@@ -2235,6 +2454,23 @@ enum StudioControlChecks {
                 $0["current"] = ["temperature_2m": 18.2, "weather_code": 0, "is_day": isDay as Any? ?? NSNull()]
             })!
             precondition(!forecast.isNight && forecast.ahead(sunday).count == 6 && !forecast.ahead(sunday).contains { $0.isNight }, "\(String(describing: isDay))")
+        }
+        /// Whether the widget, and what the notch draws for it, have this symbol.
+        func shows(_ item: OpenMeteoWeatherBarItem, _ name: String) -> Bool {
+            let expected = NSImage(systemSymbolName: name, accessibilityDescription: nil)!
+                .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))!.tiffRepresentation
+            return item.image?.tiffRepresentation == expected && item.notchReadout.image === item.image
+        }
+        // The widget's symbol follows the same rule, and a reading that doesn't say is taken for day.
+        for (isDay, expected): (Any?, String) in [(1, "sun.max.fill"), (0, "moon.stars.fill"), (nil, "sun.max.fill"), ("0", "sun.max.fill")] {
+            forecasts = []
+            let item = make(city: "Auckland")
+            forecasts.last!.answer(weatherReply(now) {
+                var current: [String: Any] = ["temperature_2m": 18.2, "weather_code": 0]
+                current["is_day"] = isDay
+                $0["current"] = current
+            })
+            precondition(shows(item, expected), "\(String(describing: isDay))")
         }
         // Half past two in the afternoon there, then eleven at night.
         let afternoon = ISO8601DateFormatter().date(from: "2026-12-27T01:30:00Z")!
@@ -2252,6 +2488,7 @@ enum StudioControlChecks {
             click(item)
             let page = item.forecastView!.page
             precondition(page.now?.symbol == current && page.columns.map(\.symbol) == hours, "\(name): \(page.now?.symbol ?? "") \(page.columns.map(\.symbol))")
+            precondition(shows(item, current), "\(name): the notch has the pop-up's sky")
             render(item, name)
             click(item)
         }
@@ -2331,6 +2568,181 @@ enum StudioControlChecks {
             precondition(lookups.count == 3, "A lookup that failed is tried again")
         }
         print("PASS: the weather forecast pop-up shows the place, now, the day's range and six hours on the place's clock in all four looks, loads, fails and retries, survives bad data, and names this Mac's place.")
+    }
+
+    /// With no city set, a refresh that is due anyway finds this Mac again first.
+    static func runWeatherFollowChecks() {
+        _ = NSApplication.shared
+        let directory = temporaryDirectory("follow-selftest")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = OpenMeteoWeatherBarItem.environment
+        defer {
+            OpenMeteoWeatherBarItem.environment = original
+            OpenMeteoWeatherBarItem.checksForgetPlace()
+        }
+        let auckland = CLLocation(latitude: -36.85, longitude: 174.76), nextStreet = CLLocation(latitude: -36.86, longitude: 174.76)
+        let hamilton = CLLocation(latitude: -37.78, longitude: 175.28), wellington = CLLocation(latitude: -41.29, longitude: 174.78)
+        let dunedin = CLLocation(latitude: -45.87, longitude: 170.50)
+        var now = Date(timeIntervalSince1970: 1_798_300_000)
+        var visible = true
+        var access = WeatherLocationAccess.allowed
+        var asked = 0, located = 0
+        var requests: [(latitude: Double, answer: (Data?) -> Void)] = []
+        var lookups: [(String?) -> Void] = []
+        var stub = WeatherEnvironment()
+        stub.load = { url, done in
+            guard url.host == "api.open-meteo.com" else {
+                done(Data(#"{"results":[{"name":"Paris","latitude":48.85,"longitude":2.35}]}"#.utf8))
+                return {}
+            }
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            requests.append((Double(query?.first { $0.name == "latitude" }?.value ?? "")!, done))
+            return {}
+        }
+        stub.after = { _, _ in {} }
+        stub.now = { now }
+        stub.visible = { visible }
+        stub.access = { _ in access }
+        stub.askForAccess = { _ in asked += 1 }
+        stub.locate = { _ in located += 1 }
+        stub.placeName = { _, done in lookups.append(done); return {} }
+        stub.canType = { _ in true }
+        stub.takeKeyboard = { _ in }
+        stub.present = { _, _ in }
+        stub.dismiss = { popover in popover.delegate?.popoverDidClose?(Notification(name: NSPopover.didCloseNotification, object: popover)) }
+        OpenMeteoWeatherBarItem.environment = stub
+        OpenMeteoWeatherBarItem.checksForgetPlace()
+
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 200, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        func answer(_ index: Int, _ temperature: Double) { requests[index].answer(weatherReply(now, temperature: temperature)) }
+        func fix(_ location: CLLocation) { WeatherPlaceRequest.shared.locationManager(CLLocationManager(), didUpdateLocations: [location]) }
+        func noFix() { WeatherPlaceRequest.shared.locationManager(CLLocationManager(), didFailWithError: NSError(domain: kCLErrorDomain, code: 0)) }
+        /// A widget with no city that has found this Mac in Auckland and shown its weather.
+        func follower() -> OpenMeteoWeatherBarItem {
+            let item = OpenMeteoWeatherBarItem(identifier: .init("check.follow.\(UUID().uuidString)"), store: StudioStore(directory: directory))
+            window.contentView!.addSubview(item.view)
+            item.useLocation(latitude: auckland.coordinate.latitude, longitude: auckland.coordinate.longitude)
+            answer(requests.count - 1, 18)
+            lookups.last?("Auckland")
+            precondition(item.view.toolTip == "Auckland: 18°C", item.view.toolTip ?? "")
+            (requests, lookups, located) = ([], [], 0)
+            return item
+        }
+        func shows(_ item: OpenMeteoWeatherBarItem, _ text: String) -> Bool {
+            let parts = text.components(separatedBy: ": ")
+            return item.view.toolTip == text && item.title == parts[1] && item.view.accessibilityLabel() == "Weather in \(text)"
+                && item.notchReadout.detail == text
+        }
+
+        do {
+            let item = follower()
+            now += 100
+            item.timerFired()
+            precondition(located == 0 && requests.map(\.latitude) == [auckland.coordinate.latitude], "A recent fix will do")
+            answer(0, 19)
+
+            now += 900
+            visible = false
+            item.timerFired()
+            item.authorizationChanged()
+            precondition(located == 0, "Nothing looks for this Mac while the notch is closed")
+            (requests, visible) = ([], true)
+
+            item.timerFired()
+            precondition(located == 1 && requests.isEmpty && shows(item, "Auckland: 19°C"), "The old reading stays meanwhile")
+            item.timerFired()
+            precondition(located == 1, "One request at a time")
+            fix(nextStreet)
+            precondition(requests.map(\.latitude) == [auckland.coordinate.latitude] && lookups.isEmpty, "The next street is no move")
+            answer(0, 20)
+
+            // The weather arrives first, then the name.
+            now += 900
+            item.timerFired()
+            fix(hamilton)
+            precondition(located == 2 && requests.count == 2 && requests[1].latitude == hamilton.coordinate.latitude && lookups.count == 1)
+            answer(1, 21)
+            precondition(shows(item, "Auckland: 20°C"), "Never the new weather under the old name")
+            lookups[0]("Hamilton")
+            precondition(shows(item, "Hamilton: 21°C"), item.view.toolTip ?? "")
+
+            // A click on old data, and this time the name arrives first.
+            now += 900
+            item.callActions(for: .singleTap)
+            let popUp = item.forecastView!
+            precondition(located == 3 && requests.count == 2 && popUp.page.place == "Hamilton" && popUp.page.now?.temperature == "21°C"
+                         && popUp.status == nil, "The pop-up opens with what there is")
+            fix(wellington)
+            lookups[1]("Wellington")
+            precondition(popUp.page.place == "Hamilton" && shows(item, "Hamilton: 21°C"), "Never the new name on the old weather")
+            answer(2, 12)
+            precondition(popUp.page.place == "Wellington" && popUp.page.now?.temperature == "12°C" && shows(item, "Wellington: 12°C"))
+            item.callActions(for: .singleTap)
+
+            now += 900
+            item.timerFired()
+            noFix()
+            precondition(located == 4 && requests.count == 4 && requests[3].latitude == wellington.coordinate.latitude, "The last known place")
+            answer(3, 13)
+
+            // The new place's weather doesn't arrive: the old one stays whole, and the next refresh tries again.
+            now += 900
+            item.timerFired()
+            fix(dunedin)
+            lookups[2]("Dunedin")
+            requests[4].answer(nil)
+            precondition(shows(item, "Wellington: 13°C"))
+            now += 300
+            item.timerFired()
+            precondition(located == 5 && requests[5].latitude == dunedin.coordinate.latitude, "The fix is still good")
+            answer(5, 9)
+            precondition(shows(item, "Dunedin: 9°C"), item.view.toolTip ?? "")
+
+            for refused in [WeatherLocationAccess.off, .denied, .notAsked] {
+                access = refused
+                now += 900
+                item.timerFired()
+                precondition(located == 5 && asked == 0 && requests.last!.latitude == dunedin.coordinate.latitude, "\(refused): never asked")
+                answer(requests.count - 1, 9)
+            }
+            access = .allowed
+
+            // The notch opening on a stale reading.
+            now += 900
+            NotificationCenter.default.post(name: BrimActivityGate.didBecomeActiveNotification, object: nil)
+            precondition(located == 6, "Opening looks again")
+
+            // A city typed while that request is out stays.
+            item.callActions(for: .longTap)
+            item.cityView!.onSubmit("Paris")
+            answer(requests.count - 1, 15)
+            precondition(shows(item, "Paris: 15°C") && item.popover == nil, item.view.toolTip ?? "")
+            let count = requests.count
+            fix(hamilton)
+            precondition(requests.count == count && shows(item, "Paris: 15°C"))
+            now += 900
+            item.timerFired()
+            precondition(located == 6 && requests.last!.latitude == 48.85, "A chosen city never moves")
+        }
+
+        // Two widgets share one request and one name.
+        OpenMeteoWeatherBarItem.checksForgetPlace()
+        do {
+            let one = follower()
+            let two = follower()
+            now += 900
+            one.timerFired()
+            two.timerFired()
+            precondition(located == 1, "One lookup for both: \(located)")
+            fix(hamilton)
+            precondition(requests.map(\.latitude) == [hamilton.coordinate.latitude, hamilton.coordinate.latitude] && lookups.count == 1)
+            answer(0, 21)
+            answer(1, 21)
+            lookups[0]("Hamilton")
+            precondition(shows(one, "Hamilton: 21°C") && shows(two, "Hamilton: 21°C"))
+        }
+        print("PASS: weather with no city follows this Mac on refreshes that are due: moved, not moved, failed, refused, closed, a city chosen meanwhile and two widgets; a place's name and weather change together.")
     }
 
     static func runWeatherBridgeChecks() {

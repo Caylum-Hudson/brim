@@ -545,12 +545,20 @@ enum NotchApprovalHold {
 }
 
 /// A pop-up's content that closes itself, or what it is showing, on Escape. Only these are
-/// given the key while typing; any other pop-up is closed along with the notch.
-protocol NotchEscapeHandling: NSViewController {}
+/// given the key while typing; the notch closes any other pop-up.
+protocol NotchEscapeHandling: NSViewController {
+    /// Closes a list or an edit that is open inside the pop-up. False means there is none,
+    /// so the pop-up itself is next.
+    func closeInnerStep() -> Bool
+}
+extension NotchEscapeHandling {
+    func closeInnerStep() -> Bool { false }
+}
 extension NotchClipboardPopoverViewController: NotchEscapeHandling {}
 extension NotchScratchpadPopoverViewController: NotchEscapeHandling {}
 extension NotchShelfQuickLookPopoverVC: NotchEscapeHandling {}
 extension WeatherCityViewController: NotchEscapeHandling {}
+extension QuickConvertPopoverViewController: NotchEscapeHandling {}
 
 /// Host the controller's real item views in a panel that cannot steal keyboard focus.
 /// Supports both Bottom Floating Bar mode and 120fps Notch / Dynamic Island Drop-Down mode.
@@ -647,6 +655,8 @@ final class StudioSimulator: NSPanel {
     private var localMouseUpMonitor: Any?
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
+    /// The window of the pop-up Escape last closed, which may still be fading out.
+    private weak var escapedPopUpWindow: NSWindow?
     private var lastObservedDragChangeCount: Int = NSPasteboard(name: .drag).changeCount
     private var activeFileDragChangeCount: Int?
     private var approvalGraceUntil: CFAbsoluteTime = 0
@@ -1366,25 +1376,83 @@ final class StudioSimulator: NSPanel {
                 return event
             }
         }
+        // A key goes to one of these: the first only sees what other apps are sent.
         if globalKeyMonitor == nil {
             globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, self.isNotchMode, self.isNotchOpen else { return }
-                if event.keyCode == UInt16(kVK_Escape) && !self.shouldKeepOpenForApproval {
-                    self.collapseNotch(animated: true)
-                }
+                self?.handleKeyDown(event, global: true)
             }
         }
         if localKeyMonitor == nil {
             localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, self.isNotchMode, self.isNotchOpen else { return event }
-                if event.keyCode == UInt16(kVK_Escape) && !self.heldOpenForStudio && !self.shouldKeepOpenForApproval
-                    && !Self.popUpTakesEscape(event.window) {
-                    self.collapseNotch(animated: true)
-                    return nil
-                }
-                return event
+                guard let self else { return event }
+                return self.handleKeyDown(event, global: false)
             }
         }
+    }
+
+    /// Escape closes one thing at a time: a drag, what is open inside a pop-up, the pop-up,
+    /// then the notch. Returns nil once the key has been used here.
+    @discardableResult
+    func handleKeyDown(_ event: NSEvent, global: Bool) -> NSEvent? {
+        guard isNotchMode, isNotchOpen, event.keyCode == UInt16(kVK_Escape) else { return event }
+        // A key held down is still one press.
+        if event.isARepeat { return nil }
+        // A menu, the color sampler and an approval each take the key themselves.
+        if RunLoop.current.currentMode == .eventTracking || NotchColorPickerBarItem.isSamplingScreen
+            || shouldKeepOpenForApproval { return event }
+        if isCarrying {
+            // The carry's own monitor sees the keys Brim is sent.
+            if global { cancelCarryForEscape() }
+            return event
+        }
+        if !global && Self.popUpTakesEscape(event.window) {
+            holdAfterEscape()
+            return event
+        }
+        if closeOnePopUpStep() {
+            holdAfterEscape()
+            return nil
+        }
+        guard !heldOpenForStudio else { return event }
+        collapseNotch(animated: true)
+        return nil
+    }
+
+    private func closeOnePopUpStep() -> Bool {
+        let registry = NotchPopoverRegistry.shared
+        if let popover = registry.topShownPopover {
+            if (popover.contentViewController as? NotchEscapeHandling)?.closeInnerStep() == true { return true }
+            escapedPopUpWindow = popover.contentViewController?.view.window
+            registry.close(popover)
+            return true
+        }
+        // A pop-up that never registered still hangs from the notch.
+        guard let window = childWindows?.last(where: { $0.isVisible && $0 !== escapedPopUpWindow }) else { return false }
+        escapedPopUpWindow = window
+        window.close()
+        return true
+    }
+
+    /// The pointer may be anywhere, so the notch waits long enough for a second press.
+    private func holdAfterEscape() {
+        minimumCollapseDeadline = max(minimumCollapseDeadline,
+                                      CFAbsoluteTimeGetCurrent() + NotchActivityKind.quickPopover.collapseDelay)
+        reevaluateAutoCollapse(for: pointerLocation())
+    }
+
+    /// Clipboard and Scratchpad watch for Escape themselves, and AppKit doesn't say which monitor
+    /// hears it first. When theirs does, the notch never sees the key, so they say so here.
+    static func popUpUsedEscape() {
+        for notch in NSApp.windows.compactMap({ $0 as? StudioSimulator }) where notch.isNotchMode && notch.isNotchOpen {
+            notch.holdAfterEscape()
+        }
+    }
+
+    private func cancelCarryForEscape() {
+        guard let id = carry?.id else { return }
+        cancelCarry()
+        // Studio has to know which one is outlined now, or Delete would reach another.
+        onStudioNotchEvent?(["type": "pick", "studioId": id])
     }
 
     /// Whether a pop-up is being typed in and knows what to do with Escape. This monitor may see
@@ -1611,9 +1679,7 @@ final class StudioSimulator: NSPanel {
         carry?.target = origin
         carry?.escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53, self?.isCarrying == true else { return event }
-            self?.cancelCarry()
-            // Studio has to know which one is outlined now, or Delete would reach another.
-            self?.onStudioNotchEvent?(["type": "pick", "studioId": drag.studioId])
+            self?.cancelCarryForEscape()
             return nil
         }
         startEdgeScroll()

@@ -4182,7 +4182,16 @@ final class KeepAwakePopoverViewController: NSViewController {
     private let onPick: (Int?) -> Void
     private let onToggleLowBattery: (Bool) -> Void
     private let onSelectWatchedApp: (String?) -> Void
-    private var appPickerItems: [(title: String, bundleID: String?)] = []
+    /// The apps that can be picked, in the order they are listed.
+    static var runningApps: () -> [(name: String, bundleID: String)] = {
+        NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app in
+                guard let bundleID = app.bundleIdentifier, let name = app.localizedName, !name.isEmpty else { return nil }
+                return (name: name, bundleID: bundleID)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
 
     private var showMore: NotchShowMore!
     private let optionsCard = NotchPopoverStyle.makeCardContainer(cornerRadius: NotchPopoverStyle.controlRadius)
@@ -4383,28 +4392,24 @@ final class KeepAwakePopoverViewController: NSViewController {
         appPopup.action = #selector(pickWatchedApp(_:))
         appPopup.translatesAutoresizingMaskIntoConstraints = false
 
-        var items: [(title: String, bundleID: String?)] = [("Off", nil)]
-        let running = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil && !($0.localizedName ?? "").isEmpty }
-            .sorted { ($0.localizedName ?? "").localizedCaseInsensitiveCompare($1.localizedName ?? "") == .orderedAscending }
+        var apps: [(name: String, bundleID: String)] = []
         var seenBID = Set<String>()
-        for app in running {
-            guard let bid = app.bundleIdentifier, let name = app.localizedName, seenBID.insert(bid).inserted else { continue }
-            items.append((name, bid))
-        }
-        if let saved = watchedAppBundleID, !seenBID.contains(saved) {
-            items.append((saved, saved))
-        }
-        appPickerItems = items
+        for app in Self.runningApps() where seenBID.insert(app.bundleID).inserted { apps.append(app) }
+        // One that isn't running is listed by what it was saved under.
+        if let saved = watchedAppBundleID, !seenBID.contains(saved) { apps.append((saved, saved)) }
+
+        // Items go straight into the menu, which keeps two of one name. Each carries its own app.
+        let names = Dictionary((["Off"] + apps.map(\.name)).map { ($0, 1) }, uniquingKeysWith: +)
         appPopup.removeAllItems()
-        for entry in items {
-            appPopup.addItem(withTitle: entry.title)
+        appPopup.menu?.addItem(NSMenuItem(title: "Off", action: nil, keyEquivalent: ""))
+        for app in apps {
+            let title = names[app.name, default: 0] > 1 ? "\(app.name) (\(app.bundleID))" : app.name
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.representedObject = app.bundleID
+            appPopup.menu?.addItem(item)
         }
-        if let saved = watchedAppBundleID, let idx = items.firstIndex(where: { $0.bundleID == saved }) {
-            appPopup.selectItem(at: idx)
-        } else {
-            appPopup.selectItem(at: 0)
-        }
+        let saved = appPopup.itemArray.firstIndex { $0.representedObject as? String == watchedAppBundleID }
+        appPopup.selectItem(at: watchedAppBundleID == nil ? 0 : saved ?? 0)
         // A running app's long name is cut at its tail instead of widening the pop-up.
         appPopup.cell?.lineBreakMode = .byTruncatingTail
         appPopup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -4523,9 +4528,7 @@ final class KeepAwakePopoverViewController: NSViewController {
         onToggleLowBattery(stopAtLowBattery)
     }
     @objc private func pickWatchedApp(_ sender: NSPopUpButton) {
-        let idx = sender.indexOfSelectedItem
-        guard appPickerItems.indices.contains(idx) else { return }
-        watchedAppBundleID = appPickerItems[idx].bundleID
+        watchedAppBundleID = sender.selectedItem?.representedObject as? String
         sender.toolTip = sender.titleOfSelectedItem
         showMore.refresh()
         onSelectWatchedApp(watchedAppBundleID)

@@ -712,6 +712,7 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
             guard let self, let win = self.view.window, event.window === win else { return event }
             if event.keyCode == 53 { // ESC
                 self.persistNow()
+                StudioSimulator.popUpUsedEscape()
                 self.hostPopover?.performClose(nil)
                 return nil
             }
@@ -2613,6 +2614,7 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
             if event.keyCode == 53 { // ESC
+                StudioSimulator.popUpUsedEscape()
                 self.onRequestClose()
                 return nil
             }

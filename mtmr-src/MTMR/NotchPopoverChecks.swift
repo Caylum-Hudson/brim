@@ -99,6 +99,7 @@ enum NotchPopoverChecks {
         checkQuietRows()
         checkWidths()
         checkLongNames()
+        checkSameNamedApps()
         writeSheet(rendered, to: folder.appendingPathComponent("sheet.png"))
         precondition(problems.isEmpty, "Pop-up layout: " + problems.joined(separator: "\n"))
         print("PASS: \(rendered.count) pop-up states fit 1280×800, 1440×900 and 1512×982 from either end of the notch, clip nothing, and keep every control behind Show More.")
@@ -274,19 +275,10 @@ enum NotchPopoverChecks {
                                                onToggleLowBattery: { _ in }, onSelectWatchedApp: { _ in })
             }),
         ]
-        /// With what Show More hides on show, and the name picked in any app menu.
-        func unfold(_ controller: NSViewController, _ name: String) {
-            _ = controller.view
-            showMore(in: controller.view)?.button.performClick(nil)
-            // Two running apps with one name share a menu item, which can leave the saved app unpicked here.
-            for case let menu as NSPopUpButton in descendants(controller.view) where menu.titleOfSelectedItem != name && menu.itemTitles.contains(name) {
-                menu.selectItem(withTitle: name)
-                menu.sendAction(menu.action, to: menu.target)
-            }
-        }
         /// Sized as a pop-up sizes itself, and what shows that name.
         func laid(_ controller: NSViewController, _ name: String) -> (size: NSSize, named: [NSView], root: NSView) {
-            unfold(controller, name)
+            _ = controller.view
+            showMore(in: controller.view)?.button.performClick(nil)
             let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 10, height: 10), styleMask: [.borderless], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
             window.contentViewController = controller
@@ -318,13 +310,57 @@ enum NotchPopoverChecks {
                 if chosen == .dials, let pictures = ProcessInfo.processInfo.environment["BRIM_WEATHER_RENDER"] {
                     NotchShowMore.checksForgetChoices()
                     let controller = make(long)
-                    unfold(controller, long)
+                    _ = controller.view
+                    showMore(in: controller.view)?.button.performClick(nil)
                     let file = "long-\(popUp.lowercased().replacingOccurrences(of: " ", with: "-")).png"
                     try! draw(controller).0.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: pictures).appendingPathComponent(file))
                 }
             }
         }
         NotchShowMore.checksForgetChoices()
+    }
+
+    /// Two apps of one name keep a line each, and every line picks its own app.
+    private static func checkSameNamedApps() {
+        let running = KeepAwakePopoverViewController.runningApps
+        defer {
+            KeepAwakePopoverViewController.runningApps = running
+            NotchShowMore.checksForgetChoices()
+        }
+        KeepAwakePopoverViewController.runningApps = {
+            [("Editor", "example.editor"), ("Off", "example.off"), ("Player", "example.one"), ("Player", "example.two")]
+        }
+        var picked: [String?] = []
+        func open(_ saved: String?) -> (NSViewController, NSPopUpButton) {
+            NotchShowMore.checksForgetChoices()
+            let controller = KeepAwakePopoverViewController(isActive: false, activeDurationMinutes: nil, expiresAt: nil, stopAtLowBattery: false,
+                                                            watchedAppBundleID: saved, statusMessage: nil, onPick: { _ in },
+                                                            onToggleLowBattery: { _ in }, onSelectWatchedApp: { picked.append($0) })
+            _ = controller.view
+            showMore(in: controller.view)?.button.performClick(nil)
+            return (controller, descendants(controller.view).compactMap { $0 as? NSPopUpButton }.first!)
+        }
+        let apps: [String?] = [nil, "example.editor", "example.off", "example.one", "example.two"]
+        let lines = ["Off", "Editor", "Off (example.off)", "Player (example.one)", "Player (example.two)"]
+        for (index, saved) in apps.enumerated() {
+            let (controller, menu) = open(saved)
+            precondition(menu.itemTitles == lines, "\(menu.itemTitles)")
+            precondition(menu.indexOfSelectedItem == index && menu.toolTip == lines[index], "\(saved ?? "Off"): \(menu.indexOfSelectedItem)")
+            withExtendedLifetime(controller) {}
+        }
+        let (controller, menu) = open(nil)
+        for (index, app) in apps.enumerated() {
+            menu.selectItem(at: index)
+            menu.sendAction(menu.action, to: menu.target)
+            precondition(picked.count == index + 1 && picked[index] == app && menu.toolTip == lines[index], "\(index): \(picked)")
+        }
+        withExtendedLifetime(controller) {}
+        // A saved app that isn't running is still listed, and still the one picked.
+        let (away, list) = open("example.gone")
+        precondition(list.itemTitles == lines + ["example.gone"] && list.titleOfSelectedItem == "example.gone" && list.toolTip == "example.gone")
+        list.sendAction(list.action, to: list.target)
+        precondition(picked.last == "example.gone")
+        withExtendedLifetime(away) {}
     }
 
     // MARK: - Samples

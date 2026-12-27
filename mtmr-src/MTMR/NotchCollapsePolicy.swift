@@ -275,6 +275,22 @@ final class NotchPopoverRegistry {
         }.max()
     }
 
+    /// The pop-up opened last that is still up.
+    var topShownPopover: NSPopover? {
+        dispatchPrecondition(condition: .onQueue(.main))
+        pruneDeadReferences()
+        return entries.reversed().compactMap(\.popover).first(where: \.isShown)
+    }
+
+    /// Closes one pop-up, which no longer counts from this moment, even while it fades.
+    func close(_ popover: NSPopover) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        entries.removeAll { $0.popover == nil || $0.popover === popover }
+        lastTypingAt = nil
+        popover.close()
+        postDidChangeAsync()
+    }
+
     var hasShownPopover: Bool {
         dispatchPrecondition(condition: .onQueue(.main))
         pruneDeadReferences()

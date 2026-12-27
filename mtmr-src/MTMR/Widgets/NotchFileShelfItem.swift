@@ -3938,6 +3938,12 @@ final class NotchShelfQuickLookPopoverVC: NSViewController, NSTextFieldDelegate 
         NotchPopoverRegistry.shared.recordTypingActivity()
     }
 
+    func closeInnerStep() -> Bool {
+        guard isRenaming else { return false }
+        cancelRename()
+        return true
+    }
+
     private func cancelRename() {
         isRenaming = false
         renameField.isHidden = true

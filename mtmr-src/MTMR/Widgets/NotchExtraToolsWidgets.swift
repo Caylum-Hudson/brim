@@ -235,7 +235,11 @@ final class NotchColorPickerBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
     }
 
     private var popover: NSPopover?
-    private var isSampling = false
+    private var isSampling = false {
+        didSet { Self.isSamplingScreen = isSampling }
+    }
+    /// The system's color sampler is up, and Escape is its to use.
+    static var isSamplingScreen = false
     private var lastSampledColor: NSColor?
     private var flashWorkItem: DispatchWorkItem?
 
@@ -2639,12 +2643,22 @@ final class QuickConvertPopoverViewController: NSViewController, NSSearchFieldDe
                 return true
             }
         } else if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            // Escape clears what was typed, then closes. The floating panel closes at once.
             if let onEscape {
                 onEscape()
-                return true
+            } else if !closeInnerStep() {
+                hostPopover?.performClose(nil)
             }
+            return true
         }
         return false
+    }
+
+    func closeInnerStep() -> Bool {
+        guard !searchField.stringValue.isEmpty else { return false }
+        searchField.stringValue = ""
+        updateEvaluation()
+        return true
     }
 
     @objc private func handleCopy() {
