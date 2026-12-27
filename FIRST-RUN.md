@@ -26,7 +26,7 @@ Have a MacBook Pro with a Touch Bar? Brim supports it as **Touch Bar (beta)**: i
    ```
 2. Open **Brim.dmg**, drag **Brim** onto **Applications**, and eject the disk image. Quit any older copy before replacing it — your saved layouts carry over automatically.
 3. Launch **Brim** from **Applications**.
-4. **Welcome to Brim** asks one question: which Mac you have. Pick **Mac with a notch** or **Mac with a Touch Bar (beta)** and click **Continue**. Ready-made setups are under **Browse**, and you can see the welcome screen again with **Replay Tutorial** under **Tips**.
+4. **Welcome to Brim** asks which Mac you have. Pick **Mac with a notch** or **Mac with a Touch Bar (beta)** and click **Continue**. If your Mac has a notch, then choose a look: **Glass**, **Dials**, **Color Blocks** or **Classic**. Your real notch shows each one as you pick it. Your notch starts with the **Everyday** widgets, and you can change them anytime. Ready-made setups are under **Browse**, and you can see the welcome screen again with **Replay Tutorial** under **Tips**.
 
 ![First launch asking which Mac you have: one with a notch or one with a Touch Bar](docs/screenshots/brim-tutorial.jpg)
 

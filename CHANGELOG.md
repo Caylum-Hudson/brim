@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.25.1 — 0% while closed · 27 December 2026
+
+- **0% CPU while the notch is closed.** Brim used to wake up every time you moved the mouse or pressed a key anywhere on your Mac. Now it only listens around the notch until you open it. On our test Mac it dropped from about 6% while moving the mouse to 0.04%. The Music widget no longer checks Spotify every few seconds, and Brim's window rests when you can't see it.
+- **Choose a look the first time you open Brim.** New users pick **Glass**, **Dials**, **Color Blocks** or **Classic**, and the real notch shows each one. If you already use Brim, your look stays as it is.
+- **A ready-made notch from the start.** New users start with **Everyday**: music, sound, a focus timer, weather, mirror, Dark Mode, battery, File Shelf and Clipboard. It's also a new setup under **Browse**. If you already use Brim, your layout stays as it is, and Touch Bar Macs keep their own.
+- **Click the weather for today's forecast.** It shows the place, the temperature now, the day's high and low and the next six hours. You can now set your city or use your location in the widget's settings in Brim too.
+- **Weather keeps up with you.** With your location on, it checks where you are again instead of keeping the first town it found. After dark, the widget shows the night symbol.
+- **The open File Shelf grows with your files.** Files added while it's open no longer cover **Drop Here** and the buttons.
+- **Escape closes one thing at a time.** The pop-up goes first, then the notch.
+- **Long names stay inside their pop-ups.** A long song, meeting or app name is cut short, and pointing at it shows all of it.
+- **Keep Awake picks the right app.** Two open apps with the same name no longer mix up the **While app is open** menu.
+
+Your saved layouts carry over.
+
+**Known limits:**
+- Brim isn't notarized by Apple yet, so macOS asks you to allow it the first time you open it, and asks for permissions again after an update.
+- If you jump to another part of a song in Spotify or Music itself, Brim can take up to 15 seconds to catch up.
+- On macOS 13, a minimized Brim window can still use a little CPU.
+- On macOS 13 to 15, the Glass look uses a simpler frosted panel. That version hasn't been tested on a real Mac.
+- This version hasn't been tested on an Intel Mac, on a real Touch Bar Mac, or with a second display.
+- The videos on the website still show the old notch. New ones are on the way.
+
 ## 0.25.0 — Liquid Glass · 27 December 2026
 
 - **A new look: Glass.** Your notch can now look like Control Center: clear glass, mostly black and white, with a little color where it means something. Your screen shows through it, and every widget you already have works in it. Choose it under **Settings → Notch → Look**.

@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/studio.svg" width="84" alt="Ally, the Brim hat"></p>
 <h1 align="center">Brim</h1>
 <p align="center"><strong>Widgets and files, right in your Mac’s notch.</strong><br>Move up into the notch for music, timers, File Shelf, AirDrop and your clipboard history.<br>No notch? Brim drops from the top of an external display, or floats above the Dock.</p>
-<p align="center">Free and open source · MIT · macOS 13 or later · Apple silicon and Intel · 59 native Swift widgets + Study &amp; Work Sessions · 0% idle CPU</p>
+<p align="center">Free and open source · MIT · macOS 13 or later · Apple silicon and Intel · 59 native Swift widgets + Study &amp; Work Sessions · 0% idle CPU while the notch is closed</p>
 <p align="center"><a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg"><strong>Download Brim.dmg</strong></a>　·　<a href="https://caylum-hudson.github.io/brim/">Website &amp; Widget Demos</a>　·　<a href="FIRST-RUN.md">Setup guide</a>　·　<a href="CHANGELOG.md">Changelog</a></p>
 
 ![The open notch in Tide: layout name, pin and mirror on the left, music, timer and live readings in the middle, files, AirDrop and clipboard on the right](docs/screenshots/brim-tide.png)
@@ -27,7 +27,7 @@ New in 0.25.0: the **Glass** look makes your notch look like Control Center. It�
 
 ![The Glass look open below the camera: music, Do Not Disturb, contrast, sound, File Shelf, AirDrop and battery on clear glass, with notes showing through](docs/screenshots/brim-glass.png)
 
-- **Turn it on.** Choose **Settings → Notch → Look → Glass**.
+- **Turn it on.** Choose **Settings → Notch → Look → Glass**. If you’re new to Brim, you can pick it the first time you open it.
 - **Clear or tinted.** The **Liquid Glass** slider under **Settings → Appearance** changes the notch, its pop-ups and the Brim window together. **Match macOS** follows your Mac’s own setting.
 - **Works best on macOS 26 or later.** Earlier versions show a simpler frosted panel.
 
@@ -45,7 +45,7 @@ New Desktop uses Accessibility to control Mission Control. Window placement depe
 
 ## What belongs on your bar?
 
-**macOS 13 or later · Intel and Apple silicon · 59 native Swift widgets + Sessions · v0.25.0**
+**macOS 13 or later · Intel and Apple silicon · 59 native Swift widgets + Sessions · v0.25.1**
 
 Explore interactive descriptions and screen recordings for every widget on the [Brim website](https://caylum-hudson.github.io/brim/#widgets):
 
@@ -84,7 +84,7 @@ Brim started as a Touch Bar app built on [MTMR](https://github.com/Toxblh/MTMR),
 
 1. [Download Brim.dmg](https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg) and open it in Finder.
 2. Drag **Brim** onto **Applications**. Quit any running copy before replacing it. Your saved layouts carry over.
-3. Eject the disk image. Open **Applications → Brim** and choose which Mac you have.
+3. Eject the disk image. Open **Applications → Brim** and choose which Mac you have, then a look for your notch.
 
 Or install with [Homebrew](https://brew.sh/):
 
