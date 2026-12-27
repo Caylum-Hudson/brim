@@ -170,7 +170,7 @@ Your saved layouts carry over. Export a backup first if you might go back to 0.2
 
 - Create reusable keyboard shortcuts in Settings and place them from My widgets.
 - Hide the creator or remove a template without changing existing layouts.
-- Added an [illustrated tutorial](FIRST-RUN.md#create-a-custom-widget).
+- Added an [illustrated tutorial](FIRST-RUN.md#create-a-custom-shortcut-widget).
 
 ## 0.14.1 — Mac installer · 15 December 2026
 
