@@ -361,6 +361,23 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             respondJSON(urlSchemeTask, dict: ["success": true, "nativeBarApps": nativeBarAppRows()])
             return
         }
+        if path == "/api/first-layout" {
+            guard taskMethod(urlSchemeTask) == "POST", let data = readRequestBody(urlSchemeTask.request, limit: maxBodyBytes).data,
+                  let device = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["device"] as? String,
+                  ["notch", "touchbar"].contains(device) else {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected a device."], statusCode: 400)
+                return
+            }
+            StartingLayout.choose(touchBar: device == "touchbar")
+            var response: [String: Any] = ["success": true]
+            if let items = Self.startingItems(store: store) {
+                response["startingItems"] = items
+                TouchBarController.shared.resetStudioNavigation()
+                TouchBarController.shared.reloadStandardConfig()
+            }
+            respondJSON(urlSchemeTask, dict: response)
+            return
+        }
         if path == "/api/studio" {
             do {
                 if taskMethod(urlSchemeTask) == "POST" {
@@ -382,6 +399,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 if StudioWorkspaceResponsePolicy.includesWorkspace(method:taskMethod(urlSchemeTask),statusOnly:statusOnly) {
                     response["workspace"] = store.apiWorkspace
                     response["firstLook"] = Self.firstLook(store: store)
+                    if let items = Self.startingItems(store: store) { response["startingItems"] = items }
                 }
                 response["simulator"] = AppSettings.simulatorEnabled
                 response["simulatorMode"] = AppSettings.simulatorMode
@@ -775,10 +793,16 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
+    /// What the notch shows someone new who has saved nothing, so that Studio shows the same.
+    static func startingItems(store: StudioStore) -> [[String: Any]]? {
+        guard StartingLayout.isNewUser, store.workspace["profiles"] == nil, store.workspaceLoadError == nil else { return nil }
+        return StartingLayout.items
+    }
+
     /// For first launch: whether this Mac has run Brim before, and the look someone new starts on.
     static func firstLook(store: StudioStore) -> [String: Any] {
         let saved = AppSettings.savedNotchLook.flatMap(NotchLook.init(rawValue:))
-        let usedBefore = saved != nil || AppSettings.hasSavedSimulatorChoice || FileManager.default.fileExists(atPath: store.file.path)
+        let usedBefore = StartingLayout.saved == .updating || saved != nil || AppSettings.hasSavedSimulatorChoice || FileManager.default.fileExists(atPath: store.file.path)
         return ["usedBefore": usedBefore, "look": (saved ?? AppSettings.newUserNotchLook).rawValue]
     }
 

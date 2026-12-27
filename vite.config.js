@@ -10,9 +10,11 @@ export default defineConfig(({command}) => ({
     apply: 'build',
     writeBundle({ dir }) {
       cpSync('public/control-icons', path.join(dir, 'control-icons'), { recursive: true })
+      // The app reads the starting layout from here, so Brim has it before any window opens.
+      cpSync('public/everyday-layout.json', path.join(dir, 'everyday-layout.json'))
     },
   }],
-  // Production builds bundle only the control icons copied above.
+  // Production builds bundle only what is copied above.
   publicDir: command === 'build' ? false : 'public',
   base: './', // Use relative paths for bundled app
   server: {

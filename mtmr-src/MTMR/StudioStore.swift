@@ -1,6 +1,63 @@
 import Cocoa
 import ImageIO
 
+/// What a Mac with no saved layout shows. Someone new starts on the Everyday pack. Anyone who has
+/// used Brim before stays on the layout they had. Which of the two is decided once, at the first
+/// launch that asks, before Brim has written anything, and kept.
+enum StartingLayout: String {
+    /// Used Brim before.
+    case updating
+    /// New, and hasn't said which Mac this is, so the hardware answers.
+    case new
+    /// New, and chose the notch.
+    case notch
+    /// New, and chose the Touch Bar.
+    case touchBar
+
+    static let key = "nz.caylum.touchbarstudio.startingLayout"
+    /// Nil until decided, as in the checks, which counts as updating.
+    static var saved: StartingLayout? { UserDefaults.standard.string(forKey: key).flatMap(StartingLayout.init) }
+    static var isNewUser: Bool { saved != nil && saved != .updating }
+    /// A variable so the checks can stand in for a Touch Bar Mac.
+    static var hasTouchBar = StudioHardware.hasPhysicalTouchBar
+
+    /// Any setting of ours, a saved layout or the window's own storage means an earlier Brim was here.
+    static func decide(defaults: UserDefaults = .standard, domain: String = Bundle.main.bundleIdentifier ?? "nz.caylum.touchbarstudio",
+                       library: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")) {
+        guard defaults.string(forKey: key) == nil else { return }
+        let used = defaults.persistentDomain(forName: domain)?.isEmpty == false
+            || ["Application Support/TouchBarStudio", "WebKit/\(domain)"].contains {
+                FileManager.default.fileExists(atPath: library.appendingPathComponent($0).path)
+            }
+        defaults.set((used ? StartingLayout.updating : .new).rawValue, forKey: key)
+        defaults.synchronize()
+    }
+
+    /// The welcome's answer. Only someone new has a starting layout that follows it.
+    static func choose(touchBar: Bool) {
+        guard isNewUser else { return }
+        UserDefaults.standard.set((touchBar ? StartingLayout.touchBar : .notch).rawValue, forKey: key)
+    }
+
+    static var usesEveryday: Bool { saved == .notch || saved == .new && !hasTouchBar }
+
+    static var builtIn: [[String: Any]] {
+        [["type": "timeButton", "formatTemplate": "HH:mm", "align": "left"],
+         ["type": "previous"], ["type": "play"], ["type": "next"],
+         ["type": "brightness", "align": "right", "width": 40],
+         ["type": "volume", "align": "right", "width": 40]]
+    }
+
+    /// The same layout the Everyday starter pack makes. Studio's tests fail if the two differ.
+    static var everyday: [[String: Any]]? {
+        Bundle.main.url(forResource: "everyday-layout", withExtension: "json", subdirectory: "WebApp")
+            .flatMap { try? Data(contentsOf: $0) }
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }
+    }
+
+    static var items: [[String: Any]] { (usesEveryday ? everyday : nil) ?? builtIn }
+}
+
 final class StudioStore {
     static let shared = StudioStore()
     let directory: URL
@@ -421,13 +478,8 @@ final class StudioStore {
     }
     func selectedItems(bundle: String?) -> [BarItemDefinition]? {
         guard let profiles = workspace["profiles"] as? [String:[String:Any]] else {
-            let starter: [[String:Any]] = [
-                ["type":"timeButton","formatTemplate":"HH:mm","align":"left"],
-                ["type":"previous"],["type":"play"],["type":"next"],
-                ["type":"brightness","align":"right","width":40],
-                ["type":"volume","align":"right","width":40]
-            ]
-            return (try? JSONSerialization.data(withJSONObject:starter))?.barItemDefinitions()
+            // Tagged as saved widgets are, so a city chosen on the notch has somewhere to go.
+            return (try? JSONSerialization.data(withJSONObject:taggingWeather(StartingLayout.items, profile:"default")))?.barItemDefinitions()
         }
         let matching = bundle.flatMap { bundleIdentifier in
             profiles.first {

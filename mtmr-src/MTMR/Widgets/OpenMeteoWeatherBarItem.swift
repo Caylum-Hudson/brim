@@ -161,9 +161,16 @@ extension StudioStore {
         return (parts[1..<(parts.count - 1)].joined(separator: ":"), index)
     }
 
+    /// What is saved, or for someone who has saved nothing yet, the Everyday layout they are looking at.
+    private var profilesOrStarting: [String: [String: Any]]? {
+        if let saved = workspace["profiles"] as? [String: [String: Any]] { return saved }
+        guard StartingLayout.usesEveryday else { return nil }
+        return ["default": ["id": "default", "name": "Default", "enabled": true, "items": StartingLayout.items]]
+    }
+
     /// The city saved for that widget, "" when it follows the Mac's location, nil when it isn't saved.
     func weatherCity(slot: String) -> String? {
-        guard let place = weatherPlace(slot), let profiles = workspace["profiles"] as? [String: [String: Any]],
+        guard let place = weatherPlace(slot), let profiles = profilesOrStarting,
               let items = profiles[place.profile]?["items"] as? [[String: Any]] else { return nil }
         var city: String?
         _ = mappingWeather(items) { index, item in
@@ -176,7 +183,7 @@ extension StudioStore {
     func setWeatherCity(_ city: String, slot: String) throws {
         let failure = NSError(domain: "Studio", code: 15, userInfo: [NSLocalizedDescriptionKey: "Couldn’t save the city."])
         guard workspaceLoadError == nil, let place = weatherPlace(slot),
-              var profiles = workspace["profiles"] as? [String: [String: Any]],
+              var profiles = profilesOrStarting,
               var profile = profiles[place.profile], let items = profile["items"] as? [[String: Any]] else { throw failure }
         var previous: String?
         profile["items"] = mappingWeather(items) { index, item in
@@ -188,7 +195,10 @@ extension StudioStore {
         guard previous != city else { return }
         profiles[place.profile] = profile
         var updated = workspace
+        // The first thing set up in a starting layout saves it.
+        updated["version"] = 1
         updated["profiles"] = profiles
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoded = try JSONSerialization.data(withJSONObject: updated, options: [.prettyPrinted, .sortedKeys])
         try Self.preserveWorkspaceBeforeReplacement(file: file, directory: directory)
         try encoded.write(to: file, options: .atomic)

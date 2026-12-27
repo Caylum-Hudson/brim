@@ -330,9 +330,12 @@ enum StudioControlChecks {
 
     private final class FirstLookBridge: NSObject, WKScriptMessageHandlerWithReply {
         var holds: [Bool] = []
+        /// Whether Studio last said it has changes waiting for Apply.
+        var edited = false
         func userContentController(_ controller: WKUserContentController,
             didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
             let body = message.body as? [String: Any]
+            if body?["action"] as? String == "unsaved" { edited = body?["edited"] as? Bool == true }
             if body?["action"] as? String == "studioActive" { holds.append(body?["active"] as? Bool == true) }
             replyHandler(body?["action"] as? String == "selectHighlight" ? ["x": NSNull()] as Any : true as Any, nil)
         }
@@ -603,6 +606,81 @@ enum StudioControlChecks {
             precondition(savedLook == "glass")
         }
         print("PASS: a Touch Bar Mac skips the look step.")
+        runStartingLayoutWindowChecks(fresh: { fresh() })
+    }
+
+    /// The window shows someone new the layout the notch starts on, and follows their answer.
+    private static func runStartingLayoutWindowChecks(fresh: () -> Void) {
+        let defaults = UserDefaults.standard
+        let hasTouchBar = StartingLayout.hasTouchBar
+        defer {
+            StartingLayout.hasTouchBar = hasTouchBar
+            defaults.removeObject(forKey: StartingLayout.key)
+        }
+        StartingLayout.hasTouchBar = false
+        func begin(_ state: StartingLayout) {
+            fresh()
+            defaults.set(state.rawValue, forKey: StartingLayout.key)
+        }
+        func types(_ items: [[String: Any]]) -> String { items.map { $0["type"] as! String }.joined(separator: ",") }
+        let everyday = types(StartingLayout.everyday!), builtIn = types(StartingLayout.builtIn)
+        precondition(everyday == "pomodoro,weather,notchMirror,darkMode,battery,music,volume,notchFileShelf,notchClipboard", everyday)
+        func shows(_ mac: FirstLookMac, _ expected: String) -> Bool {
+            mac.run("""
+                return await until(() => (JSON.parse(localStorage.getItem('touchbar-studio-profiles'))?.default?.items ?? [])
+                    .map(item => item.type).join() === '\(expected)');
+                """)
+        }
+        func answer(_ mac: FirstLookMac, touchBar: Bool) {
+            precondition(mac.run("""
+                if (!await until(() => dialog())) return false;
+                document.querySelectorAll('.welcome .device-card')[\(touchBar ? 1 : 0)].click();
+                await wait();
+                next();
+                await wait(900);
+                if (radios().length) { next(); await wait(900); }
+                return !dialog();
+                """))
+        }
+
+        for touchBar in [false, true] {
+            begin(.new)
+            let mac = FirstLookMac()
+            precondition(shows(mac, everyday), "Before any answer Studio shows what the notch does")
+            answer(mac, touchBar: touchBar)
+            let expected = touchBar ? builtIn : everyday
+            precondition(StartingLayout.saved == (touchBar ? .touchBar : .notch))
+            precondition(shows(mac, expected), "Studio follows the answer: \(touchBar ? "Touch Bar" : "notch")")
+            precondition(types(StartingLayout.items) == expected)
+            precondition(mac.run("await wait(600); return true;") && !mac.bridge.edited, "Nothing is waiting for Apply as an edit")
+            precondition(!FileManager.default.fileExists(atPath: mac.store.file.path), "The starting layout is not saved for them")
+            mac.reload()
+            precondition(mac.run("await wait(1200); return !dialog();") && shows(mac, expected) && !mac.bridge.edited, "And the same after reopening")
+        }
+
+        // A new Touch Bar Mac, before and after saying so.
+        begin(.new)
+        StartingLayout.hasTouchBar = true
+        let touchBarMac = FirstLookMac()
+        precondition(shows(touchBarMac, builtIn) && types(StartingLayout.items) == builtIn)
+        StartingLayout.hasTouchBar = false
+
+        // Quitting at the first question, then answering.
+        begin(.new)
+        let halfway = FirstLookMac()
+        precondition(halfway.run("return await until(() => dialog());"))
+        halfway.reload()
+        precondition(shows(halfway, everyday) && StartingLayout.saved == .new)
+        answer(halfway, touchBar: false)
+        precondition(StartingLayout.saved == .notch && shows(halfway, everyday))
+
+        // Updating without a saved layout: nothing is replaced, whatever the welcome is told.
+        begin(.updating)
+        let old = FirstLookMac(storage: ["studio-settings": "{}"])
+        precondition(shows(old, builtIn), "The editor's own built-in layout, as before")
+        answer(old, touchBar: false)
+        precondition(StartingLayout.saved == .updating && shows(old, builtIn) && types(StartingLayout.items) == builtIn)
+        print("PASS: Studio shows someone new the layout on the notch, follows their Mac, and leaves updaters as they were.")
     }
 
     static func runWidgetLifecycleChecks() {
@@ -1589,6 +1667,7 @@ enum StudioControlChecks {
         runNotchEscapeChecks()
         runNotchPointerChecks()
         runPlayerChecks()
+        runStartingLayoutChecks()
         if #available(macOS 14.0, *) {
             precondition(DesignerWindowController.webConfiguration().preferences.inactiveSchedulingPolicy == WKPreferences.InactiveSchedulingPolicy.none,
                          "Studio's page stays able to answer while its window is out of sight")
@@ -1608,6 +1687,168 @@ enum StudioControlChecks {
         @objc var playerState: OSType { asks += 1; return state }
         @objc var currentTrack: SpotifyTrack { CheckTrack() }
         @objc var playerPosition: Double { 10 }
+    }
+
+    /// Settings kept in memory, so a check of what is already there writes no preference file.
+    private final class MemoryDefaults: UserDefaults {
+        var values: [String: Any] = [:]
+        override func string(forKey defaultName: String) -> String? { values[defaultName] as? String }
+        override func set(_ value: Any?, forKey defaultName: String) { values[defaultName] = value }
+        override func persistentDomain(forName domainName: String) -> [String: Any]? { values }
+        override func synchronize() -> Bool { true }
+    }
+
+    static func runStartingLayoutChecks() {
+        let defaults = UserDefaults.standard
+        let keys = [StartingLayout.key, PlayerLink.clickedKey, NotchClipboardHistory.openedKey]
+        let kept = keys.map { defaults.object(forKey: $0) }
+        let hasTouchBar = StartingLayout.hasTouchBar
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Brim-start-selftest-\(UUID().uuidString)")
+        defer {
+            for (key, value) in zip(keys, kept) { if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) } }
+            StartingLayout.hasTouchBar = hasTouchBar
+            try? FileManager.default.removeItem(at: folder)
+        }
+        StartingLayout.hasTouchBar = false
+
+        // New or updating, decided at the first launch and kept.
+        func decide(_ name: String, settings: [String: Any] = [:], file: String? = nil) -> StartingLayout {
+            let domain = "nz.caylum.brimcheck.start.\(name)"
+            let store = MemoryDefaults()
+            let library = folder.appendingPathComponent(name)
+            func trace(_ path: String) { try! FileManager.default.createDirectory(at: library.appendingPathComponent(path), withIntermediateDirectories: true) }
+            if let file { trace(file.replacingOccurrences(of: "BUNDLE", with: domain)) }
+            store.values = settings
+            StartingLayout.decide(defaults: store, domain: domain, library: library)
+            let first = store.string(forKey: StartingLayout.key)!
+            // Relaunching, after Brim has written plenty of its own.
+            trace("Application Support/TouchBarStudio")
+            trace("WebKit/\(domain)")
+            StartingLayout.decide(defaults: store, domain: domain, library: library)
+            precondition(store.string(forKey: StartingLayout.key) == first, "\(name): decided once")
+            return StartingLayout(rawValue: first)!
+        }
+        precondition(decide("untouched") == .new)
+        precondition(decide("saved", file: "Application Support/TouchBarStudio") == .updating)
+        precondition(decide("web", file: "WebKit/BUNDLE") == .updating, "0.25.0 opened and left alone")
+        precondition(decide("window", settings: ["NSWindow Frame MTMRDesignerWindow": "0 0 1280 820"]) == .updating)
+        precondition(decide("settings", settings: ["nz.caylum.touchbarstudio.simulatorTrigger": "click"]) == .updating, "Only settings saved")
+        precondition(decide("menubar", settings: ["NSStatusItem Preferred Position Item-0": 300]) == .updating)
+
+        // What each gets, and gets again after relaunching.
+        func types(_ items: [BarItemDefinition]) -> [String] { items.map { String(describing: $0.type).components(separatedBy: "(")[0] } }
+        // Previous, play and next are plain buttons once read.
+        let builtIn = ["timeButton", "staticButton", "staticButton", "staticButton", "brightness", "volume"]
+        func store(_ name: String) -> StudioStore { StudioStore(directory: folder.appendingPathComponent(name)) }
+        for (state, touchBar, everyday) in [(StartingLayout.new, false, true), (.new, true, false), (.notch, true, true),
+                                            (.touchBar, false, false), (.updating, false, false)] {
+            defaults.set(state.rawValue, forKey: StartingLayout.key)
+            StartingLayout.hasTouchBar = touchBar
+            for _ in 0..<2 {
+                let items = store("none-\(state.rawValue)").selectedItems(bundle: nil)!
+                precondition(everyday ? items.count == 9 && types(items).contains("notchMirror") : types(items) == builtIn,
+                             "\(state.rawValue), Touch Bar \(touchBar): \(types(items))")
+                precondition((AppSchemeHandler.startingItems(store: store("none")) != nil) == (state != .updating))
+            }
+        }
+        StartingLayout.hasTouchBar = false
+        defaults.removeObject(forKey: StartingLayout.key)
+        precondition(types(store("unasked").selectedItems(bundle: nil)!) == builtIn, "Undecided counts as updating")
+        StartingLayout.choose(touchBar: false)
+        precondition(StartingLayout.saved == nil, "Only someone new has a layout that follows the welcome")
+
+        // A saved layout wins, whoever it is.
+        let mine: [String: Any] = ["version": 1, "profiles": ["default": ["items": [["type": "timeButton"]]]]]
+        try! FileManager.default.createDirectory(at: folder.appendingPathComponent("mine"), withIntermediateDirectories: true)
+        try! JSONSerialization.data(withJSONObject: mine).write(to: folder.appendingPathComponent("mine/workspace.json"))
+        for state in [StartingLayout.updating, .new, .notch] {
+            defaults.set(state.rawValue, forKey: StartingLayout.key)
+            precondition(types(store("mine").selectedItems(bundle: nil)!) == ["timeButton"])
+            precondition(AppSchemeHandler.startingItems(store: store("mine")) == nil)
+        }
+
+        // A city chosen on the notch saves the layout it was chosen in.
+        defaults.set(StartingLayout.new.rawValue, forKey: StartingLayout.key)
+        let fresh = store("city")
+        precondition(fresh.weatherCity(slot: "weather:default:0") == "" && !FileManager.default.fileExists(atPath: fresh.file.path))
+        try! fresh.setWeatherCity("Nelson", slot: "weather:default:0")
+        let reopened = store("city")
+        precondition(reopened.weatherCity(slot: "weather:default:0") == "Nelson" && reopened.selectedItems(bundle: nil)!.count == 9)
+        defaults.set(StartingLayout.updating.rawValue, forKey: StartingLayout.key)
+        precondition((try? store("old-city").setWeatherCity("Nelson", slot: "weather:default:0")) == nil)
+
+        // Weather asks nothing and looks nothing up until it is set up.
+        do {
+            let original = OpenMeteoWeatherBarItem.environment
+            defer { OpenMeteoWeatherBarItem.environment = original }
+            var calls: [String] = []
+            var stub = WeatherEnvironment()
+            stub.load = { url, _ in calls.append("load \(url)"); return {} }
+            stub.access = { _ in .notAsked }
+            stub.askForAccess = { _ in calls.append("ask") }
+            stub.locate = { _ in calls.append("locate") }
+            stub.placeName = { _, _ in calls.append("name"); return {} }
+            OpenMeteoWeatherBarItem.environment = stub
+            let weather = OpenMeteoWeatherBarItem(identifier: .init("checks.start.weather"), city: nil, units: "imperial", refreshInterval: 600, slot: "weather:default:0")
+            weather.timerFired()
+            precondition(calls.isEmpty && weather.title == "Set city", "\(calls) \(weather.title)")
+        }
+
+        // Clipboard reads nothing for someone new until they open it, and Music asks no player it may not.
+        for state in [StartingLayout.new, .notch, .touchBar, .updating] {
+            defaults.set(state.rawValue, forKey: StartingLayout.key)
+            defaults.removeObject(forKey: NotchClipboardHistory.openedKey)
+            precondition(NotchClipboardHistory.shared.waitsForFirstOpen == (state != .updating), state.rawValue)
+        }
+        defaults.set(StartingLayout.new.rawValue, forKey: StartingLayout.key)
+        let clips = NotchClipboardHistory.shared.entries.count
+        NotchClipboardHistory.shared.captureCurrentClipboard()
+        precondition(NotchClipboardHistory.shared.entries.count == clips)
+        defaults.set(true, forKey: NotchClipboardHistory.openedKey)
+        precondition(!NotchClipboardHistory.shared.waitsForFirstOpen)
+
+        let spotify = "com.spotify.client"
+        let links = (PlayerLink.processID, PlayerLink.connect, PlayerLink.isAllowed)
+        defer {
+            (PlayerLink.processID, PlayerLink.connect, PlayerLink.isAllowed) = links
+            PlayerLink.forget(spotify)
+            PlayerLink.forget("com.apple.Safari")
+        }
+        PlayerLink.queue.sync {}
+        let player = CheckPlayer()
+        var made: [String] = [], allowed = false
+        PlayerLink.processID = { [spotify, "com.apple.Safari"].contains($0) ? 100 : nil }
+        PlayerLink.connect = { made.append($0); return $0 == spotify ? player : NSObject() }
+        PlayerLink.isAllowed = { _ in allowed }
+        func settle() {
+            PlayerLink.queue.sync {}
+            var reached = false
+            DispatchQueue.main.async { reached = true }
+            while !reached { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        }
+        defaults.removeObject(forKey: PlayerLink.clickedKey)
+        let music = MusicBarItem(identifier: .init("checks.start.music"), interval: 5, disableMarquee: true)
+        settle()
+        music.updatePlayer()
+        settle()
+        precondition(made.isEmpty && player.asks == 0, "Nothing is asked of a player macOS hasn't allowed: \(made)")
+        allowed = true
+        music.updatePlayer()
+        settle()
+        precondition(player.asks > 0, "One already allowed is asked")
+        allowed = false
+        player.asks = 0
+        made = []
+        PlayerLink.forget(spotify)
+        PlayerLink.forget("com.apple.Safari")
+        music.playPause()
+        settle()
+        settle()
+        precondition(defaults.bool(forKey: PlayerLink.clickedKey) && !PlayerLink.waitsForClick && player.asks > 0, "A click is leave to ask")
+        defaults.set(StartingLayout.updating.rawValue, forKey: StartingLayout.key)
+        defaults.removeObject(forKey: PlayerLink.clickedKey)
+        precondition(!PlayerLink.waitsForClick, "Anyone updating is as before")
+        print("PASS: new or updating is decided once; someone new starts on Everyday and Weather, Clipboard and Music ask for nothing until used.")
     }
 
     /// One scripting object for each player, asked once a check, and no clock for one that announces itself.

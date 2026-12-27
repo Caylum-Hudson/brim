@@ -479,7 +479,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             if case .notchKeepAwake = definition.type { showsKeepAwake = true }
         }
         let usesClipboard = showsClipboard || StudioStore.shared.savedLayoutsContain("notchClipboard")
-        if usesClipboard && AppSettings.touchBarEnabled {
+        if usesClipboard && AppSettings.touchBarEnabled && !NotchClipboardHistory.shared.waitsForFirstOpen {
             NotchClipboardHistory.shared.startWatching()
         } else {
             NotchClipboardHistory.shared.stopWatching(forgetting: !usesClipboard)

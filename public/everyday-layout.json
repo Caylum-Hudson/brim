@@ -1,0 +1,56 @@
+[
+  {
+    "type": "pomodoro",
+    "workTime": 1500,
+    "restTime": 300,
+    "align": "left"
+  },
+  {
+    "type": "weather",
+    "refreshInterval": 600,
+    "units": "imperial",
+    "icon_type": "text",
+    "api_key": "",
+    "align": "center"
+  },
+  {
+    "type": "notchMirror",
+    "width": 88,
+    "align": "center"
+  },
+  {
+    "type": "darkMode",
+    "width": 38,
+    "align": "right"
+  },
+  {
+    "type": "battery",
+    "align": "right"
+  },
+  {
+    "type": "music",
+    "width": 152,
+    "refreshInterval": 5,
+    "disableMarquee": false,
+    "align": "left",
+    "notchZone": "leftWing"
+  },
+  {
+    "type": "volume",
+    "width": 44,
+    "align": "center",
+    "notchZone": "leftWing"
+  },
+  {
+    "type": "notchFileShelf",
+    "width": 168,
+    "notchZone": "rightWing",
+    "align": "center"
+  },
+  {
+    "type": "notchClipboard",
+    "width": 88,
+    "notchZone": "rightWing",
+    "align": "center"
+  }
+]

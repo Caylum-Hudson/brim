@@ -229,6 +229,8 @@ enum StudioMain {
             return
         }
 #endif
+        // Before anything is written, the menu bar item included.
+        StartingLayout.decide()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.setActivationPolicy(.regular)

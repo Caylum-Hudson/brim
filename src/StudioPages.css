@@ -8,7 +8,9 @@
 .page > h2 { margin-bottom: 14px; }
 .trying { order: 1; position: relative; z-index: 5; flex: none; display: flex; align-items: center; gap: 9px; width: min(480px, 100% - 40px); margin: 14px auto 0; padding: 10px 11px 10px 22px; border-radius: 20px; }
 .trying strong { flex: 1; font-size: 15.5px; }
-.starter-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+/* Flex, so that a short last row sits in the middle with its cards no wider than the rest. */
+.starter-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+.starter-cards > * { width: calc((100% - 72px) / 5); }
 .studio-shell .starter-card,
 .studio-shell .device-card { display: grid; grid-template-columns: 100%; justify-items: start; align-content: start; gap: 3px; padding: 13px 13px 16px; border-radius: var(--r-container); text-align: left; white-space: normal; }
 .starter-card .scene { margin-bottom: 11px; }
@@ -153,7 +155,7 @@
 .welcome-looks .line-icon { color: var(--a); stroke-width: 2.6; }
 
 @media (max-width: 1080px) {
-  .starter-cards { grid-template-columns: repeat(2, 1fr); }
+  .starter-cards > * { width: calc((100% - 36px) / 3); }
   .settings-page { grid-template-columns: 180px minmax(0, 1fr); }
   .tip-hero { grid-template-columns: 1fr 1.2fr; padding-left: 24px; }
   .tip-hero h2 { font-size: 21px; }

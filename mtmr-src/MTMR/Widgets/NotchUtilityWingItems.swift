@@ -1800,9 +1800,14 @@ final class NotchClipboardHistory {
             lastChangeCount = pb.changeCount
             return
         }
-        guard userInitiated || !needsPastePermission else { return }
+        guard userInitiated || !needsPastePermission && !waitsForFirstOpen else { return }
         captureClipboard(from: pb)
     }
+
+    static let openedKey = "nz.caylum.touchbarstudio.clipboardOpened"
+    /// Someone new has Clipboard before they chose it, and macOS may ask before the first read.
+    /// So nothing is read until they open it once.
+    var waitsForFirstOpen: Bool { StartingLayout.isNewUser && !UserDefaults.standard.bool(forKey: Self.openedKey) }
 
     /// macOS can ask before every read. In that case Brim only reads when the
     /// user opens the history, so copying never triggers a prompt.
@@ -2134,6 +2139,10 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         if let popover, popover.isShown {
             popover.performClose(nil)
             return
+        }
+        if history.waitsForFirstOpen {
+            UserDefaults.standard.set(true, forKey: NotchClipboardHistory.openedKey)
+            TouchBarController.shared.syncLiveWidgets()
         }
         history.captureCurrentClipboard(userInitiated: true)
         guard view.window != nil else { return }

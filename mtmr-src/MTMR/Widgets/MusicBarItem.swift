@@ -241,6 +241,20 @@ enum PlayerLink {
 
     static func isRunning(_ bundleIdentifier: String) -> Bool { processID(bundleIdentifier) != nil }
 
+    static let clickedKey = "nz.caylum.touchbarstudio.musicClicked"
+    /// Someone new has Music before they chose it, and macOS asks before Brim may talk to a player.
+    /// So only players already allowed are asked until they click it.
+    static var waitsForClick: Bool { StartingLayout.isNewUser && !UserDefaults.standard.bool(forKey: clickedKey) }
+    /// Whether macOS already lets Brim talk to this player. Looking never asks.
+#if STUDIO_SELF_TEST
+    static var isAllowed: (String) -> Bool = { _ in false }
+#else
+    static var isAllowed: (String) -> Bool = { bundleIdentifier in
+        guard let target = NSAppleEventDescriptor(bundleIdentifier: bundleIdentifier).aeDesc else { return false }
+        return AEDeterminePermissionToAutomateTarget(target, typeWildCard, typeWildCard, false) == noErr
+    }
+#endif
+
     /// Nil when the player isn't running, so that asking never starts it.
     static func object(for bundleIdentifier: String) -> NSObject? {
         let pid = processID(bundleIdentifier)
@@ -448,7 +462,15 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
         pollTimer = nil
     }
 
+    /// Clicking Music is how someone new says Brim may ask to talk to their player.
+    private func noteClick() {
+        guard PlayerLink.waitsForClick else { return }
+        UserDefaults.standard.set(true, forKey: PlayerLink.clickedKey)
+        updatePlayer()
+    }
+
     private func toggleNowPlayingPopover() {
+        noteClick()
         if let popover, popover.isShown {
             popover.performClose(nil)
             return
@@ -521,6 +543,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
     }
 
     @objc func playPause() {
+        noteClick()
         queryQueue.async { [weak self] in
             guard let self else { return }
             for ident in self.playersByRelevance() {
@@ -566,6 +589,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
     }
 
     @objc func nextTrack() {
+        noteClick()
         queryQueue.async { [weak self] in
             guard let self else { return }
             for ident in self.playersByRelevance() {
@@ -615,6 +639,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
     }
 
     @objc func previousTrack() {
+        noteClick()
         queryQueue.async { [weak self] in
             guard let self else { return }
             for ident in self.playersByRelevance() {
@@ -749,9 +774,11 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
             asked[ident] = .some(song)
             return song
         }
-        let active = [Player.Spotify, .Music].first { song($0)?.isPlaying == true }
+        // Someone new is only asked about players macOS already allows, until they click.
+        func mayAsk(_ ident: Player) -> Bool { !PlayerLink.waitsForClick || PlayerLink.isAllowed(ident.rawValue) }
+        let active = [Player.Spotify, .Music].first { mayAsk($0) && song($0)?.isPlaying == true }
 
-        for ident in relevantPlayers(active: active) {
+        for ident in relevantPlayers(active: active) where mayAsk(ident) {
             var tempTitle = ""
             if ident == .Spotify || ident == .Music {
                 guard let read = song(ident) else { continue }

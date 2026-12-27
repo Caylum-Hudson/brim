@@ -5,6 +5,15 @@ import { sortByType } from '../utils/notchSnap.js';
 
 export const STARTER_PRESETS = [
   {
+    id: 'everyday',
+    name: 'Everyday',
+    tagline: 'Mirror, files, music, weather and a focus timer. A good place to start.',
+    touchBarTagline: 'Music, volume, weather, focus timer and battery. A good place to start.',
+    badge: 'A bit of everything',
+    icons: ['notchMirror', 'notchFileShelf', 'music', 'weather'],
+    touchBarIcons: ['music', 'volume', 'weather', 'pomodoro'],
+  },
+  {
     id: 'minimalist',
     name: 'Minimalist',
     tagline: 'Files, music, sound and clock. The everyday essentials.',
@@ -43,6 +52,31 @@ export const STARTER_PRESETS = [
 ];
 
 const BUILDERS = {
+  everyday(includeNotch) {
+    if (includeNotch) {
+      return [
+        createElement('notchMirror', { notchZone: 'leftWing', width: 88 }),
+        createElement('notchFileShelf', { notchZone: 'leftWing', width: 168 }),
+        createElement('music', { align: 'left', width: 152 }),
+        createElement('volume', { align: 'center', width: 44 }),
+        createElement('darkMode', { align: 'center' }),
+        createElement('weather', { align: 'center' }),
+        createElement('pomodoro', { align: 'center' }),
+        createElement('battery', { notchZone: 'rightWing' }),
+        createElement('notchClipboard', { notchZone: 'rightWing', width: 88 }),
+      ];
+    }
+    return [
+      createElement('escape', { align: 'left', width: 64 }),
+      createElement('music', { align: 'left', width: 152 }),
+      createElement('volume', { align: 'center', width: 44 }),
+      createElement('darkMode', { align: 'center' }),
+      createElement('weather', { align: 'center' }),
+      createElement('pomodoro', { align: 'center' }),
+      createElement('battery', { align: 'right' }),
+    ];
+  },
+
   minimalist(includeNotch) {
     if (includeNotch) {
       return [

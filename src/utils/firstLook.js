@@ -18,3 +18,8 @@ export function confirmFirstLook(state, mac) {
 export function wantsLookStep(state, showNotchFeatures) {
   return state === 'ask' && showNotchFeatures;
 }
+
+// What the Mac shows someone new before anything is saved, as a workspace Studio can open.
+export function startingWorkspace(items) {
+  return {version: 1, profiles: {default: {id: 'default', name: 'Default', enabled: true, items}}};
+}

@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { STARTER_PRESETS, buildStarterPresetItems } from './starterPresets.js';
 import { getControlInfo } from './controlCatalog.js';
 import { generateJSON, parseJSON } from '../utils/jsonGenerator.js';
@@ -18,10 +19,10 @@ function estimateItemWidth(item) {
 }
 
 describe('STARTER_PRESETS metadata', () => {
-  it('exposes the 4 required presets with expected fields', () => {
+  it('exposes the 5 presets, Everyday first, with expected fields', () => {
     assert.deepEqual(
       STARTER_PRESETS.map((p) => p.id),
-      ['minimalist', 'student', 'calls', 'creator'],
+      ['everyday', 'minimalist', 'student', 'calls', 'creator'],
     );
     for (const preset of STARTER_PRESETS) {
       assert.equal(typeof preset.name, 'string');
@@ -129,6 +130,26 @@ describe('buildStarterPresetItems', () => {
       );
     });
   }
+
+  it('Everyday has the widgets asked for, in the sections sorting gives them', () => {
+    const places = items => items.map(item => `${item.notchZone ?? 'middle'}:${item.type}`);
+    assert.deepEqual(places(buildStarterPresetItems('everyday')), [
+      'middle:pomodoro', 'middle:weather', 'middle:notchMirror', 'middle:darkMode', 'middle:battery',
+      'leftWing:music', 'leftWing:volume', 'rightWing:notchFileShelf', 'rightWing:notchClipboard',
+    ]);
+    assert.deepEqual(places(buildStarterPresetItems('everyday', {deviceMode: 'touchbar'})).map(place => place.split(':')[1]),
+      ['escape', 'music', 'volume', 'darkMode', 'weather', 'pomodoro', 'battery']);
+    // Nothing names a place or a key, so Weather asks for neither.
+    const weather = buildStarterPresetItems('everyday').find(item => item.type === 'weather');
+    assert.equal(weather.city ?? '', '');
+    assert.equal(weather.api_key, '');
+  });
+
+  it('the Mac starts someone new on exactly the Everyday pack', () => {
+    const file = JSON.parse(readFileSync(new URL('../../public/everyday-layout.json', import.meta.url)));
+    assert.deepEqual(file, JSON.parse(generateJSON(buildStarterPresetItems('everyday'))),
+      'public/everyday-layout.json differs from the Everyday pack. Write the pack\'s generateJSON output into it.');
+  });
 
   it('touchBarIcons omit Swift-excluded notch widgets and taglines match Touch Bar items', () => {
     for (const preset of STARTER_PRESETS) {

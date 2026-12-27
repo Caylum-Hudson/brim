@@ -17,7 +17,7 @@ import {createGlassLink, storedGlass} from './utils/glass.js';
 import {
   DEVICE_MODE_KEY, NOTCH_FEATURES_KEY, parseDeviceModeState, previewSurface, selectDeviceMode,
 } from './utils/deviceMode.js';
-import {FIRST_LOOK_KEY, confirmFirstLook, startFirstLook, wantsLookStep} from './utils/firstLook.js';
+import {FIRST_LOOK_KEY, confirmFirstLook, startFirstLook, startingWorkspace, wantsLookStep} from './utils/firstLook.js';
 import {
   GITHUB_REPO_URL, STAR_PROMPT_KEY, completeStarPrompt, parseStarPromptState, recordStarPromptSave, shouldShowStarPrompt, snoozeStarPrompt,
 } from './utils/starPrompt.js';
@@ -121,6 +121,9 @@ export default function StudioShell() {
             if (r.workspace?.profiles) {
               restoreWorkspace(r.workspace);
               setBaselinePending(true);
+            } else if (r.startingItems) {
+              // Shown as the notch shows it, and not as an edit: nothing is saved yet.
+              restoreWorkspace(startingWorkspace(r.startingItems));
             }
             // The Mac owns the applied palette. Discard a cached preview on reopen.
             const saved = r.workspace?.settings ?? {};
@@ -596,6 +599,10 @@ export default function StudioShell() {
     {showTutorial && <WelcomeScreen deviceMode={deviceMode} look={simulatorPrefs.notchLook} onClose={closeWelcome} onContinue={choice=>{
       const changes = choice!==deviceMode || firstRun;
       if (changes) chooseDeviceMode(choice);
+      // Someone new starts on the layout for the Mac they say they have.
+      if (native && firstRun) api('first-layout', {device:choice}).then(r => {
+        if (r.startingItems && !editedRef.current) restoreWorkspace(startingWorkspace(r.startingItems));
+      }).catch(() => {});
       if (wantsLookStep(firstLook, changes ? selectDeviceMode(choice).showNotchFeatures : showNotchFeatures)) {
         saveNewLook();
         setChoosingLook(true);
