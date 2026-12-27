@@ -1304,6 +1304,103 @@ enum StudioControlChecks {
         runWeatherFollowChecks()
         runWeatherBridgeChecks()
         runNotchEscapeChecks()
+        runNotchPointerChecks()
+        runPlayerChecks()
+        if #available(macOS 14.0, *) {
+            precondition(DesignerWindowController.webConfiguration().preferences.inactiveSchedulingPolicy == WKPreferences.InactiveSchedulingPolicy.none,
+                         "Studio's page stays able to answer while its window is out of sight")
+        }
+    }
+
+    private final class CheckTrack: NSObject, SpotifyTrack {
+        @objc var name = "Song"
+        @objc var artist = "Band"
+        @objc var duration = 200_000
+        @objc var artworkUrl = ""
+    }
+
+    private final class CheckPlayer: NSObject, SpotifyApplication {
+        var asks = 0
+        var state: OSType = 0x6b505350 // playing
+        @objc var playerState: OSType { asks += 1; return state }
+        @objc var currentTrack: SpotifyTrack { CheckTrack() }
+        @objc var playerPosition: Double { 10 }
+    }
+
+    /// One scripting object for each player, asked once a check, and no clock for one that announces itself.
+    static func runPlayerChecks() {
+        let spotify = "com.spotify.client", safari = "com.apple.Safari"
+        let kept = (PlayerLink.processID, PlayerLink.connect)
+        let player = CheckPlayer()
+        var running: [String: pid_t] = [spotify: 100]
+        var made = 0
+        defer {
+            (PlayerLink.processID, PlayerLink.connect) = kept
+            PlayerLink.forget(spotify)
+            PlayerLink.forget(safari)
+            AppSettings.clearSessionOverrides()
+        }
+        AppSettings.enableSimulatorForSessionOnly()
+        AppSettings.setSimulatorModeForSessionOnly("notch")
+        PlayerLink.queue.sync {}
+        PlayerLink.processID = { running[$0] }
+        PlayerLink.connect = { id in made += 1; return id == spotify ? player : NSObject() }
+        let center = NotificationCenter.default
+        center.post(name: Notification.Name("StudioSimulatorDidOpen"), object: nil)
+
+        /// Until what the players were asked has come back to the main thread.
+        func settle() {
+            for _ in 0..<3 {
+                PlayerLink.queue.sync {}
+                var reached = false
+                DispatchQueue.main.async { reached = true }
+                let limit = Date().addingTimeInterval(3)
+                while !reached && Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+                precondition(reached, "The main queue did not come round")
+            }
+        }
+        let item = MusicBarItem(identifier: .init("checks.players"), interval: 5, disableMarquee: true)
+        settle()
+        func check() {
+            player.asks = 0
+            item.updatePlayer()
+            settle()
+        }
+        check()
+        precondition(player.asks == 1, "Asked \(player.asks) times in one check")
+        precondition(made == 1, "\(made) scripting objects for one player")
+        precondition(item.notchReadout.detail == "Song · Band", item.notchReadout.detail ?? "none")
+        precondition(item.pollsEvery == MusicBarItem.driftCheckInterval, "Playing: only the slow check, \(String(describing: item.pollsEvery))")
+        player.asks = 0
+        for _ in 0..<3 { item.tick() }
+        settle()
+        precondition(player.asks == 0, "A tick between slow checks doesn't ask Spotify")
+        player.state = 0x6b505370 // paused
+        check()
+        precondition(item.pollsEvery == nil, "Spotify says when it changes")
+        player.state = 0x6b505350
+        running[safari] = 7
+        check()
+        precondition(item.pollsEvery == MusicBarItem.driftCheckInterval, "A browser behind a playing Spotify isn't asked")
+        running[spotify] = 101
+        check()
+        precondition(made == 2, "A restarted player gets a new object: \(made)")
+        running[spotify] = nil
+        check()
+        precondition(item.pollsEvery == 5, "A browser tab says nothing, so it is asked")
+        precondition(item.notchReadout.detail == "Nothing playing")
+        center.post(name: Notification.Name("StudioSimulatorDidClose"), object: nil)
+        check()
+        precondition(item.pollsEvery == nil, "No clock behind a closed notch")
+        center.post(name: Notification.Name("StudioSimulatorDidOpen"), object: nil)
+        settle()
+        precondition(item.pollsEvery == 5, "Asked again as soon as the notch opens")
+        running[safari] = nil
+        check()
+        precondition(item.pollsEvery == nil, "Nothing running, nothing to ask")
+        center.post(name: Notification.Name("StudioSimulatorDidClose"), object: nil)
+        settle()
+        print("PASS: one scripting object for each player, one question a check, and no polling for players that announce changes.")
     }
 
     /// One request as the editor's web view makes it, answered before this returns.
@@ -1412,6 +1509,203 @@ enum StudioControlChecks {
 
     /// Escape, sent as a real key through the open notch's own monitor. The pop-ups stand in
     /// invisible windows far off screen, in the order the app has them: notch first.
+    /// A closed notch watches no moves and no keys, and still opens for a pointer or a file that reaches it.
+    static func runNotchPointerChecks() {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let keys = ["simulatorTrigger", "simulatorNotchStyle", "simulatorHideInFullScreen", "notchLook"]
+            .map { "nz.caylum.touchbarstudio." + $0 }
+        let saved = keys.map { defaults.object(forKey: $0) }
+        let panel = StudioSimulator()
+        let board = NSPasteboard.withUniqueName()
+        defer {
+            panel.removeAllMonitors()
+            panel.clear()
+            panel.close()
+            board.releaseGlobally()
+            for (key, value) in zip(keys, saved) { if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) } }
+            AppSettings.clearSessionOverrides()
+        }
+        AppSettings.enableSimulatorForSessionOnly()
+        AppSettings.setSimulatorModeForSessionOnly("notch")
+        AppSettings.simulatorNotchStyle = "notch"
+        AppSettings.simulatorTrigger = "hover"
+        AppSettings.simulatorHideInFullScreen = false
+        AppSettings.notchLook = "glass"
+
+        let screen = NSScreen.main ?? NSScreen.screens[0]
+        let geometry = NotchGeometry.current(for: screen)
+        let zone = StudioSimulator.notchHotzoneFrame(for: geometry)
+        let around = StudioSimulator.notchSensorFrame(for: geometry)
+        precondition(around.minX <= zone.minX - 60 && around.maxX >= zone.maxX + 60 && around.minY <= zone.minY - 100 && around.maxY >= zone.maxY)
+        let far = NSPoint(x: screen.frame.minX + 20, y: screen.frame.minY + 20)
+        let inside = NSPoint(x: zone.midX, y: screen.frame.maxY - 4)
+        let below = NSPoint(x: zone.midX, y: zone.minY - 30)
+        let beside = NSPoint(x: zone.minX - 30, y: inside.y)
+        var mouse = far
+        var buttons = 0
+        var reads = 0
+        panel.pointerLocation = { mouse }
+        panel.pressedMouseButtons = { buttons }
+        panel.sensorScreens = { [geometry] }
+        panel.dragPasteboard = { reads += 1; return board }
+
+        /// Longer than the pause, however much earlier checks have left queued ahead of it.
+        func wait() {
+            let limit = Date().addingTimeInterval(3)
+            repeat { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) } while panel.isWaitingToOpen && Date() < limit
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        }
+        func closed(_ why: String) {
+            precondition(!panel.isNotchOpen && !panel.watchesEveryMove && !panel.watchesEveryKey, "\(why): a closed notch watches nothing")
+            precondition(panel.sensors.map(\.frame) == [around], "\(why): \(panel.sensors.map(\.frame))")
+        }
+        func open(_ why: String) {
+            precondition(panel.isNotchOpen && panel.watchesEveryMove && panel.watchesEveryKey, "\(why): an open notch watches as before")
+            precondition(panel.sensors.isEmpty, "\(why): no sensor over an open notch")
+        }
+        /// As AppKit tells the sensor, so the wiring is checked too.
+        func move(_ point: NSPoint) {
+            mouse = point
+            guard let sensor = panel.sensors.first, let view = sensor.contentView else { preconditionFailure("No sensor to hear the pointer") }
+            view.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0,
+                                                     windowNumber: sensor.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+        }
+        func shut() {
+            panel.collapseNotch(animated: false)
+            reads = 0
+        }
+        func pieces(in view: NSView?) -> NotchPiecesView? {
+            guard let view else { return nil }
+            return view as? NotchPiecesView ?? view.subviews.lazy.compactMap { pieces(in: $0) }.first
+        }
+
+        panel.expandNotch(animated: false)
+        open("Opened")
+        precondition(pieces(in: panel.contentView)?.trackingAreas.isEmpty == false, "Open pieces follow the pointer")
+        shut()
+        closed("Collapsed")
+        precondition(pieces(in: panel.contentView)?.trackingAreas.isEmpty == true, "Closed pieces don't follow the pointer")
+
+        let sensor = panel.sensors[0]
+        precondition(sensor.ignoresMouseEvents && !sensor.canBecomeKey && !sensor.canBecomeMain, "Clicks go through the sensor")
+        precondition(sensor.isExcludedFromWindowsMenu && sensor.sharingType == .none && !sensor.isAccessibilityElement()
+            && sensor.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .stationary, .ignoresCycle]))
+        precondition(sensor.contentView!.trackingAreas.contains { $0.options.contains([.mouseEnteredAndExited, .mouseMoved, .activeAlways]) })
+
+        panel.expandNotch(animated: false, byHotkey: true)
+        open("Hotkey")
+        panel.collapseNotch(animated: true)
+        closed("Collapse with its animation")
+        panel.setStudioKeepOpen(true, screen: screen)
+        open("Held by Studio")
+        panel.setStudioKeepOpen(false)
+        closed("Studio let go")
+        panel.perform(NSSelectorFromString("handleTogglePinNotification"))
+        open("Pinned")
+        panel.perform(NSSelectorFromString("handleTogglePinNotification"))
+        shut()
+        closed("Unpinned and closed")
+        panel.sensorScreens = { [geometry, geometry] }
+        panel.expandNotch(animated: false)
+        shut()
+        precondition(panel.sensors.count == 2, "One sensor for each screen")
+        panel.sensorScreens = { [geometry] }
+        panel.expandNotch(animated: false)
+        shut()
+        closed("Back to one screen")
+
+        // Up from below, after the pause.
+        move(below)
+        move(inside)
+        precondition(!panel.isNotchOpen, "Not before the pause")
+        wait()
+        open("Came up from below")
+        shut()
+        // Still resting there after closing: nothing until it has left downward.
+        move(NSPoint(x: inside.x + 4, y: inside.y))
+        wait()
+        closed("Resting where it was")
+        move(beside)
+        move(inside)
+        wait()
+        closed("Swept in from the side")
+        move(below)
+        move(inside)
+        move(NSPoint(x: around.maxX + 100, y: inside.y))
+        wait()
+        closed("Passed through")
+        // Gone, then straight into the hot zone in one flick: where it was before says nothing.
+        move(beside)
+        move(far)
+        move(inside)
+        wait()
+        open("Fast flick")
+        shut()
+        move(far)
+        buttons = 1
+        move(inside)
+        wait()
+        closed("A button is held")
+        buttons = 0
+
+        // A drag elsewhere is none of the notch's business, and isn't looked into.
+        board.clearContents()
+        board.writeObjects([URL(fileURLWithPath: "/private/tmp/brim-check.txt") as NSURL])
+        buttons = 1
+        for point in [far, below, NSPoint(x: far.x, y: inside.y)] { panel.handlePointerEvent(.leftMouseDragged, at: point) }
+        precondition(reads == 0, "The drag was read \(reads) times away from the notch")
+        closed("Dragging elsewhere")
+        mouse = inside
+        panel.handlePointerEvent(.leftMouseDragged, at: inside)
+        precondition(reads > 0)
+        open("A file dragged to the notch")
+        buttons = 0
+        panel.handleLeftMouseUp()
+        shut()
+
+        // A setting changed in Studio, or a screen plugged in, arrives with the layout on the notch.
+        panel.show(NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 30)), keepStrip: false)
+        shut()
+        closed("Shown and closed")
+        func none(_ why: String) {
+            precondition(panel.sensors.isEmpty && !panel.watchesEveryMove && !panel.watchesEveryKey, "\(why): nothing should be watching")
+        }
+        AppSettings.simulatorTrigger = "click"
+        panel.applyConfiguration()
+        none("No sensor when hover doesn't open")
+        panel.handlePointerEvent(.mouseMoved, at: below)
+        panel.handlePointerEvent(.mouseMoved, at: inside)
+        wait()
+        precondition(!panel.isNotchOpen, "Hover is off")
+        AppSettings.simulatorTrigger = "hover"
+        panel.applyConfiguration()
+        closed("Hover chosen again")
+        panel.sensorScreens = { [geometry, geometry] }
+        panel.perform(NSSelectorFromString("screenParametersChanged"))
+        precondition(panel.sensors.count == 2, "The screens changed")
+        panel.sensorScreens = { [geometry] }
+        panel.perform(NSSelectorFromString("screenParametersChanged"))
+        closed("The screens changed back")
+        AppSettings.notchLook = "dials"
+        panel.applyConfiguration()
+        closed("Another look")
+        AppSettings.setSimulatorModeForSessionOnly("bottom")
+        panel.applyConfiguration()
+        none("The bar needs neither")
+        AppSettings.setSimulatorModeForSessionOnly("notch")
+        panel.applyConfiguration()
+        shut()
+        closed("The notch again")
+        panel.clear()
+        none("Turned off")
+        panel.expandNotch(animated: false)
+        shut()
+        panel.removeAllMonitors()
+        none("Taken down")
+        print("PASS: a closed notch watches no moves or keys, its sensor lets clicks through, and hover and file drags still open it.")
+    }
+
     static func runNotchEscapeChecks() {
         _ = NSApplication.shared
         let defaults = UserDefaults.standard

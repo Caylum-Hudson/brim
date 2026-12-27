@@ -3301,7 +3301,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         }
     }
 
-    private static let queryQueue = DispatchQueue(label: "nz.caylum.brim.nowPlaying", qos: .userInitiated)
+    private static var queryQueue: DispatchQueue { PlayerLink.queue }
     private static let playerStateStopped: OSType = 0x6b505353 // 'kPSS'
     private static let playerStatePlaying: OSType = 0x6b505350 // 'kPSP'
     private static let playerStatePaused: OSType = 0x6b505370  // 'kPSp'
@@ -3646,8 +3646,8 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
     @discardableResult
     private func refreshPlayerState(fetchArtwork: Bool, isRetry: Bool = false) -> Bool {
         guard !isFetching else { return false }
-        let spotifyRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: ActivePlayer.spotify.rawValue).isEmpty
-        let musicRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: ActivePlayer.music.rawValue).isEmpty
+        let spotifyRunning = PlayerLink.isRunning(ActivePlayer.spotify.rawValue)
+        let musicRunning = PlayerLink.isRunning(ActivePlayer.music.rawValue)
         guard spotifyRunning || musicRunning else {
             applySnapshot(NowPlayingSnapshot(player: nil, title: "", artist: "", isPlaying: false, duration: 0, position: 0, artworkURL: "", fetchedAt: Date()), fetchArtwork: false)
             return false
@@ -3657,7 +3657,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         let pop = hostPopover
         NotchApprovalHold.begin()
         NotchApprovalHold.protectPopover(pop, during: true)
-        Self.queryQueue.async { [weak self, weak pop] in
+        Self.queryQueue.async(qos: .userInitiated) { [weak self, weak pop] in
             var spotifySnap: NowPlayingSnapshot?
             var spotifyElapsed: TimeInterval = 0
             if spotifyRunning {
@@ -3834,7 +3834,7 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
             let pop = hostPopover
             NotchApprovalHold.begin()
             NotchApprovalHold.protectPopover(pop, during: true)
-            Self.queryQueue.async { [weak self, weak pop] in
+            Self.queryQueue.async(qos: .userInitiated) { [weak self, weak pop] in
                 let image = Self.fetchAppleMusicArtwork()
                 DispatchQueue.main.async { [weak self, weak pop] in
                     NotchApprovalHold.protectPopover(self?.hostPopover ?? pop, during: false)
@@ -3881,11 +3881,9 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         let pop = hostPopover
         NotchApprovalHold.begin()
         NotchApprovalHold.protectPopover(pop, during: true)
-        Self.queryQueue.async { [weak self, weak pop] in
+        Self.queryQueue.async(qos: .userInitiated) { [weak self, weak pop] in
             let started = CFAbsoluteTimeGetCurrent()
-            if !NSRunningApplication.runningApplications(withBundleIdentifier: player.rawValue).isEmpty,
-               let app = SBApplication(bundleIdentifier: player.rawValue),
-               app.isRunning {
+            if let app = PlayerLink.object(for: player.rawValue) as? SBApplication {
                 switch player {
                 case .spotify:
                     (app as SpotifyApplication).setPlayerPosition?(target)
@@ -3950,11 +3948,9 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         let pop = hostPopover
         NotchApprovalHold.begin()
         NotchApprovalHold.protectPopover(pop, during: true)
-        Self.queryQueue.async { [weak self, weak pop] in
+        Self.queryQueue.async(qos: .userInitiated) { [weak self, weak pop] in
             let started = CFAbsoluteTimeGetCurrent()
-            if !NSRunningApplication.runningApplications(withBundleIdentifier: player.rawValue).isEmpty,
-               let app = SBApplication(bundleIdentifier: player.rawValue),
-               app.isRunning {
+            if let app = PlayerLink.object(for: player.rawValue) as? SBApplication {
                 switch player {
                 case .spotify:
                     let sp = app as SpotifyApplication
@@ -4032,13 +4028,22 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         return trimmed
     }
 
-    /// The song as the notch shows it. Call off the main thread: it talks to the player.
-    static func currentTrack(in bundleIdentifier: String) -> NotchTrack? {
-        guard let player = ActivePlayer(rawValue: bundleIdentifier),
-              let snapshot = player == .spotify ? querySpotify() : queryMusic() else { return nil }
-        return NotchTrack(title: snapshot.title, artist: snapshot.artist, isPlaying: snapshot.isPlaying,
-                          duration: snapshot.duration, position: snapshot.position, fetchedAt: snapshot.fetchedAt,
-                          player: bundleIdentifier, artworkURL: snapshot.artworkURL)
+    /// What a player says about its song: the names even when it has stopped, the rest only when it hasn't.
+    struct PlayerSong {
+        let name: String
+        let artist: String
+        let isPlaying: Bool
+        let track: NotchTrack?
+    }
+
+    /// One visit to Spotify or Music. Call on PlayerLink.queue: it talks to the player.
+    static func song(in bundleIdentifier: String) -> PlayerSong? {
+        guard let player = ActivePlayer(rawValue: bundleIdentifier), let read = read(player) else { return nil }
+        let track = read.snapshot.map {
+            NotchTrack(title: $0.title, artist: $0.artist, isPlaying: $0.isPlaying, duration: $0.duration,
+                       position: $0.position, fetchedAt: $0.fetchedAt, player: bundleIdentifier, artworkURL: $0.artworkURL)
+        }
+        return PlayerSong(name: read.name, artist: read.artist, isPlaying: read.isPlaying, track: track)
     }
 
     /// Fetches the cover for a song. `completion` runs on the main thread.
@@ -4058,83 +4063,49 @@ final class NotchNowPlayingPopoverViewController: NSViewController {
         }.resume()
     }
 
-    private static func querySpotify() -> NowPlayingSnapshot? {
-        guard !NSRunningApplication.runningApplications(withBundleIdentifier: ActivePlayer.spotify.rawValue).isEmpty,
-              let app = SBApplication(bundleIdentifier: ActivePlayer.spotify.rawValue),
-              app.isRunning else {
-            return nil
-        }
-        let sp = app as SpotifyApplication
-        let state = sp.playerState ?? 0
-        if state == playerStateStopped {
-            return nil
-        }
-        let isPlaying = (state == playerStatePlaying)
-        guard let track = sp.currentTrack else {
-            return nil
-        }
-        let title = (track.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else {
-            return nil
-        }
-        let artist = (track.artist ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawDur = track.duration ?? 0
-        let duration = rawDur > 10_000 ? Double(rawDur) / 1000.0 : Double(rawDur)
-        let position = sp.playerPosition ?? 0
-        let artURL = normalizedArtworkURL(track.artworkUrl ?? "")
-        return NowPlayingSnapshot(
-            player: .spotify,
-            title: title,
-            artist: artist,
-            isPlaying: isPlaying,
-            duration: duration,
-            position: position,
-            artworkURL: artURL,
-            fetchedAt: Date()
-        )
-    }
+    private static func querySpotify() -> NowPlayingSnapshot? { read(.spotify)?.snapshot }
 
-    private static func queryMusic() -> NowPlayingSnapshot? {
-        guard !NSRunningApplication.runningApplications(withBundleIdentifier: ActivePlayer.music.rawValue).isEmpty,
-              let app = SBApplication(bundleIdentifier: ActivePlayer.music.rawValue),
-              app.isRunning else {
-            return nil
+    private static func queryMusic() -> NowPlayingSnapshot? { read(.music)?.snapshot }
+
+    private static func read(_ player: ActivePlayer) -> (name: String, artist: String, isPlaying: Bool, snapshot: NowPlayingSnapshot?)? {
+        guard let app = PlayerLink.object(for: player.rawValue) else { return nil }
+        let state: OSType
+        var name = "", artist = "", artworkURL = ""
+        var duration: TimeInterval = 0
+        var position: () -> TimeInterval
+        switch player {
+        case .spotify:
+            guard let spotify = app as? SpotifyApplication else { return nil }
+            state = spotify.playerState ?? 0
+            guard let track = spotify.currentTrack else { return nil }
+            (name, artist) = (track.name ?? "", track.artist ?? "")
+            if state != playerStateStopped {
+                let raw = track.duration ?? 0
+                duration = raw > 10_000 ? Double(raw) / 1000.0 : Double(raw)
+                artworkURL = normalizedArtworkURL(track.artworkUrl ?? "")
+            }
+            position = { spotify.playerPosition ?? 0 }
+        case .music:
+            guard let music = app as? MusicApplication else { return nil }
+            state = music.playerState ?? 0
+            guard let track = music.currentTrack else { return nil }
+            (name, artist) = (track.name ?? "", track.artist ?? "")
+            if state != playerStateStopped { duration = track.duration ?? 0 }
+            position = { music.playerPosition ?? 0 }
         }
-        let mp = app as MusicApplication
-        let state = mp.playerState ?? 0
-        if state == playerStateStopped {
-            return nil
-        }
-        let isPlaying = (state == playerStatePlaying)
-        guard let track = mp.currentTrack else {
-            return nil
-        }
-        let title = (track.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else {
-            return nil
-        }
-        let artist = (track.artist ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let duration = track.duration ?? 0
-        let position = mp.playerPosition ?? 0
-        return NowPlayingSnapshot(
-            player: .music,
-            title: title,
-            artist: artist,
-            isPlaying: isPlaying,
-            duration: duration,
-            position: position,
-            artworkURL: "",
-            fetchedAt: Date()
-        )
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isPlaying = state == playerStatePlaying
+        let snapshot = state == playerStateStopped || name.isEmpty ? nil : NowPlayingSnapshot(
+            player: player, title: name, artist: artist, isPlaying: isPlaying, duration: duration,
+            position: position(), artworkURL: artworkURL, fetchedAt: Date())
+        return (name, artist, isPlaying, snapshot)
     }
 
     private static func fetchAppleMusicArtwork() -> NSImage? {
-        guard !NSRunningApplication.runningApplications(withBundleIdentifier: ActivePlayer.music.rawValue).isEmpty,
-              let app = SBApplication(bundleIdentifier: ActivePlayer.music.rawValue),
-              app.isRunning else {
+        guard let mp = PlayerLink.object(for: ActivePlayer.music.rawValue) as? MusicApplication else {
             return nil
         }
-        let mp = app as MusicApplication
         guard let artworks = mp.currentTrack?.artworks?(),
               let first = artworks.firstObject as? MusicArtwork else {
             return nil

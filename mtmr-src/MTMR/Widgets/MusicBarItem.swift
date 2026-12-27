@@ -224,6 +224,45 @@ private final class SmoothMarqueeView: NSView {
     }
 }
 
+/// How Brim reaches a music player. There is one scripting object for each player's process,
+/// because making one is slow and costs more memory every time.
+enum PlayerLink {
+    /// Everything said to a player goes through here, one thing at a time.
+    static let queue = DispatchQueue(label: "nz.caylum.brim.players", qos: .utility)
+#if STUDIO_SELF_TEST
+    // The checks stand in their own players, so they never reach a real one.
+    static var processID: (String) -> pid_t? = { _ in nil }
+#else
+    static var processID: (String) -> pid_t? = { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.processIdentifier }
+#endif
+    static var connect: (String) -> NSObject? = { SBApplication(bundleIdentifier: $0) }
+    private static var kept: [String: (pid: pid_t, object: NSObject)] = [:]
+    private static let lock = NSLock()
+
+    static func isRunning(_ bundleIdentifier: String) -> Bool { processID(bundleIdentifier) != nil }
+
+    /// Nil when the player isn't running, so that asking never starts it.
+    static func object(for bundleIdentifier: String) -> NSObject? {
+        let pid = processID(bundleIdentifier)
+        lock.lock()
+        defer { lock.unlock() }
+        guard let pid else {
+            kept[bundleIdentifier] = nil
+            return nil
+        }
+        if kept[bundleIdentifier]?.pid != pid { kept[bundleIdentifier] = connect(bundleIdentifier).map { (pid, $0) } }
+        let object = kept[bundleIdentifier]?.object
+        if let app = object as? SBApplication, !app.isRunning { return nil }
+        return object
+    }
+
+    static func forget(_ bundleIdentifier: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        kept[bundleIdentifier] = nil
+    }
+}
+
 class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport {
     func perform(_ control: NotchGlassModule.Control) {
         switch control {
@@ -298,7 +337,12 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
     private let stateLock = NSLock()
     private var _isInvalidated = false
     private var _isUpdating = false
-    private let queryQueue = DispatchQueue(label: "com.toxblh.mtmr.music.query", qos: .utility)
+    private var queryQueue: DispatchQueue { PlayerLink.queue }
+    /// Set by a check: the song shown, or one that could be, comes from something that says nothing.
+    private var mustAsk = false
+    private var lastCheck = Date.distantPast
+    /// Often enough to notice a seek made in the player's own window, which isn't announced.
+    static let driftCheckInterval: TimeInterval = 15
     private let iconSize = NSSize(width: 21, height: 21)
     private var popover: NSPopover?
     private var notificationObservers: [NSObjectProtocol] = []
@@ -441,7 +485,11 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
     }
 
     private func isPlayerRunning(_ ident: Player) -> Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: ident.rawValue).isEmpty
+        PlayerLink.isRunning(ident.rawValue)
+    }
+
+    private func scripting(_ ident: Player) -> NSObject? {
+        PlayerLink.object(for: ident.rawValue)
     }
 
     private static let playing: OSType = 0x6b505350 // 'kPSP'
@@ -453,10 +501,14 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
     /// Players in the order to try: what's playing now, then what played last.
     private func playersByRelevance() -> [Player] {
         let active = [Player.Spotify, .Music].first { ident in
-            guard isPlayerRunning(ident), let app = SBApplication(bundleIdentifier: ident.rawValue), app.isRunning else { return false }
-            let state = ident == .Spotify ? (app as SpotifyApplication).playerState : (app as MusicApplication).playerState
+            guard let app = scripting(ident) else { return false }
+            let state = ident == .Spotify ? (app as? SpotifyApplication)?.playerState : (app as? MusicApplication)?.playerState
             return state == Self.playing
         }
+        return relevantPlayers(active: active)
+    }
+
+    private func relevantPlayers(active: Player?) -> [Player] {
         Self.lastPlayingLock.lock()
         defer { Self.lastPlayingLock.unlock() }
         if let active { Self.lastPlaying = active }
@@ -472,9 +524,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
         queryQueue.async { [weak self] in
             guard let self else { return }
             for ident in self.playersByRelevance() {
-                guard self.isPlayerRunning(ident),
-                      let musicPlayer = SBApplication(bundleIdentifier: ident.rawValue),
-                      musicPlayer.isRunning else { continue }
+                guard let musicPlayer = self.scripting(ident) as? SBApplication else { continue }
                 if ident == .Spotify {
                     (musicPlayer as SpotifyApplication).playpause?()
                     return
@@ -519,9 +569,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
         queryQueue.async { [weak self] in
             guard let self else { return }
             for ident in self.playersByRelevance() {
-                guard self.isPlayerRunning(ident),
-                      let musicPlayer = SBApplication(bundleIdentifier: ident.rawValue),
-                      musicPlayer.isRunning else { continue }
+                guard let musicPlayer = self.scripting(ident) as? SBApplication else { continue }
                 if ident == .Spotify {
                     (musicPlayer as SpotifyApplication).nextTrack?()
                     self.updatePlayer()
@@ -570,9 +618,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
         queryQueue.async { [weak self] in
             guard let self else { return }
             for ident in self.playersByRelevance() {
-                guard self.isPlayerRunning(ident),
-                      let musicPlayer = SBApplication(bundleIdentifier: ident.rawValue),
-                      musicPlayer.isRunning else { continue }
+                guard let musicPlayer = self.scripting(ident) as? SBApplication else { continue }
                 if ident == .Spotify {
                     (musicPlayer as SpotifyApplication).previousTrack?()
                     self.updatePlayer()
@@ -599,14 +645,14 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
                 "com.apple.iTunes.playerInfo",
             ] {
                 distributedObservers.append(dnc.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                    self?.updatePlayer()
+                    // A moment for the player to settle: nothing asks again to put a stale answer right.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { self?.updatePlayer() }
                 })
             }
         }
         if notificationObservers.isEmpty {
             notificationObservers.append(NotificationCenter.default.addObserver(forName: BrimActivityGate.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.updatePlayer()
-                self?.startPolling()
             })
         }
         if workspaceObservers.isEmpty {
@@ -617,47 +663,60 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
                           let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                           let bid = app.bundleIdentifier,
                           self.playerBundleIdentifiers.contains(where: { $0.rawValue == bid }) else { return }
+                    if note.name == NSWorkspace.didTerminateApplicationNotification { PlayerLink.forget(bid) }
                     self.updatePlayer()
                 })
             }
         }
         pollTimer?.invalidate()
         pollTimer = nil
-        startPolling()
         updatePlayer()
     }
 
-    /// For browser tabs and VOX, which don't say when the song changes. Runs only
-    /// while someone can see it, then starts again when the notch opens.
-    private func startPolling() {
-        guard pollTimer == nil, !isInvalidated else { return }
-        let pollStep = max(interval, 2.0)
-        pollTimer = Timer.scheduledTimer(withTimeInterval: pollStep, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            guard BrimActivityGate.shared.shouldPoll() else {
-                self.pollTimer?.invalidate()
-                self.pollTimer = nil
-                return
+    /// How often a player is asked on a clock, if at all.
+    var pollsEvery: TimeInterval? {
+        guard pollTimer != nil else { return nil }
+        return mustAsk ? max(interval, 2.0) : Self.driftCheckInterval
+    }
+
+    /// Spotify and Music say when something changes, so they aren't asked on a clock, only now and then
+    /// while playing to put the progress right. Browser tabs and VOX say nothing. All of it only while
+    /// someone can see it: the notch opening checks again.
+    private func schedulePolling() {
+        var wanted: TimeInterval?
+        if !isInvalidated && BrimActivityGate.shared.shouldPoll() {
+            if mustAsk {
+                wanted = max(interval, 2.0)
+            } else if track?.isPlaying == true {
+                // A progress bar moves along by itself in between; glass shows none.
+                wanted = NotchGlass.isOn ? Self.driftCheckInterval : max(interval, 2.0)
             }
-            if BrimActivityGate.shared.isLowPowerMode {
-                self.lowPowerSkipTick.toggle()
-                if self.lowPowerSkipTick { return }
-            } else {
-                self.lowPowerSkipTick = false
-            }
-            guard self.hasAnyRunningPlayer() else {
-                if self.songTitle?.isEmpty == false {
-                    self.updatePlayer()
-                }
-                return
-            }
-            self.updatePlayer()
         }
+        guard wanted != pollTimer?.timeInterval else { return }
+        pollTimer?.invalidate()
+        pollTimer = nil
+        guard let wanted else { return }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: wanted, repeats: true) { [weak self] _ in self?.tick() }
         pollTimer?.tolerance = 0.5
     }
 
-    private func hasAnyRunningPlayer() -> Bool {
-        playerBundleIdentifiers.contains { isPlayerRunning($0) }
+    func tick() {
+        guard BrimActivityGate.shared.shouldPoll() else {
+            pollTimer?.invalidate()
+            pollTimer = nil
+            return
+        }
+        if BrimActivityGate.shared.isLowPowerMode {
+            lowPowerSkipTick.toggle()
+            if lowPowerSkipTick { return }
+        } else {
+            lowPowerSkipTick = false
+        }
+        if mustAsk || Date().timeIntervalSince(lastCheck) > Self.driftCheckInterval - 1 {
+            updatePlayer()
+        } else {
+            noteReadoutChanged()
+        }
     }
 
     func updatePlayer() {
@@ -674,22 +733,32 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
                 self._isUpdating = false
                 self.stateLock.unlock()
             }
+            // Scripting leaves a lot behind, and this queue is slow to sweep up by itself.
+            autoreleasepool { self.check() }
+        }
+    }
 
-            var resolvedTitle = ""
-            var resolvedPlayer: Player?
+    /// One visit to the players, asking each no more than once.
+    private func check() {
+        var resolvedTitle = ""
+        var resolvedPlayer: Player?
+        var asked: [Player: NotchNowPlayingPopoverViewController.PlayerSong?] = [:]
+        func song(_ ident: Player) -> NotchNowPlayingPopoverViewController.PlayerSong? {
+            if let known = asked[ident] { return known }
+            let song = NotchNowPlayingPopoverViewController.song(in: ident.rawValue)
+            asked[ident] = .some(song)
+            return song
+        }
+        let active = [Player.Spotify, .Music].first { song($0)?.isPlaying == true }
 
-            for ident in self.playersByRelevance() {
-                guard self.isPlayerRunning(ident),
-                      let musicPlayer = SBApplication(bundleIdentifier: ident.rawValue),
-                      musicPlayer.isRunning else { continue }
-
-                var tempTitle = ""
-                if ident == .Spotify {
-                    tempTitle = (musicPlayer as SpotifyApplication).title
-                } else if ident == .iTunes {
+        for ident in relevantPlayers(active: active) {
+            var tempTitle = ""
+            if ident == .Spotify || ident == .Music {
+                guard let read = song(ident) else { continue }
+                tempTitle = formatTrackTitle(artist: read.artist, name: read.name)
+            } else if let musicPlayer = scripting(ident) as? SBApplication {
+                if ident == .iTunes {
                     tempTitle = (musicPlayer as iTunesApplication).title
-                } else if ident == .Music {
-                    tempTitle = (musicPlayer as MusicApplication).title
                 } else if ident == .VOX {
                     tempTitle = (musicPlayer as VoxApplication).title
                 } else if ident == .Safari {
@@ -735,45 +804,50 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
                         if !tempTitle.isEmpty { break }
                     }
                 }
-
-                let candidate = tempTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !candidate.isEmpty {
-                    resolvedTitle = candidate
-                    resolvedPlayer = ident
-                    break
-                }
             }
 
-            let track = resolvedPlayer.flatMap { NotchNowPlayingPopoverViewController.currentTrack(in: $0.rawValue) }
-
-            let appIcon: NSImage?
-            if !resolvedTitle.isEmpty,
-               let resolvedPlayer,
-               let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: resolvedPlayer.rawValue) {
-                let icon = NSWorkspace.shared.icon(forFile: appURL.path)
-                icon.size = self.iconSize
-                appIcon = icon
-            } else {
-                appIcon = Self.defaultIcon()
+            let candidate = tempTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !candidate.isEmpty {
+                resolvedTitle = candidate
+                resolvedPlayer = ident
+                break
             }
+        }
 
-            DispatchQueue.main.async { [weak self] in
-                guard let self, !self.isInvalidated else { return }
-                self.show(track)
-                if resolvedTitle == self.songTitle {
-                    return
-                }
-                self.songTitle = resolvedTitle
-                self.currentIcon = resolvedTitle.isEmpty ? Self.defaultIcon() : appIcon
-                self.view.toolTip = resolvedTitle.isEmpty ? "Now Playing" : resolvedTitle
-                self.marqueeView.update(
-                    text: resolvedTitle,
-                    icon: self.currentIcon,
-                    disableMarquee: self.disableMarquee
-                )
-                self.studioContentWidthDidChange?()
-                self.noteReadoutChanged()
+        let track = resolvedPlayer.flatMap { asked[$0] ?? nil }?.track
+        let silent: [Player] = [.VOX, .Chrome, .Safari]
+        let mustAsk = resolvedPlayer.map(silent.contains) ?? silent.contains(where: isPlayerRunning)
+
+        let appIcon: NSImage?
+        if !resolvedTitle.isEmpty,
+           let resolvedPlayer,
+           let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: resolvedPlayer.rawValue) {
+            let icon = NSWorkspace.shared.icon(forFile: appURL.path)
+            icon.size = self.iconSize
+            appIcon = icon
+        } else {
+            appIcon = Self.defaultIcon()
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isInvalidated else { return }
+            self.mustAsk = mustAsk
+            self.lastCheck = Date()
+            self.show(track)
+            self.schedulePolling()
+            if resolvedTitle == self.songTitle {
+                return
             }
+            self.songTitle = resolvedTitle
+            self.currentIcon = resolvedTitle.isEmpty ? Self.defaultIcon() : appIcon
+            self.view.toolTip = resolvedTitle.isEmpty ? "Now Playing" : resolvedTitle
+            self.marqueeView.update(
+                text: resolvedTitle,
+                icon: self.currentIcon,
+                disableMarquee: self.disableMarquee
+            )
+            self.studioContentWidthDidChange?()
+            self.noteReadoutChanged()
         }
     }
 }
@@ -799,7 +873,7 @@ extension SBApplication: SpotifyApplication {}
 
 extension SBObject: SpotifyTrack {}
 
-private func formatTrackTitle(artist: String?, name: String?) -> String {
+func formatTrackTitle(artist: String?, name: String?) -> String {
     let trimmedArtist = (artist ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     let trimmedName = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmedArtist.isEmpty && trimmedName.isEmpty { return "" }

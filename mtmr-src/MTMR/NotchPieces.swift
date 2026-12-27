@@ -389,7 +389,7 @@ final class NotchPiecesView: NSView {
     private var labelBlur: NotchGlassBlur?
     private var labelTimer: Timer?
 
-    private(set) var mode = Mode.closed
+    private(set) var mode = Mode.closed { didSet { if (mode == .closed) != (oldValue == .closed) { updateTrackingAreas() } } }
     var metrics = Metrics() {
         didSet { for piece in pieces { piece.radius = NotchPieceLayout.radius(attached: metrics.hasCamera) } }
     }
@@ -442,6 +442,9 @@ final class NotchPiecesView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let movement { removeTrackingArea(movement) }
+        movement = nil
+        // A closed notch takes no click, so it has no use for the pointer either.
+        guard mode != .closed else { return }
         let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
         addTrackingArea(area)
         movement = area

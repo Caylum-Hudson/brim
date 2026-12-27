@@ -37,8 +37,7 @@ struct NotchGeometry {
         )
     }
 
-    static func activeScreen() -> NSScreen? {
-        let mouse = NSEvent.mouseLocation
+    static func activeScreen(at mouse: NSPoint = NSEvent.mouseLocation) -> NSScreen? {
         return NSScreen.screens.first(where: { $0.frame.contains(mouse) })
             ?? NSScreen.main
             ?? NSScreen.screens.first
@@ -604,13 +603,16 @@ final class StudioSimulator: NSPanel {
     /// The checks stand in their own pointer, and never move the real one.
     var pointerLocation: () -> NSPoint = { NSEvent.mouseLocation }
     var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
+    /// What is being dragged, and the screens there are. The checks stand in their own.
+    var dragPasteboard: () -> NSPasteboard = { NSPasteboard(name: .drag) }
+    var sensorScreens: () -> [NotchGeometry] = { NSScreen.screens.map(NotchGeometry.current(for:)) }
     /// A press outside an open File Shelf, which may be the start of dragging a file to it.
     private var trayPress: (point: NSPoint, dragCount: Int)?
     private var releaseTimer: Timer?
     private var isFileTrayOpen: Bool { isNotchOpen && isShowingPieces && pieces.mode == .tray }
-    private(set) var isNotchOpen = false
+    private(set) var isNotchOpen = false { didSet { syncPointerListeners() } }
     private(set) var isPinned = false
-    private(set) var heldOpenForStudio = false
+    private(set) var heldOpenForStudio = false { didSet { syncPointerListeners() } }
     private var previewOnlyUntil: Date?
     private var selectedStudioId: String?
     private weak var selectedNotchItem: CustomButtonTouchBarItem?
@@ -647,8 +649,14 @@ final class StudioSimulator: NSPanel {
     private var isMouseInHotzone = false
     private var activeNotchScreen: NSScreen?
     private var hotKeyManager: StudioHotKeyManager?
+    /// Between installNotchMouseMonitors and removeAllMonitors.
+    private var isListening = false
+    /// Round the closed notch, one for each screen.
+    private(set) var sensors: [NotchSensorPanel] = []
     private var globalMoveMonitor: Any?
     private var localMoveMonitor: Any?
+    private var globalDragMonitor: Any?
+    private var localDragMonitor: Any?
     private var globalClickMonitor: Any?
     private var localClickMonitor: Any?
     private var globalMouseUpMonitor: Any?
@@ -847,7 +855,7 @@ final class StudioSimulator: NSPanel {
                 return
             }
         case .leftMouseDown:
-            lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+            lastObservedDragChangeCount = dragPasteboard().changeCount
             if isShowingPieces, isNotchOpen, pieces.mode == .tray, pieces.isCamera(piecesPoint(NSEvent.mouseLocation)) {
                 closeShelfTray()
                 return
@@ -1318,6 +1326,13 @@ final class StudioSimulator: NSPanel {
         )
     }
 
+    /// Wider and much deeper than the hot zone, so the pointer is seen on its way there. It also
+    /// reaches up, for a screen placed above.
+    static func notchSensorFrame(for geometry: NotchGeometry) -> NSRect {
+        let zone = notchHotzoneFrame(for: geometry)
+        return NSRect(x: zone.minX - 60, y: zone.minY - 100, width: zone.width + 120, height: zone.height + 160)
+    }
+
     private func notchCanvasFrame(for geometry: NotchGeometry, style: NotchBackdropView.VisualStyle) -> NSRect {
         if usesPieces { return Self.piecesCanvasFrame(for: geometry, preferred: preferredWidth, attached: style == .attachedNotch) }
         let expanded = Self.notchExpandedFrame(for: geometry, preferred: preferredWidth, style: style)
@@ -1343,13 +1358,15 @@ final class StudioSimulator: NSPanel {
     // MARK: - Top-Edge Mouse Monitors & Hotkey
 
     private func installNotchMouseMonitors() {
-        if globalMoveMonitor == nil {
-            globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+        isListening = true
+        // A drag is only reported while the button is down, so it can be watched for all the time.
+        if globalDragMonitor == nil {
+            globalDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
                 if let self { self.handlePointerEvent(event.type, at: self.pointerLocation()) }
             }
         }
-        if localMoveMonitor == nil {
-            localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+        if localDragMonitor == nil {
+            localDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
                 if let self { self.handlePointerEvent(event.type, at: self.pointerLocation()) }
                 return event
             }
@@ -1376,18 +1393,61 @@ final class StudioSimulator: NSPanel {
                 return event
             }
         }
-        // A key goes to one of these: the first only sees what other apps are sent.
-        if globalKeyMonitor == nil {
-            globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                self?.handleKeyDown(event, global: true)
-            }
-        }
+        // Keys other apps are sent are only watched while the notch is open.
         if localKeyMonitor == nil {
             localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self else { return event }
                 return self.handleKeyDown(event, global: false)
             }
         }
+        syncPointerListeners()
+    }
+
+    /// Which monitors are watching, for the checks.
+    var isWaitingToOpen: Bool { hoverOpenTimer?.isValid == true }
+    var watchesEveryMove: Bool { globalMoveMonitor != nil }
+    var watchesEveryKey: Bool { globalKeyMonitor != nil }
+
+    /// The one place that follows open and closed. Open: every pointer move and key is watched.
+    /// Closed: neither is, and only a sensor round the notch hears the pointer arrive.
+    private func syncPointerListeners() {
+        let listening = isListening && isNotchMode
+        let open = isNotchOpen || heldOpenForStudio
+        if listening && open {
+            if globalMoveMonitor == nil {
+                globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+                    if let self { self.handlePointerEvent(event.type, at: self.pointerLocation()) }
+                }
+            }
+            if localMoveMonitor == nil {
+                localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+                    if let self { self.handlePointerEvent(event.type, at: self.pointerLocation()) }
+                    return event
+                }
+            }
+            if globalKeyMonitor == nil {
+                globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    self?.handleKeyDown(event, global: true)
+                }
+            }
+        } else {
+            for monitor in [globalMoveMonitor, localMoveMonitor, globalKeyMonitor].compactMap({ $0 }) {
+                NSEvent.removeMonitor(monitor)
+            }
+            (globalMoveMonitor, localMoveMonitor, globalKeyMonitor) = (nil, nil, nil)
+        }
+        let senses = listening && !open && AppSettings.simulatorTrigger == "hover"
+            && AppSettings.simulatorEnabled && AppSettings.touchBarEnabled
+        let frames = senses ? sensorScreens().map(Self.notchSensorFrame) : []
+        guard sensors.map(\.frame) != frames else { return }
+        sensors.forEach { $0.close() }
+        sensors = frames.map { frame in
+            NotchSensorPanel(frame: frame) { [weak self] in
+                guard let self, !self.isNotchOpen else { return }
+                self.handlePointerEvent(.mouseMoved, at: self.pointerLocation())
+            }
+        }
+        sensors.forEach { $0.orderFrontRegardless() }
     }
 
     /// Escape closes one thing at a time: a drag, what is open inside a pop-up, the pop-up,
@@ -1464,13 +1524,14 @@ final class StudioSimulator: NSPanel {
     }
 
     func removeAllMonitors() {
-        if let m = globalMoveMonitor { NSEvent.removeMonitor(m); globalMoveMonitor = nil }
-        if let m = localMoveMonitor { NSEvent.removeMonitor(m); localMoveMonitor = nil }
+        isListening = false
+        syncPointerListeners()
+        if let m = globalDragMonitor { NSEvent.removeMonitor(m); globalDragMonitor = nil }
+        if let m = localDragMonitor { NSEvent.removeMonitor(m); localDragMonitor = nil }
         if let m = globalClickMonitor { NSEvent.removeMonitor(m); globalClickMonitor = nil }
         if let m = localClickMonitor { NSEvent.removeMonitor(m); localClickMonitor = nil }
         if let m = globalMouseUpMonitor { NSEvent.removeMonitor(m); globalMouseUpMonitor = nil }
         if let m = localMouseUpMonitor { NSEvent.removeMonitor(m); localMouseUpMonitor = nil }
-        if let m = globalKeyMonitor { NSEvent.removeMonitor(m); globalKeyMonitor = nil }
         if let m = localKeyMonitor { NSEvent.removeMonitor(m); localKeyMonitor = nil }
     }
 
@@ -1507,7 +1568,7 @@ final class StudioSimulator: NSPanel {
     }
 
     func handleOutsideOrNotchClick(at mouse: NSPoint, button: NSEvent.EventType = .leftMouseDown) {
-        lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+        lastObservedDragChangeCount = dragPasteboard().changeCount
         trayPress = nil
         guard isNotchMode else { return }
         if isNotchOpen {
@@ -2264,7 +2325,7 @@ final class StudioSimulator: NSPanel {
     private static let shelfDragTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff, .URL]
 
     private func isCurrentFileDragActive() -> Bool {
-        let dragPB = NSPasteboard(name: .drag)
+        let dragPB = dragPasteboard()
         let count = dragPB.changeCount
         let hasFileTypes = dragPB.availableType(from: Self.shelfDragTypes) != nil
         let pressed = pressedMouseButtons()
@@ -2280,7 +2341,7 @@ final class StudioSimulator: NSPanel {
     }
 
     func handleLeftMouseUp() {
-        lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+        lastObservedDragChangeCount = dragPasteboard().changeCount
         activeFileDragChangeCount = nil
         setShelfDragHighlights(false)
         if let press = trayPress {
@@ -2314,15 +2375,15 @@ final class StudioSimulator: NSPanel {
         eventType == .mouseMoved && pressedMouseButtons == 0
     }
 
-    private func handlePointerEvent(_ type: NSEvent.EventType, at mouse: NSPoint) {
+    func handlePointerEvent(_ type: NSEvent.EventType, at mouse: NSPoint) {
         if isCarrying {
             // A widget from Studio's drawer. One off the notch is moved by the notch's own events.
             if type == .leftMouseDragged, directDrag == nil { moveCarry(to: mouse) }
             return
         }
-        if type == .mouseMoved || NSEvent.pressedMouseButtons == 0 {
+        if type == .mouseMoved || pressedMouseButtons() == 0 {
             if activeFileDragChangeCount != nil {
-                lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+                lastObservedDragChangeCount = dragPasteboard().changeCount
                 activeFileDragChangeCount = nil
             }
             setShelfDragHighlights(false)
@@ -2331,8 +2392,7 @@ final class StudioSimulator: NSPanel {
            isNotchMode,
            AppSettings.simulatorEnabled,
            AppSettings.touchBarEnabled,
-           let screen = NotchGeometry.activeScreen(),
-           isCurrentFileDragActive() {
+           let screen = NotchGeometry.activeScreen(at: mouse) {
             let geo = NotchGeometry.current(for: screen)
             let hotWidth = geo.notchWidth + 64
             let hotzone = NSRect(
@@ -2341,11 +2401,15 @@ final class StudioSimulator: NSPanel {
                 width: hotWidth,
                 height: 60
             )
+            // A closed notch only minds a drag that reaches it, and doesn't look at what is dragged before then.
+            guard isNotchOpen || hotzone.contains(mouse), isCurrentFileDragActive() else {
+                return handleDragOrMove(type, at: mouse)
+            }
             if !isNotchOpen, hotzone.contains(mouse) {
                 if AppSettings.simulatorHideInFullScreen && !heldOpenForStudio && !isPinned && Self.isFullScreenActive(on: screen) {
                     return
                 }
-                let count = NSPasteboard(name: .drag).changeCount
+                let count = dragPasteboard().changeCount
                 activeFileDragChangeCount = count
                 lastObservedDragChangeCount = count
                 activeNotchScreen = screen
@@ -2360,7 +2424,12 @@ final class StudioSimulator: NSPanel {
                 setShelfDragHighlights(true)
             }
         }
-        if !isNotchOpen && !Self.shouldAllowNotchHover(eventType: type, pressedMouseButtons: NSEvent.pressedMouseButtons) {
+        handleDragOrMove(type, at: mouse)
+    }
+
+    /// What a move or a drag means once it is known to carry no file to the notch.
+    private func handleDragOrMove(_ type: NSEvent.EventType, at mouse: NSPoint) {
+        if !isNotchOpen && !Self.shouldAllowNotchHover(eventType: type, pressedMouseButtons: pressedMouseButtons()) {
             previousPointer = mouse
             if isMouseInHotzone {
                 isMouseInHotzone = false
@@ -2385,14 +2454,19 @@ final class StudioSimulator: NSPanel {
         // menu bar never arms the dwell timer. Exit below to try again.
         defer { previousPointer = mouse }
         guard AppSettings.simulatorTrigger == "hover",
-              let screen = NotchGeometry.activeScreen() else { return }
+              let screen = NotchGeometry.activeScreen(at: mouse) else { return }
         let geo = NotchGeometry.current(for: screen)
         let hotzone = Self.notchHotzoneFrame(for: geo)
         let inHotzone = hotzone.contains(mouse)
 
         if inHotzone && !isMouseInHotzone {
-            guard let previousPointer, screen.frame.contains(previousPointer),
-                  Self.enteredFromBelow(hotzone, from: previousPointer, to: mouse) else { return }
+            // Where the pointer was only counts if the sensor saw it there. One that arrives from
+            // further off in a single flick is taken to have come from below, and the pause below
+            // still sorts out a sweep.
+            if let previousPointer, Self.notchSensorFrame(for: geo).contains(previousPointer) {
+                guard screen.frame.contains(previousPointer),
+                      Self.enteredFromBelow(hotzone, from: previousPointer, to: mouse) else { return }
+            }
             if AppSettings.simulatorHideInFullScreen && !heldOpenForStudio && !isPinned && Self.isFullScreenActive(on: screen) {
                 return
             }
@@ -2412,9 +2486,8 @@ final class StudioSimulator: NSPanel {
             hoverOpenTimer?.invalidate()
             hoverOpenTimer = Timer.scheduledTimer(withTimeInterval: 0.075, repeats: false) { [weak self] _ in
                 guard let self, !self.isNotchOpen else { return }
-                let nowMouse = NSEvent.mouseLocation
-                if NSEvent.pressedMouseButtons == 0,
-                   Self.notchHotzoneFrame(for: geo).contains(nowMouse) {
+                if self.pressedMouseButtons() == 0,
+                   Self.notchHotzoneFrame(for: geo).contains(self.pointerLocation()) {
                     self.expandNotch(animated: true, byHotkey: false)
                 } else {
                     self.isMouseInHotzone = false
@@ -2776,8 +2849,8 @@ final class StudioSimulator: NSPanel {
         setShelfDragHighlights(false)
         cancelTimers()
         minimumCollapseDeadline = 0
-        lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
-        previousPointer = NSEvent.mouseLocation
+        lastObservedDragChangeCount = dragPasteboard().changeCount
+        previousPointer = pointerLocation()
         isMouseInHotzone = false
         isNotchOpen = false
         previewOnlyUntil = nil
@@ -2924,6 +2997,8 @@ final class StudioSimulator: NSPanel {
         guard AppSettings.simulatorEnabled, AppSettings.touchBarEnabled, row != nil else { return }
         activeNotchScreen = validActiveScreen()
         positionPanel()
+        // The sensors follow the screens there are now.
+        syncPointerListeners()
     }
 
     @objc private func positionPanel() {
@@ -3466,7 +3541,7 @@ final class StudioSimulator: NSPanel {
     }
 
     func clear() {
-        lastObservedDragChangeCount = NSPasteboard(name: .drag).changeCount
+        lastObservedDragChangeCount = dragPasteboard().changeCount
         activeFileDragChangeCount = nil
         setShelfDragHighlights(false)
         cancelCarry()

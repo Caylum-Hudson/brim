@@ -56,6 +56,14 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         return bundledWebAppURL != nil
     }
 
+    /// WebKit puts a page to sleep once it has been out of sight for eight minutes. A sleeping page
+    /// can't answer when asked for a frame, and the screen's timer then runs until the window returns.
+    static func webConfiguration() -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none }
+        return config
+    }
+
     /// `tab` is one of the editor's own tab names.
     func showWindow(tab: String? = nil) {
         // If window exists, just bring it forward
@@ -67,7 +75,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
         }
 
         // Create WKWebView with preferences
-        let config = WKWebViewConfiguration()
+        let config = Self.webConfiguration()
         if !compact {
             config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "brimNotch")
         }
