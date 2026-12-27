@@ -1,5 +1,6 @@
 import {useRef, useState} from 'react';
 import {getPermissionLabel} from '../../data/controlAvailability';
+import {LOOKS} from '../../data/looks';
 import {paletteTokens, palettes} from '../../utils/themeTokens.js';
 import DeveloperMode from '../DeveloperMode';
 import MiniNotch from '../Notch/MiniNotch';
@@ -7,7 +8,6 @@ import {KeyboardScene, SampleScene} from '../Notch/Scene';
 import StudioIcon from '../StudioIcon';
 
 const SECTIONS = ['Appearance', 'Notch', 'Touch Bar', 'Permissions', 'Backup'];
-const LOOKS = [['glass', 'Glass'], ['dials', 'Dials'], ['blocks', 'Color Blocks'], ['classic', 'Classic']];
 const SHAPES = [['auto', 'Automatic'], ['notch', 'Attached'], ['pill', 'Floating Pill']];
 const HOTKEYS = [['optionShiftT', '⌥⇧T'], ['optionSpace', '⌥Space'], ['controlSpace', '⌃Space'], ['commandShiftB', '⌘⇧B'], ['off', 'None']];
 

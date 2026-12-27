@@ -381,6 +381,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 var response: [String: Any] = ["success": true,"workspaceLoadError":store.workspaceLoadError.map { $0 as Any } ?? NSNull(),"activeProfile":store.activeProfile,"enabled":AppSettings.touchBarEnabled,"keepControlStrip":AppSettings.showControlStripState]
                 if StudioWorkspaceResponsePolicy.includesWorkspace(method:taskMethod(urlSchemeTask),statusOnly:statusOnly) {
                     response["workspace"] = store.apiWorkspace
+                    response["firstLook"] = Self.firstLook(store: store)
                 }
                 response["simulator"] = AppSettings.simulatorEnabled
                 response["simulatorMode"] = AppSettings.simulatorMode
@@ -772,6 +773,13 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
             }
         }
+    }
+
+    /// For first launch: whether this Mac has run Brim before, and the look someone new starts on.
+    static func firstLook(store: StudioStore) -> [String: Any] {
+        let saved = AppSettings.savedNotchLook.flatMap(NotchLook.init(rawValue:))
+        let usedBefore = saved != nil || AppSettings.hasSavedSimulatorChoice || FileManager.default.fileExists(atPath: store.file.path)
+        return ["usedBefore": usedBefore, "look": (saved ?? AppSettings.newUserNotchLook).rawValue]
     }
 
     private func nativeBarAppRows() -> [[String: String]] {

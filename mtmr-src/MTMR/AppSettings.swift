@@ -64,6 +64,17 @@ struct AppSettings {
     @UserDefault(key: "nz.caylum.touchbarstudio.notchLook", defaultValue: "dials")
     static var notchLook: String
 
+    /// The look someone chose, or nil while they are on the default.
+    static var savedNotchLook: String? { UserDefaults.standard.string(forKey: "nz.caylum.touchbarstudio.notchLook") }
+
+    /// Whether the notch has ever been switched on or off by hand.
+    static var hasSavedSimulatorChoice: Bool { UserDefaults.standard.object(forKey: simulatorDefaultsKey) != nil }
+
+    /// What a new user's notch starts on. Glass needs macOS 26.
+    static var newUserNotchLook: NotchLook { hasLiquidGlass ? .glass : .dials }
+    /// A variable so the checks can stand in for an older Mac.
+    static var hasLiquidGlass: Bool = { if #available(macOS 26.0, *) { return true }; return false }()
+
     /// How much Liquid Glass is dimmed, from 0 (clear) to 1. Nil follows macOS. See `NotchGlass`.
     static var glassAmount: Double? {
         get { (UserDefaults.standard.object(forKey: "nz.caylum.touchbarstudio.glassAmount") as? NSNumber)?.doubleValue }

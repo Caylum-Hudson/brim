@@ -17,6 +17,7 @@ import {createGlassLink, storedGlass} from './utils/glass.js';
 import {
   DEVICE_MODE_KEY, NOTCH_FEATURES_KEY, parseDeviceModeState, previewSurface, selectDeviceMode,
 } from './utils/deviceMode.js';
+import {FIRST_LOOK_KEY, confirmFirstLook, startFirstLook, wantsLookStep} from './utils/firstLook.js';
 import {
   GITHUB_REPO_URL, STAR_PROMPT_KEY, completeStarPrompt, parseStarPromptState, recordStarPromptSave, shouldShowStarPrompt, snoozeStarPrompt,
 } from './utils/starPrompt.js';
@@ -84,6 +85,10 @@ export default function StudioShell() {
   // The last city chosen on the notch that this copy of the layout includes.
   const nativeRevisionRef=useRef(0);
   const editedRef=useRef(false);
+  // Whether to ask for a notch look. Read before anything here is saved: see firstLook.js.
+  const [firstLook,setFirstLook]=useState(()=>native ? startFirstLook(readPreference) : 'no');
+  const newLookRef=useRef('dials');
+  useEffect(()=>{if(native)writePreference(FIRST_LOOK_KEY,firstLook);},[firstLook]);
   const [glass,setGlass]=useState(()=>({amount:storedGlass(),system:0}));
   const [glassLink]=useState(()=>createGlassLink(sendGlass,setGlass,setStatus));
   useEffect(()=>{
@@ -106,6 +111,8 @@ export default function StudioShell() {
       const includeWorkspace=!studioWorkspaceFetchedRef.current;
       const request=api(includeWorkspace?'studio':'studio?statusOnly=1').then(r=>{
         if (includeWorkspace) {
+          newLookRef.current = r.firstLook?.look ?? 'dials';
+          setFirstLook(state => confirmFirstLook(state, r.firstLook));
           const hasStoredWorkspace = r.workspace && Object.keys(r.workspace).some(key => key !== 'settings');
           const validationError = hasStoredWorkspace ? workspaceImportError(r.workspace) : null;
           const loadError = r.workspaceLoadError || validationError || '';
@@ -465,6 +472,7 @@ export default function StudioShell() {
     setDevicePrefs(current => ({...current, showNotchFeatures: visible}));
   }, []);
   const [firstRun,setFirstRun]=useState(()=>native && !readPreference('studio-welcome-seen'));
+  const [choosingLook,setChoosingLook]=useState(false);
   const [tutorialOpen,setTutorialOpen]=useState(false);
   const [accessLater,setAccessLater]=useState(false);
   const [wingsOpen,setWingsOpen]=useState(true);
@@ -491,7 +499,15 @@ export default function StudioShell() {
     });
   };
   const showTutorial = (firstRun && enabled!==null) || tutorialOpen;
+  // A new user's look is saved, never left to the default that people updating are on.
+  const saveNewLook=()=>updateSimulatorPrefs({notchLook:newLookRef.current});
   const closeWelcome=()=>{
+    if(firstLook==='ask'){
+      // Leaving the first question skips the look step.
+      if(!choosingLook) saveNewLook();
+      setFirstLook('done');
+    }
+    setChoosingLook(false);
     writePreference('studio-welcome-seen','1');
     setFirstRun(false);
     setTutorialOpen(false);
@@ -509,7 +525,8 @@ export default function StudioShell() {
   const surface = previewSurface({native, simulator, mode:simulatorPrefs.mode, deviceMode});
   const onNotch = surface==='notch';
   // The real notch stays open on every page, so changes in Settings show as they are made.
-  const holdsNotch = liveNotch && !(firstRun && showTutorial);
+  // It also opens for the look step, to show what is picked there.
+  const holdsNotch = liveNotch && (!(firstRun && showTutorial) || choosingLook);
   useEffect(()=>{
     if (!bridge) return undefined;
     bridge.postMessage({action:'studioActive', active:holdsNotch}).catch(()=>{});
@@ -577,7 +594,16 @@ export default function StudioShell() {
       </aside>
     )}
     {showTutorial && <WelcomeScreen deviceMode={deviceMode} look={simulatorPrefs.notchLook} onClose={closeWelcome} onContinue={choice=>{
-      if (choice!==deviceMode || firstRun) chooseDeviceMode(choice);
+      const changes = choice!==deviceMode || firstRun;
+      if (changes) chooseDeviceMode(choice);
+      if (wantsLookStep(firstLook, changes ? selectDeviceMode(choice).showNotchFeatures : showNotchFeatures)) {
+        saveNewLook();
+        setChoosingLook(true);
+        return;
+      }
+      closeWelcome();
+      changeTab('Studio');
+    }} choosingLook={choosingLook} onLook={notchLook=>updateSimulatorPrefs({notchLook})} onDone={()=>{
       closeWelcome();
       changeTab('Studio');
     }}/>}

@@ -210,6 +210,11 @@ enum StudioControlChecks {
             if (deviceBtns.length !== 2) return false;
             document.querySelector('.welcome button.primary').click();
             await wait();
+            // This store has never seen Brim, so a look comes next.
+            if (!document.querySelector('.welcome-looks')) return false;
+            document.querySelector('.welcome button.primary').click();
+            await wait();
+            if (document.querySelector('.welcome')) return false;
             const tabs = document.querySelectorAll('.studio-header nav button');
             tabs[3].click();
             await wait();
@@ -320,6 +325,284 @@ enum StudioControlChecks {
         precondition(dropCheck.validPreview, "Dropped Study key must produce a valid native preview")
         print("PASS: WebKit hands Study to a simulated notch, which snaps it into the middle, validates the native preview, opens settings and edits its links.")
         print("PASS: bundled editor renders in WebKit, status fetch succeeds, removed routes return 404.")
+        runFirstLookChecks()
+    }
+
+    private final class FirstLookBridge: NSObject, WKScriptMessageHandlerWithReply {
+        var holds: [Bool] = []
+        func userContentController(_ controller: WKUserContentController,
+            didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+            let body = message.body as? [String: Any]
+            if body?["action"] as? String == "studioActive" { holds.append(body?["active"] as? Bool == true) }
+            replyHandler(body?["action"] as? String == "selectHighlight" ? ["x": NSNull()] as Any : true as Any, nil)
+        }
+    }
+
+    /// A page shows where the keyboard is only in a key window, which a hidden one never becomes.
+    private final class KeyedWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+    }
+
+    /// One Mac opening Brim: its own saved layout and editor storage. Reloading stands in for quitting.
+    private final class FirstLookMac {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Brim-firstlook-selftest-\(UUID().uuidString)")
+        let bridge = FirstLookBridge()
+        let store: StudioStore
+        let web: WKWebView
+        let window: NSWindow
+
+        init(storage: [String: String] = [:], savedLayout: Bool = false) {
+            AppSettings.enableSimulatorForSessionOnly()
+            AppSettings.setSimulatorModeForSessionOnly("notch")
+            if savedLayout {
+                try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try! JSONSerialization.data(withJSONObject: ["version": 1, "profiles": ["default": ["items": [[String: Any]]()]]])
+                    .write(to: directory.appendingPathComponent("workspace.json"))
+            }
+            store = StudioStore(directory: directory)
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = .nonPersistent()
+            configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "brimNotch")
+            let seed = String(data: try! JSONSerialization.data(withJSONObject: storage), encoding: .utf8)!
+            configuration.userContentController.addUserScript(WKUserScript(source:
+                "if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const [key, value] of Object.entries(\(seed))) localStorage.setItem(key, value); }",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            let root = Bundle.main.resourceURL!.appendingPathComponent("WebApp")
+            configuration.setURLSchemeHandler(AppSchemeHandler(webRoot: root, store: store), forURLScheme: AppSchemeHandler.scheme)
+            web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: configuration)
+            window = KeyedWindow(contentRect: web.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = web
+            web.load(URLRequest(url: URL(string: "mtmr-app://app/index.html")!))
+            loaded()
+        }
+
+        /// A script sent while the page is still loading is thrown away with the old page.
+        private func loaded() {
+            let limit = Date().addingTimeInterval(20)
+            repeat { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) } while web.isLoading && Date() < limit
+        }
+
+        deinit {
+            window.close()
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        func reload() {
+            web.reload()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            loaded()
+        }
+
+        func run(_ source: String) -> Bool {
+            var answer: Bool?
+            web.callAsyncJavaScript("""
+                const wait = (ms = 80) => new Promise(resolve => setTimeout(resolve, ms));
+                const until = async check => { for (let i = 0; i < 100; i++) { if (check()) return true; await wait(); } return false; };
+                const dialog = () => document.querySelector('dialog.welcome');
+                const next = () => dialog().querySelector('button.primary').click();
+                const radios = () => Array.from(document.querySelectorAll('.welcome-looks input'));
+                const checked = () => radios().filter(radio => radio.checked).map(radio => radio.value).join();
+                const marker = () => localStorage.getItem('studio-first-look');
+                const look = async () => (await (await fetch('/api/studio?statusOnly=1')).json()).notchLook;
+                if (!await until(() => document.querySelector('.studio-shell'))) return false;
+                """ + source, arguments: [:], in: nil, in: .page) { result in
+                answer = (try? result.get() as? Bool) == true
+                if case let .failure(error) = result { print((error as NSError).userInfo); fflush(stdout) }
+            }
+            let limit = Date().addingTimeInterval(20)
+            while answer == nil && Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+            return answer == true
+        }
+    }
+
+    /// First launch's second question. New users choose a notch look; nobody else's changes.
+    private static func runFirstLookChecks() {
+        let lookKey = "nz.caylum.touchbarstudio.notchLook"
+        let simulatorKey = "nz.caylum.touchbarstudio.simulator"
+        let defaults = UserDefaults.standard
+        let before = [lookKey, simulatorKey].map { ($0, defaults.object(forKey: $0)) }
+        let hasLiquidGlass = AppSettings.hasLiquidGlass
+        defer {
+            AppSettings.hasLiquidGlass = hasLiquidGlass
+            for (key, value) in before { if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) } }
+        }
+        // Each case starts as a Mac where nothing has been chosen.
+        func fresh(glass: Bool = true, saved: String? = nil) {
+            defaults.removeObject(forKey: lookKey)
+            defaults.removeObject(forKey: simulatorKey)
+            if let saved { defaults.set(saved, forKey: lookKey) }
+            AppSettings.hasLiquidGlass = glass
+        }
+        var savedLook: String? { defaults.string(forKey: lookKey) }
+
+        // What the Mac tells the editor.
+        fresh()
+        let empty = StudioStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("Brim-none-\(UUID().uuidString)"))
+        func answer() -> (Bool, String) {
+            let value = AppSchemeHandler.firstLook(store: empty)
+            return (value["usedBefore"] as! Bool, value["look"] as! String)
+        }
+        precondition(answer() == (false, "glass"), "A new Mac on macOS 26 starts on Glass")
+        fresh(glass: false)
+        precondition(answer() == (false, "dials"), "An older Mac starts on Dials")
+        fresh(saved: "classic")
+        precondition(answer() == (true, "classic"), "A saved look means Brim was used")
+        fresh()
+        defaults.set(false, forKey: simulatorKey)
+        precondition(answer().0, "A notch switched by hand means Brim was used")
+
+        // Someone new, on macOS 26 and on an older Mac.
+        for (glass, start) in [(true, "glass"), (false, "dials")] {
+            fresh(glass: glass)
+            let mac = FirstLookMac()
+            precondition(mac.run("return await until(() => dialog() && marker() === 'ask');"), "Someone new is asked which Mac they have")
+            precondition(savedLook == nil && !mac.bridge.holds.contains(true), "Nothing is saved or held open before the look step")
+            precondition(mac.run("""
+                next();
+                if (!await until(() => radios().length === 4)) return false;
+                await wait(600);
+                const group = document.querySelector('[role="radiogroup"]');
+                return checked() === '\(start)' && document.activeElement.value === '\(start)' && await look() === '\(start)' &&
+                    group.getAttribute('aria-label') === 'Look' &&
+                    radios().map(radio => radio.labels[0].textContent).join() === 'Glass,Dials,Color Blocks,Classic' &&
+                    !dialog().querySelector('.scene, .mini-notch, img') &&
+                    dialog().textContent.includes('You can change this later in Settings → Notch → Look.');
+                """), "The look step starts on \(start)")
+            precondition(savedLook == start, "The look a new user starts on is saved, not left to the default")
+            precondition(mac.bridge.holds.last == true, "The real notch is held open for the step")
+            guard glass else { continue }
+            for id in ["dials", "blocks", "classic", "glass", "blocks"] {
+                precondition(mac.run("""
+                    document.querySelector('.welcome-looks input[value="\(id)"]').click();
+                    await wait(500);
+                    return checked() === '\(id)' && await look() === '\(id)';
+                    """), "Picking \(id) changes the notch")
+                precondition(savedLook == id)
+            }
+            precondition(mac.run("""
+                next();
+                await wait(900);
+                return !dialog() && marker() === 'done' && localStorage.getItem('studio-welcome-seen') === '1' && await look() === 'blocks';
+                """), "Continue keeps the pick and ends first launch")
+            mac.reload()
+            precondition(mac.run("await wait(1200); return !dialog() && marker() === 'done';") && savedLook == "blocks", "First launch is not repeated")
+
+            // Restoring a backup afterwards leaves the look alone.
+            precondition(mac.run("""
+                document.querySelectorAll('.studio-header nav button')[3].click();
+                if (!await until(() => document.querySelector('input[type=file]'))) return false;
+                window.confirm = () => true;
+                const files = new DataTransfer();
+                files.items.add(new File([JSON.stringify({version: 1, profiles: {default: {name: 'Default', items: []}}, settings: {motion: 'off'}})], 'Brim.json'));
+                const input = document.querySelector('input[type=file]');
+                input.files = files.files;
+                input.dispatchEvent(new Event('change', {bubbles: true}));
+                if (!await until(() => document.querySelector('.studio-feedback')?.textContent.includes('Backup imported'))) return false;
+                await wait(600);
+                return !dialog() && await look() === 'blocks';
+                """), "A restored backup leaves the look alone")
+            precondition(savedLook == "blocks")
+        }
+        print("PASS: someone new starts on Glass, or Dials on an older Mac, saved and shown on the held notch; each look picks, and a restored backup leaves it alone.")
+
+        // Every way out of the step keeps what is selected.
+        for (name, leave) in [("Continue", "next();"),
+                              ("Escape", "dialog().dispatchEvent(new Event('cancel', {cancelable: true}));"),
+                              ("Return", "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));")] {
+            for pick in [nil, "classic"] as [String?] {
+                fresh()
+                let mac = FirstLookMac()
+                precondition(mac.run("if (!await until(() => dialog())) return false; next(); if (!await until(() => radios().length)) return false; await wait(500); "
+                    + (pick.map { "document.querySelector('.welcome-looks input[value=\"\($0)\"]').click(); await wait(500); " } ?? "")
+                    + leave + " await wait(700); return !dialog() && marker() === 'done';"), "\(name) ends the step")
+                precondition(savedLook == pick ?? "glass", "\(name) keeps \(pick ?? "the look it started on")")
+            }
+        }
+        // Leaving the first question skips the step, and still saves a new user's look.
+        fresh()
+        do {
+            let mac = FirstLookMac()
+            precondition(mac.run("if (!await until(() => dialog())) return false; dialog().dispatchEvent(new Event('cancel', {cancelable: true})); await wait(900); return !dialog() && marker() === 'done' && await look() === 'glass';"))
+            precondition(savedLook == "glass")
+        }
+        print("PASS: Continue, Return and Escape all keep the selected look.")
+
+        // The arrow keys themselves, handed to this hidden window's web view.
+        fresh()
+        do {
+            let mac = FirstLookMac()
+            precondition(mac.run("if (!await until(() => dialog())) return false; next(); return await until(() => checked() === 'glass' && document.activeElement.value === 'glass');"))
+            mac.window.makeFirstResponder(mac.web)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: mac.window)
+            func press(_ code: UInt16, _ characters: Int) {
+                let text = String(UnicodeScalar(characters)!)
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: mac.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+                    if type == .keyDown { mac.web.keyDown(with: event) } else { mac.web.keyUp(with: event) }
+                }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            }
+            press(124, NSRightArrowFunctionKey)
+            precondition(mac.run("return checked() === 'dials' && document.activeElement.value === 'dials';") && savedLook == "dials", "Right arrow picks the next look")
+            precondition(mac.run("return getComputedStyle(document.activeElement).outlineStyle === 'solid';"), "The arrows' focus is visible")
+            press(125, NSDownArrowFunctionKey)
+            precondition(mac.run("return checked() === 'blocks';") && savedLook == "blocks", "Down arrow picks the next look")
+            press(123, NSLeftArrowFunctionKey)
+            precondition(mac.run("return checked() === 'dials';") && savedLook == "dials", "Left arrow picks the one before")
+            press(36, 13)
+            precondition(mac.run("return await until(() => !dialog());") && savedLook == "dials", "Return goes on")
+        }
+        print("PASS: arrow keys move between the looks as one radio group, and Return goes on.")
+
+        // Quitting halfway: still new, with the pick kept.
+        fresh()
+        do {
+            let mac = FirstLookMac()
+            precondition(mac.run("return await until(() => dialog());"))
+            mac.reload()
+            precondition(mac.run("if (!await until(() => dialog())) return false; next(); if (!await until(() => radios().length)) return false; await wait(500); document.querySelector('.welcome-looks input[value=\"classic\"]').click(); await wait(600); return marker() === 'ask';"), "Still new after quitting at the first question")
+            mac.reload()
+            precondition(mac.run("if (!await until(() => dialog())) return false; next(); if (!await until(() => radios().length)) return false; await wait(500); return checked() === 'classic' && marker() === 'ask';"), "Still new after quitting at the look step")
+            precondition(savedLook == "classic")
+        }
+        print("PASS: quitting at either question keeps someone new, with their pick.")
+
+        // Updating: with editor storage, or only the Mac's own record; with and without a saved look.
+        for (name, storage, savedLayout, saved) in [
+            ("finished welcome", ["studio-welcome-seen": "1", "studio-settings": "{}"], false, nil),
+            ("finished welcome, saved look", ["studio-welcome-seen": "1", "studio-settings": "{}"], false, "blocks"),
+            ("never finished welcome", ["studio-settings": "{}"], false, nil),
+            ("only a saved layout", [:], true, nil),
+            ("only a saved look", [:], false, "classic"),
+        ] as [(String, [String: String], Bool, String?)] {
+            fresh(saved: saved)
+            let mac = FirstLookMac(storage: storage, savedLayout: savedLayout)
+            precondition(mac.run("""
+                await wait(1500);
+                if (dialog()) { next(); await wait(600); }
+                return !dialog() && radios().length === 0 && marker() === 'no' && await look() === '\(saved ?? "dials")';
+                """), "\(name): no look step")
+            precondition(savedLook == saved, "\(name): the look is not touched")
+        }
+        print("PASS: anyone updating keeps their look, saved or not, and never sees the step.")
+
+        // Touch Bar only: no step, and Glass is still what the notch starts on if it is turned on later.
+        fresh()
+        do {
+            let mac = FirstLookMac()
+            precondition(mac.run("""
+                if (!await until(() => dialog())) return false;
+                document.querySelectorAll('.welcome .device-card')[1].click();
+                await wait();
+                next();
+                await wait(900);
+                return !dialog() && marker() === 'done' && await look() === 'glass';
+                """), "A Touch Bar Mac skips the look step")
+            precondition(savedLook == "glass")
+        }
+        print("PASS: a Touch Bar Mac skips the look step.")
     }
 
     static func runWidgetLifecycleChecks() {
