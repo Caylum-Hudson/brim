@@ -145,6 +145,13 @@
 .device-card strong { margin: 0 6px; font-size: 18px; }
 .device-card > span:last-child { margin: 0 6px; color: var(--mu); font-size: 14.5px; font-weight: 500; }
 .welcome-body small { margin-top: 14px; }
+.welcome-website { margin-top: 12px; padding: 6px 14px; border-radius: 10px; color: var(--mu); font-size: 14px; font-weight: 600; text-decoration: underline; }
+.welcome-website:hover { color: var(--fg); }
+.welcome-body p[role=alert] { margin-top: 14px; max-width: 520px; font-weight: 600; }
+.welcome-question { display: flex; flex-direction: column; align-items: center; }
+.welcome-question > p { margin-top: 8px; max-width: 520px; font-size: 17px; }
+.welcome-question > div { display: flex; gap: 14px; margin-top: 30px; }
+.welcome-question h1:focus { outline: none; }
 .welcome-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 190px)); justify-content: center; align-self: stretch; gap: 18px; margin: 34px 0 36px; }
 .welcome-looks label { position: relative; display: grid; place-items: center; height: 72px; border-radius: 24px; font-size: 16px; font-weight: 700; }
 .studio-shell .welcome-looks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; appearance: none; -webkit-appearance: none; border: 0; border-radius: inherit; background: none; }

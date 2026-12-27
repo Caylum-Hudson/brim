@@ -26,6 +26,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var isBlockedApp: Bool = false
     private var mainTouchBarToggle: NSMenuItem?
     private var pomodoroStatusObserver: NSObjectProtocol?
+    private var hasLaunched = false
+
+    /// A brim:// link. It can be what launches Brim, and then arrives before launching is done.
+    func application(_: NSApplication, open urls: [URL]) {
+        // Every one is offered; the last is the one kept.
+        guard !urls.filter(WebsiteNotch.receive).isEmpty, hasLaunched else { return }
+        DesignerWindowController.shared.showWebsiteNotch()
+    }
 
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -99,7 +107,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         TouchBarController.shared.syncLiveWidgets()
 
         // 6. Open Studio when the user opens Brim, but stay out of the way at login.
-        if !openedAtLogin {
+        hasLaunched = true
+        if !openedAtLogin || WebsiteNotch.pending != nil {
             DispatchQueue.main.async {
                 DesignerWindowController.shared.showWindow()
             }

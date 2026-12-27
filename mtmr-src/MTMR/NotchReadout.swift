@@ -5,7 +5,10 @@ import Cocoa
 enum NotchLook: String, CaseIterable {
     case dials, blocks, classic, glass
 
-    static var current: NotchLook { NotchLook(rawValue: AppSettings.notchLook) ?? .dials }
+    /// A look being tried before it is kept. It is drawn, and never saved.
+    static var trial: NotchLook?
+    static var saved: NotchLook { NotchLook(rawValue: AppSettings.notchLook) ?? .dials }
+    static var current: NotchLook { trial ?? saved }
     var isPieces: Bool { self != .classic }
 }
 

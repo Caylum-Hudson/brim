@@ -3,6 +3,9 @@ import { getControlInfo } from './controlCatalog.js';
 import { sessionButton } from '../utils/launchSession.js';
 import { sortByType } from '../utils/notchSnap.js';
 
+/** What the starter sessions open. A notch from the website gets these too, by name. */
+export const STARTER_SESSIONS = {Study: ['com.apple.Notes'], Work: ['com.apple.iCal']};
+
 export const STARTER_PRESETS = [
   {
     id: 'everyday',
@@ -109,7 +112,7 @@ const BUILDERS = {
         createElement('notchScratchpad', { notchZone: 'rightWing', width: 84 }),
         createElement('notchAirDrop', { notchZone: 'rightWing', width: 84 }),
         createElement('notchClipboard', { notchZone: 'rightWing', width: 88 }),
-        createElement('staticButton', { ...sessionButton('Study', ['com.apple.Notes']), align: 'left', width: 88 }),
+        createElement('staticButton', { ...sessionButton('Study', STARTER_SESSIONS.Study), align: 'left', width: 88 }),
         createElement('pomodoro', { align: 'left' }),
         createElement('music', { align: 'center', width: 152 }),
         createElement('notchKeepAwake', { align: 'center', width: 86 }),
@@ -120,7 +123,7 @@ const BUILDERS = {
     }
     return [
       createElement('escape', { align: 'left', width: 64 }),
-      createElement('staticButton', { ...sessionButton('Study', ['com.apple.Notes']), align: 'left', width: 88 }),
+      createElement('staticButton', { ...sessionButton('Study', STARTER_SESSIONS.Study), align: 'left', width: 88 }),
       createElement('pomodoro', { align: 'left' }),
       createElement('music', { align: 'center', width: 152 }),
       createElement('dnd', { align: 'right' }),
@@ -136,7 +139,7 @@ const BUILDERS = {
         createElement('notchAirDrop', { notchZone: 'rightWing', width: 84 }),
         createElement('notchMeetingMode', { notchZone: 'rightWing', width: 96 }),
         createElement('notchClipboard', { notchZone: 'rightWing', width: 88 }),
-        createElement('staticButton', { ...sessionButton('Work', ['com.apple.iCal']), align: 'left', width: 84 }),
+        createElement('staticButton', { ...sessionButton('Work', STARTER_SESSIONS.Work), align: 'left', width: 84 }),
         createElement('micMute', { align: 'left', width: 44 }),
         createElement('notchAppVolume', { align: 'center', width: 88 }),
         createElement('audioOutput', { align: 'center', width: 112 }),

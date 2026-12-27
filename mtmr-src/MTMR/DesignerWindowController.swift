@@ -33,6 +33,8 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
     private var dragID: String?
     private var studioTabActive = false
     private var activityObservers: [NSObjectProtocol] = []
+    /// A look and palette being tried before they are kept. Never saved, and only on the notch while Studio holds it.
+    private var trial: (look: NotchLook?, palette: NotchPalette?) = (nil, nil)
 
     /// Edits in Studio that have not been applied. Reported by the editor.
     private(set) var hasUnsavedChanges = false { didSet { window?.isDocumentEdited = hasUnsavedChanges } }
@@ -146,6 +148,20 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// A link from the website arrived. The page asks for it, so no link text goes into a script.
+    func showWebsiteNotch() {
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        showWindow()
+        webView?.evaluateJavaScript("window.__brimWebsiteNotch?.()", completionHandler: nil)
+    }
+
+    /// The page starting over has forgotten what it was trying.
+    func webView(_: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
+        guard !compact else { return }
+        cancelNotchEditing()
+        trial = (nil, nil)
     }
 
     // HTML file inputs need an explicit host panel in the embedded editor.
@@ -374,6 +390,7 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
             cancelNotchEditing()
             TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
             TouchBarController.shared.showPalette(.saved)
+            trial = (nil, nil)
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: "brimNotch", contentWorld: .page)
         }
         if let displayObserver {
@@ -390,7 +407,24 @@ class DesignerWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavi
 }
 
 extension DesignerWindowController: WKScriptMessageHandlerWithReply {
+    func tryNotch(look: NotchLook?, palette: NotchPalette?) {
+        if trial.palette != nil && palette == nil { TouchBarController.shared.showPalette(.saved) }
+        trial = (look, palette)
+        showTrial(studioTabActive && isInFront && TouchBarController.shared.editorNotch != nil)
+    }
+
+    /// The trial goes on the notch while Studio holds it, and comes off when it doesn't.
+    func showTrial(_ holding: Bool) {
+        let controller = TouchBarController.shared
+        if let palette = trial.palette { controller.showPalette(holding ? palette : .saved) }
+        let look = holding ? trial.look : nil
+        guard NotchLook.trial != look else { return }
+        NotchLook.trial = look
+        controller.showLook(reveal: holding)
+    }
+
     private func cancelNotchEditing() {
+        showTrial(false)
         clearWidgetDrag()
         TouchBarController.shared.endEditorPreview()
     }
@@ -419,12 +453,14 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
               let panel = TouchBarController.shared.editorNotch else {
             TouchBarController.shared.editorNotch?.onStudioNotchEvent = nil
             TouchBarController.shared.editorNotch?.setStudioKeepOpen(false)
+            showTrial(false)
             return
         }
         panel.onStudioNotchEvent = { [weak self] payload in
             self?.dispatchStudioNotchEvent(payload)
         }
         panel.setStudioKeepOpen(true, screen: window?.screen)
+        showTrial(true)
         webView?.evaluateJavaScript("window.__brimNotchResync?.()", completionHandler: nil)
         ensureWindowClearsNotch(panel)
     }
@@ -485,6 +521,10 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
         case "titleBar":
             handleTitleBarClick(isDouble: body["double"] as? Bool == true)
             replyHandler(true, nil)
+        case "trial":
+            tryNotch(look: (body["look"] as? String).flatMap(NotchLook.init(rawValue:)),
+                     palette: NotchPalette.all.first { $0.id == body["palette"] as? String })
+            replyHandler(true, nil)
         case "selectHighlight":
             controller.editorNotch?.highlightStudioSelection(body["studioId"] as? String)
             replyHandler(["x": windowX(of: body["studioId"] as? String)], nil)
@@ -535,7 +575,8 @@ extension DesignerWindowController: WKScriptMessageHandlerWithReply {
             let persistent = body["persistent"] as? Bool == true
             controller.editorNotch?.isLookOnly = body["lookOnly"] as? Bool == true
             let shown = controller.previewEditorLayout(items, persistent: persistent, isGroup: body["isGroup"] as? Bool == true,
-                                                       groupPlace: body["groupPlace"] as? [Int] ?? [], defaults: Set(body["defaults"] as? [String] ?? []))
+                                                       groupPlace: body["groupPlace"] as? [Int] ?? [], defaults: Set(body["defaults"] as? [String] ?? []),
+                                                       stills: body["stills"] as? Bool == true)
             updateNotchRoom()
             if shown, let selectedId = body["selectedId"] as? String {
                 controller.editorNotch?.highlightStudioSelection(selectedId)

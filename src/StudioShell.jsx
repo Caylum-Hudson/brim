@@ -18,6 +18,9 @@ import {
   DEVICE_MODE_KEY, NOTCH_FEATURES_KEY, parseDeviceModeState, previewSurface, selectDeviceMode,
 } from './utils/deviceMode.js';
 import {FIRST_LOOK_KEY, confirmFirstLook, startFirstLook, startingWorkspace, wantsLookStep} from './utils/firstLook.js';
+import {knownLook,withoutLook} from './data/looks.js';
+import {parseJSON} from './utils/jsonGenerator.js';
+import {BROKEN_LINK, leftOutNote, mergeWebsiteNotch, readWebsiteNotch} from './utils/websiteNotch.js';
 import {
   GITHUB_REPO_URL, STAR_PROMPT_KEY, completeStarPrompt, parseStarPromptState, recordStarPromptSave, shouldShowStarPrompt, snoozeStarPrompt,
 } from './utils/starPrompt.js';
@@ -54,7 +57,7 @@ export default function StudioShell() {
   const app = useApp();
   const {restoreWorkspace,applySavedCities}=app;
   const [tab,setTab] = useState(() => TABS.find(name => '#'+name === location.hash) || 'Studio');
-  const [settings,setSettings] = useState(()=> {try{return withPalette({...defaults,...JSON.parse(readPreference('studio-settings'))});}catch{return withPalette(defaults);}});
+  const [settings,setSettings] = useState(()=> {try{return withPalette(withoutLook({...defaults,...JSON.parse(readPreference('studio-settings'))}));}catch{return withPalette(defaults);}});
   const [savedPaletteId,setSavedPaletteId] = useState(()=>paletteFor(settings).id);
   const [status,setStatus] = useState('');
   const [saving,setSaving] = useState(false);
@@ -85,6 +88,14 @@ export default function StudioShell() {
   // The last city chosen on the notch that this copy of the layout includes.
   const nativeRevisionRef=useRef(0);
   const editedRef=useRef(false);
+  // A notch from the website, being asked about. Nothing is saved until the answer is Use It.
+  const [websiteLink,setWebsiteLink]=useState(null);
+  const [websiteNote,setWebsiteNote]=useState('');
+  const [websiteBusy,setWebsiteBusy]=useState(false);
+  const [websiteUndo,setWebsiteUndo]=useState(null);
+  const websiteUsedRef=useRef(false);
+  // An imported backup's look, shown on the notch and saved by Apply.
+  const [heldLook,setHeldLook]=useState(null);
   // Whether to ask for a notch look. Read before anything here is saved: see firstLook.js.
   const [firstLook,setFirstLook]=useState(()=>native ? startFirstLook(readPreference) : 'no');
   const newLookRef=useRef('dials');
@@ -191,11 +202,14 @@ export default function StudioShell() {
     setBaseline(fingerprint);
   }
   // With nothing saved yet there is nothing to compare, so saving stays available.
-  const edited = baseline===null ? app.isDirty : fingerprint!==baseline;
+  const edited = (baseline===null ? app.isDirty : fingerprint!==baseline) || Boolean(heldLook && heldLook!==simulatorPrefs.notchLook);
+  // Undo for a website notch goes at the next edit.
+  if (websiteUndo && !baselinePending && edited) setWebsiteUndo(null);
   const canSave = !saving && !(native&&enabled===null) && (edited || baseline===null);
   useEffect(()=>{editedRef.current=edited;},[edited]);
   const save=async()=>{
-    if(saving || (native && !studioWorkspaceFetchedRef.current)) return false;
+    // Nothing of the person's own is saved while a website notch is being asked about.
+    if(saving || websiteLink || (native && !studioWorkspaceFetchedRef.current)) return false;
     if(!native){
       setBaseline(fingerprint);
       setStatus('Saved in this browser. Open Brim on your Mac to use it.');
@@ -211,7 +225,7 @@ export default function StudioShell() {
       if (problem) throw new Error(problem);
       const items = data.profiles[app.profileId]?.items;
       // Only Classic's sides can be too wide. While Studio holds the notch it already says so.
-      if (liveNotch && simulatorPrefs.notchLook==='classic' && tab!=='Studio' && bridge && items?.some(item=>item.notchZone)) {
+      if (liveNotch && (heldLook??simulatorPrefs.notchLook)==='classic' && tab!=='Studio' && bridge && items?.some(item=>item.notchZone)) {
         const fit = await bridge.postMessage({action:'preview',items,persistent:holdsNotch});
         const warning = fit?.shown ? wingOverflowMessage(fit.overflow) : 'Brim couldn’t check the notch width.';
         if (warning && !window.confirm(warning+' Apply this layout anyway?')) return false;
@@ -228,6 +242,10 @@ export default function StudioShell() {
         writePreference(STAR_PROMPT_KEY,JSON.stringify(next));
         return {state:next,visible:shouldShowStarPrompt(next,now)};
       });
+      if(heldLook){
+        await updateSimulatorPrefs({notchLook:heldLook});
+        setHeldLook(null);
+      }
       setStatus(result.enabled?'Applied':'Saved. Turn Brim on to use it.');
       return true;
     } catch(e) {
@@ -418,6 +436,7 @@ export default function StudioShell() {
     const problem=workspaceImportError(data);
     if(problem) throw new Error(problem);
     if(!native) return download('Brim.json',data);
+    data.settings={...data.settings,notchLook:heldLook??simulatorPrefs.notchLook};
     const result=await api('export-workspace',data);
     if(!result.cancelled)setStatus('Backup exported.');
   });
@@ -432,10 +451,11 @@ export default function StudioShell() {
     app.restoreWorkspace(data);
     setBaseline(current=>current ?? '');
     if(data.settings) {
-      const imported = withPalette({...defaults,...data.settings,keepControlStrip:settings.keepControlStrip});
+      const imported = withPalette(withoutLook({...defaults,...data.settings,keepControlStrip:settings.keepControlStrip}));
       setSettings(imported);
       previewPalette(imported.palette);
     }
+    if(native) setHeldLook(knownLook(data.settings?.notchLook));
     setWorkspaceReplacementPrepared(true);
     setTab('Studio');
     setStatus('Backup imported. Choose Apply to start using it.');
@@ -529,7 +549,7 @@ export default function StudioShell() {
   const onNotch = surface==='notch';
   // The real notch stays open on every page, so changes in Settings show as they are made.
   // It also opens for the look step, to show what is picked there.
-  const holdsNotch = liveNotch && (!(firstRun && showTutorial) || choosingLook);
+  const holdsNotch = liveNotch && (!(firstRun && showTutorial) || choosingLook || Boolean(websiteLink));
   useEffect(()=>{
     if (!bridge) return undefined;
     bridge.postMessage({action:'studioActive', active:holdsNotch}).catch(()=>{});
@@ -537,6 +557,102 @@ export default function StudioShell() {
       if (holdsNotch) bridge.postMessage({action:'studioActive', active:false}).catch(()=>{});
     };
   },[holdsNotch,liveNotch]);
+  // What is being tried on the notch: the Mac draws it without saving it.
+  const trialLook = websiteLink?.look ?? heldLook;
+  const trialPalette = websiteLink?.palette ?? null;
+  const shownLook = trialLook ?? simulatorPrefs.notchLook;
+  const triedRef = useRef({look:false,palette:false});
+  const restorePalette = useEffectEvent(()=>previewPalette(palette.id));
+  useEffect(()=>{
+    const tried = triedRef.current;
+    if(!bridge || !(trialLook || trialPalette || tried.look || tried.palette)) return;
+    triedRef.current = {look:Boolean(trialLook),palette:Boolean(trialPalette)};
+    bridge.postMessage({action:'trial',look:trialLook,palette:trialPalette}).catch(()=>{});
+    if(tried.palette && !trialPalette) restorePalette();
+  },[trialLook,trialPalette]);
+  const linkTrial = useMemo(()=>websiteLink && {id:'website', name:'Website notch', stills:true,
+    items:parseJSON(JSON.stringify(websiteLink.profiles.default.items)).items},[websiteLink]);
+  const receiveWebsiteNotch = useEffectEvent(({link,tooLong})=>{
+    if(!link && !tooLong) return;
+    const result = tooLong ? {error:BROKEN_LINK} : readWebsiteNotch(link);
+    // A saved layout that can't be read is never offered to be replaced.
+    const problem = result.error || (workspaceLoadError && `${workspaceLoadError} Import a backup in Settings before saving.`);
+    const inWelcome = firstRun || tutorialOpen;
+    setWebsiteLink(problem ? null : result);
+    setWebsiteNote(inWelcome && problem ? problem : '');
+    if(!inWelcome && result.error) setStatus(result.error);
+  });
+  // The Mac keeps the link until it is asked for.
+  const askForWebsiteNotch = useEffectEvent(()=>{
+    if(native && enabled!==null) api('website-notch',{}).then(receiveWebsiteNotch,()=>{});
+  });
+  const ready = enabled!==null;
+  useEffect(()=>{
+    window.__brimWebsiteNotch=()=>askForWebsiteNotch();
+    return ()=>{delete window.__brimWebsiteNotch;};
+  },[]);
+  useEffect(()=>{ if(ready) askForWebsiteNotch(); },[ready]);
+  const answerWebsiteNotch = async choice => {
+    const link = websiteLink;
+    setWebsiteBusy(true);
+    setWebsiteNote('');
+    try {
+      const before = await api('studio');
+      const saved = before.workspace?.profiles ? before.workspace : null;
+      const problem = before.workspaceLoadError || (saved && workspaceImportError(saved));
+      if(problem) throw new Error(problem);
+      const old = saved ?? workspace();
+      const kept = withoutLook(old.settings);
+      const data = {version:1, profiles:mergeWebsiteNotch(old.profiles,link.profiles),
+        settings:link.palette ? withPalette(kept,paletteFor(link)) : kept};
+      const invalid = workspaceImportError(data) || dockFilterError(data);
+      if(invalid) throw new Error(invalid);
+      const result = await api('studio',{workspace:data,replaceUnreadable:false,nativeRevision:before.nativeRevision||0});
+      // Saved. Only now does anything else change.
+      websiteUsedRef.current = true;
+      const next = result.workspace ?? data;
+      if(link.look) await updateSimulatorPrefs({notchLook:link.look});
+      else if(firstRun && firstLook==='ask' && !choosingLook) await saveNewLook();
+      if(firstRun){
+        chooseDeviceMode(choice);
+        await api('first-layout',{device:choice}).catch(()=>{});
+        setFirstLook(state=>state==='ask'?'done':state);
+      }
+      const undo = firstRun && !saved ? null : {workspace:old, revision:before.nativeRevision||0, look:before.notchLook,
+        profiles:app.profiles, profileId:app.profileId, settings, savedPaletteId, baseline, heldLook};
+      restoreWorkspace(next);
+      setBaselinePending(true);
+      setSettings(current=>withPalette({...current,...next.settings},paletteFor(next.settings)));
+      setSavedPaletteId(paletteFor(next.settings).id);
+      setHeldLook(null);
+      setWorkspaceReplacementPrepared(false);
+      setWebsiteLink(current=>current===link?null:current);
+      setStatus('');
+      setWebsiteUndo(undo);
+      closeWelcomeAfterWebsite();
+    } catch(error) {
+      setWebsiteNote(error.message);
+    } finally { setWebsiteBusy(false); }
+  };
+  const closeWelcomeAfterWebsite=()=>{
+    setChoosingLook(false);
+    writePreference('studio-welcome-seen','1');
+    setFirstRun(false);
+    setTutorialOpen(false);
+    changeTab('Studio');
+  };
+  const undoWebsiteNotch=()=>run(async()=>{
+    const undo=websiteUndo;
+    await api('studio',{workspace:undo.workspace,replaceUnreadable:false,nativeRevision:undo.revision});
+    await updateSimulatorPrefs({notchLook:undo.look});
+    app.restoreProfiles(undo.profiles,undo.profileId);
+    setSettings(undo.settings);
+    setSavedPaletteId(undo.savedPaletteId);
+    setBaseline(undo.baseline);
+    setHeldLook(undo.heldLook);
+    previewPalette(paletteFor(undo.settings).id);
+    setWebsiteUndo(null);
+  });
   const isOff = native && enabled!==null && (onNotch ? !notchOn : !enabled);
   const turnOn = <button type="button" className="turn-on" disabled={toggling||simulatorBusy} onClick={()=>onNotch?setNotchOn(true):setRunning(true)}>Turn On</button>;
   const statusText = typeof status === 'string' ? status : status?.text || '';
@@ -554,7 +670,7 @@ export default function StudioShell() {
       previewScalePercent={settings.previewScalePercent ?? 100} updatePreviewScalePercent={updatePreviewScalePercent}>
       <AppContent tab={tab} tabs={TABS} onTab={changeTab} header={header} headerProps={{onMouseDown:dragWindow}}
         notchOff={isOff && onNotch ? <>Your notch is off, so there is nowhere to drag widgets yet.{turnOn}</> : null}
-        trial={trial} look={simulatorPrefs.notchLook} liveNotch={liveNotch} surface={surface} physicalTouchBar={surface==='touchbar'}
+        trial={linkTrial || trial} look={shownLook} liveNotch={liveNotch} surface={surface} physicalTouchBar={surface==='touchbar'}
         deviceMode={deviceMode} showNotchFeatures={showNotchFeatures} onFeedback={setStatus}
         layouts={{icons:layoutIcons, activeProfile:native&&enabled?active:null, onAdd:addProfile, onEnable:enableProfile, onRemove:removeProfile,
           wings:{available:showNotchFeatures, open:wingsOpen, setOpen:setWingsOpen}}}>
@@ -565,9 +681,9 @@ export default function StudioShell() {
           <button type="button" className="quiet" onClick={()=>changeTab('Settings')}>Review Access</button>
           <button type="button" className="quiet icon-button" aria-label="Not now" onClick={()=>setAccessLater(true)}><StudioIcon name="close" size={14}/></button>
         </div>}
-        {tab==='Browse' && <BrowsePage deviceMode={deviceMode} showNotchFeatures={showNotchFeatures} look={simulatorPrefs.notchLook}
+        {tab==='Browse' && <BrowsePage deviceMode={deviceMode} showNotchFeatures={showNotchFeatures} look={shownLook}
           trialId={trial?.id} onTry={tryPreset} onKeep={()=>setTrial(null)} onUse={usePresetOnTrial} onShowNotchFeatures={()=>setShowNotchFeatures(true)}/>}
-        {tab==='Tips' && <TipsPage deviceMode={deviceMode} look={simulatorPrefs.notchLook} onNavigate={changeTab} onReplay={()=>setTutorialOpen(true)}/>}
+        {tab==='Tips' && <TipsPage deviceMode={deviceMode} look={shownLook} onNavigate={changeTab} onReplay={()=>setTutorialOpen(true)}/>}
         {tab==='Settings' && <SettingsPage version={appMetadata.version} native={native}
           palette={palette} savedPaletteId={savedPaletteId} onPalette={option=>{
             setSettings(current=>withPalette(current,option));
@@ -575,7 +691,11 @@ export default function StudioShell() {
           }}
           glass={glass} onGlass={glassLink.choose} motion={settings.motion} onMotion={motion=>setSettings(current=>({...current,motion}))}
           notchOn={deviceMode==='touchbar'?simulator:notchOn} onNotch={setNotchOn} busy={simulatorBusy||toggling} ready={enabled!==null}
-          prefs={simulatorPrefs} onPrefs={updateSimulatorPrefs} deviceMode={deviceMode} onDevice={chooseDeviceMode}
+          prefs={{...simulatorPrefs,notchLook:shownLook}} onPrefs={patch=>{
+            // A look picked here wins over one held for an import, and is an edit of its own.
+            if(patch.notchLook){ setHeldLook(null); setWebsiteUndo(null); }
+            updateSimulatorPrefs(patch);
+          }} deviceMode={deviceMode} onDevice={chooseDeviceMode}
           enabled={enabled===true} onEnabled={setRunning} showNotchFeatures={showNotchFeatures} onShowNotchFeatures={setShowNotchFeatures}
           keepControlStrip={settings.keepControlStrip===true} controlStripBusy={controlStripBusy} onControlStrip={updateControlStrip}
           onControlStripSettings={()=>run(()=>api('control-strip-settings',{}))}
@@ -588,7 +708,10 @@ export default function StudioShell() {
     {statusText && <div className="studio-feedback glass" role="status"><span>{statusText}</span>
       {statusCanUndo && <button type="button" className="link" onClick={()=>{app.undo();setStatus('');}}>Undo</button>}
       <button type="button" className="quiet icon-button" aria-label="Dismiss message" onClick={()=>setStatus('')}><StudioIcon name="close" size={14}/></button></div>}
-    {starPrompt.visible && !showTutorial && !statusText && !workspaceLoadError && !controlStripError && (
+    {websiteUndo && !statusText && <div className="studio-feedback glass" role="status"><span>Your website notch is in use.</span>
+      <button type="button" className="link" onClick={undoWebsiteNotch}>Undo</button>
+      <button type="button" className="quiet icon-button" aria-label="Dismiss message" onClick={()=>setWebsiteUndo(null)}><StudioIcon name="close" size={14}/></button></div>}
+    {starPrompt.visible && !showTutorial && !websiteLink && !websiteUndo && !statusText && !workspaceLoadError && !controlStripError && (
       <aside className="studio-feedback glass star-nudge" aria-label="Support Brim">
         <span>Enjoying Brim?</span>
         <a href={GITHUB_REPO_URL} onClick={dismissStarPromptForever}>Star on GitHub ↗</a>
@@ -596,12 +719,17 @@ export default function StudioShell() {
         <button type="button" className="link" aria-label="Don’t show star prompt again" onClick={dismissStarPromptForever}>Don’t Ask</button>
       </aside>
     )}
-    {showTutorial && <WelcomeScreen deviceMode={deviceMode} look={simulatorPrefs.notchLook} onClose={closeWelcome} onContinue={choice=>{
+    {(showTutorial || websiteLink) && <WelcomeScreen deviceMode={deviceMode} look={shownLook} note={websiteNote}
+      offerWebsite={firstRun && !tutorialOpen} question={websiteLink && {link:websiteLink, showing:liveNotch, setUp:!firstRun || baseline!==null,
+        waiting:edited && baseline!==null, leftOut:leftOutNote(websiteLink.leftOut), busy:websiteBusy,
+        onUse:answerWebsiteNotch, onNotNow:()=>{setWebsiteLink(null);setWebsiteNote('');}}}
+      onClose={()=>{setWebsiteNote('');closeWelcome();}} onContinue={choice=>{
+      setWebsiteNote('');
       const changes = choice!==deviceMode || firstRun;
       if (changes) chooseDeviceMode(choice);
       // Someone new starts on the layout for the Mac they say they have.
       if (native && firstRun) api('first-layout', {device:choice}).then(r => {
-        if (r.startingItems && !editedRef.current) restoreWorkspace(startingWorkspace(r.startingItems));
+        if (r.startingItems && !editedRef.current && !websiteUsedRef.current) restoreWorkspace(startingWorkspace(r.startingItems));
       }).catch(() => {});
       if (wantsLookStep(firstLook, changes ? selectDeviceMode(choice).showNotchFeatures : showNotchFeatures)) {
         saveNewLook();

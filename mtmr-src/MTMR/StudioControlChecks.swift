@@ -332,11 +332,16 @@ enum StudioControlChecks {
         var holds: [Bool] = []
         /// Whether Studio last said it has changes waiting for Apply.
         var edited = false
+        /// Each look and palette the notch was asked to try, and whether each preview had still widgets.
+        var trials: [[String]] = []
+        var stills: [Bool] = []
         func userContentController(_ controller: WKUserContentController,
             didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
             let body = message.body as? [String: Any]
             if body?["action"] as? String == "unsaved" { edited = body?["edited"] as? Bool == true }
             if body?["action"] as? String == "studioActive" { holds.append(body?["active"] as? Bool == true) }
+            if body?["action"] as? String == "trial" { trials.append(["look", "palette"].map { body?[$0] as? String ?? "" }) }
+            if body?["action"] as? String == "preview" { stills.append(body?["stills"] as? Bool == true) }
             replyHandler(body?["action"] as? String == "selectHighlight" ? ["x": NSNull()] as Any : true as Any, nil)
         }
     }
@@ -354,12 +359,12 @@ enum StudioControlChecks {
         let web: WKWebView
         let window: NSWindow
 
-        init(storage: [String: String] = [:], savedLayout: Bool = false) {
+        init(storage: [String: String] = [:], savedLayout: Bool = false, workspace: [String: Any]? = nil) {
             AppSettings.enableSimulatorForSessionOnly()
             AppSettings.setSimulatorModeForSessionOnly("notch")
-            if savedLayout {
+            if savedLayout || workspace != nil {
                 try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                try! JSONSerialization.data(withJSONObject: ["version": 1, "profiles": ["default": ["items": [[String: Any]]()]]])
+                try! JSONSerialization.data(withJSONObject: workspace ?? ["version": 1, "profiles": ["default": ["items": [[String: Any]]()]]])
                     .write(to: directory.appendingPathComponent("workspace.json"))
             }
             store = StudioStore(directory: directory)
@@ -607,6 +612,166 @@ enum StudioControlChecks {
         }
         print("PASS: a Touch Bar Mac skips the look step.")
         runStartingLayoutWindowChecks(fresh: { fresh() })
+        fresh()
+        runWebsiteNotchChecks()
+        runWebsiteNotchWindowChecks(fresh: { fresh() })
+    }
+
+    /// The website's notch in the real page: asked about, turned down, used and undone.
+    private static func runWebsiteNotchWindowChecks(fresh: () -> Void) {
+        func link(_ items: [[String: Any]]) -> URL {
+            let data = try! JSONSerialization.data(withJSONObject: ["version": 1,
+                "profiles": ["default": ["id": "default", "name": "Default", "enabled": true, "items": items]],
+                "settings": ["palette": "iris", "notchLook": "blocks"]])
+            let layout = data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+            return URL(string: "brim://notch?v=1&layout=\(layout)")!
+        }
+        let sent = link([["type": "battery"], ["type": "upnext"]])
+        let hostile = link([["type": "battery"], ["type": "upnext"], ["type": "quickShortcut", "shortcut": "Erase"]])
+        let asked = """
+            const question = () => dialog()?.querySelector('.welcome-question');
+            const button = words => Array.from(document.querySelectorAll('button')).find(b => b.textContent === words);
+            const tell = async () => { window.__brimWebsiteNotch(); return until(question); };
+            const tab = name => Array.from(document.querySelectorAll('.studio-header nav button')).find(b => b.textContent === name);
+            const palette = () => document.querySelector('.studio-shell').dataset.palette;
+
+            """
+        func saved(_ mac: FirstLookMac, _ file: String = "workspace.json") -> [String: Any]? {
+            (try? Data(contentsOf: mac.directory.appendingPathComponent(file))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        }
+        func types(_ workspace: [String: Any]?, _ id: String = "default") -> [String] {
+            (((workspace?["profiles"] as? [String: [String: Any]])?[id]?["items"]) as? [[String: Any]])?.compactMap { $0["type"] as? String } ?? []
+        }
+        func setting(_ workspace: [String: Any]?, _ key: String) -> String? { (workspace?["settings"] as? [String: Any])?[key] as? String }
+        var savedLook: String? { UserDefaults.standard.string(forKey: "nz.caylum.touchbarstudio.notchLook") }
+
+        // First launch, with the link there before the page is.
+        fresh()
+        do {
+            _ = WebsiteNotch.receive(sent)
+            let mac = FirstLookMac()
+            precondition(mac.run(asked + """
+                if (!await until(question)) return false;
+                await wait(700);
+                return document.querySelectorAll('dialog').length === 1 && document.activeElement.id === 'welcome-heading' &&
+                    question().textContent.includes('Your notch is showing it now.') && !question().textContent.includes('replaces') &&
+                    !localStorage.getItem('studio-welcome-seen') && marker() === 'ask';
+                """), "A link at first launch is a step of the welcome")
+            precondition(WebsiteNotch.pending == nil && savedLook == nil && saved(mac) == nil && mac.bridge.holds.last == true, "Nothing is saved while asking")
+            precondition(mac.bridge.trials.last == ["blocks", "iris"] && mac.bridge.stills.last == true, "The notch tries its look and palette, with still widgets")
+            precondition(mac.run(asked + """
+                button('Not Now').click();
+                await wait(700);
+                return !question() && dialog().querySelectorAll('.device-card').length === 2 && !localStorage.getItem('studio-welcome-seen');
+                """), "Not Now goes back to the welcome")
+            precondition(mac.bridge.trials.last == ["", ""] && mac.bridge.stills.last == false && savedLook == nil && saved(mac) == nil)
+            mac.window.setContentSize(NSSize(width: 900, height: 600))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+            precondition(mac.run("""
+                const link = dialog().querySelector('a.welcome-website');
+                link.focus();
+                return link.textContent === 'Use my website notch' && link.href === 'https://caylum-hudson.github.io/brim/#bring' &&
+                    link.tabIndex === 0 && document.activeElement === link && link.getBoundingClientRect().bottom <= window.innerHeight;
+                """), "The website button is under Continue, on screen and reachable")
+            _ = WebsiteNotch.receive(URL(string: "brim://notch?v=1&layout=broken!")!)
+            precondition(mac.run(asked + """
+                window.__brimWebsiteNotch();
+                return await until(() => dialog().querySelector('[role=alert]')?.textContent.startsWith('This notch link doesn’t work.')) && !question();
+                """), "A broken link says so inside the welcome")
+            _ = WebsiteNotch.receive(sent)
+            precondition(mac.run(asked + """
+                if (!await tell()) return false;
+                await wait(300);
+                button('Use It').click();
+                if (!await until(() => !dialog())) return false;
+                await wait(900);
+                return marker() === 'done' && localStorage.getItem('studio-welcome-seen') === '1' && !button('Undo') &&
+                    document.querySelector('.studio-shell').dataset.tab === 'Studio' && palette() === 'iris' && await look() === 'blocks';
+                """), "Use It ends first launch")
+            precondition(savedLook == "blocks" && types(saved(mac)) == ["battery", "upnext"])
+            precondition(setting(saved(mac), "palette") == "iris" && setting(saved(mac), "notchLook") == nil)
+            precondition(mac.bridge.trials.last == ["", ""] && mac.bridge.stills.last == false)
+        }
+        print("PASS: a website notch at first launch is asked about inside the welcome; Not Now saves nothing and Use It saves it and ends the welcome.")
+
+        // Already set up, with a change waiting for Apply.
+        fresh()
+        UserDefaults.standard.set("classic", forKey: "nz.caylum.touchbarstudio.notchLook")
+        do {
+            let old: [String: Any] = ["version": 1, "profiles": [
+                "default": ["id": "default", "name": "Default", "items": [["type": "sleep"]]],
+                "finder": ["id": "finder", "name": "Finder", "bundleId": "com.apple.finder", "enabled": true, "items": [["type": "battery"]]]],
+                "settings": ["palette": "tide", "notchLook": "glass"]]
+            let mac = FirstLookMac(storage: ["studio-welcome-seen": "1", "studio-settings": "{}"], workspace: old)
+            precondition(setting(mac.store.workspace, "notchLook") == nil, "A look an older import left with the layout is ignored")
+            precondition(mac.run(asked + """
+                if (!await until(() => tab('Settings'))) return false;
+                await wait(900);
+                tab('Settings').click();
+                if (!await until(() => document.querySelectorAll('.theme-presets button').length === 3)) return false;
+                document.querySelectorAll('.theme-presets button')[2].click();
+                await wait(400);
+                return palette() === 'daybreak' && !!button('Apply');
+                """))
+            _ = WebsiteNotch.receive(hostile)
+            precondition(mac.run(asked + """
+                if (!await tell()) return false;
+                await wait(700);
+                return await window.__brimSave() === false && question().textContent.includes('This replaces your current layout. Changes waiting for Apply are replaced too.') &&
+                    question().textContent.includes('1 button was left out because a website can’t add it.');
+                """), "The question says what is replaced and left out")
+            precondition(mac.run(asked + """
+                button('Not Now').click();
+                await wait(700);
+                return !dialog() && palette() === 'daybreak' && document.querySelector('.studio-shell').dataset.tab === 'Settings' &&
+                    !!button('Apply') && await look() === 'classic';
+                """), "Not Now leaves the edit, tab and look as they were")
+            precondition(types(saved(mac)) == ["sleep"] && saved(mac, "workspace.previous.json") == nil && savedLook == "classic")
+            _ = WebsiteNotch.receive(sent)
+            precondition(mac.run(asked + """
+                if (!await tell()) return false;
+                await wait(300);
+                return !question().textContent.includes('left out');
+                """))
+            precondition(mac.run(asked + """
+                button('Use It').click();
+                if (!await until(() => !dialog())) return false;
+                await wait(7000);
+                return document.querySelector('.studio-shell').dataset.tab === 'Studio' && palette() === 'iris' && !!button('Saved') &&
+                    await look() === 'blocks' && !!button('Undo') &&
+                    document.querySelector('.studio-feedback')?.textContent.startsWith('Your website notch is in use.');
+                """), "Use It saves, goes to Studio and offers an Undo that stays")
+            precondition(types(saved(mac)) == ["battery", "upnext"] && types(saved(mac), "finder") == ["battery"] && savedLook == "blocks")
+            precondition(types(saved(mac, "workspace.previous.json")) == ["sleep"], "The backup holds the old layout")
+            precondition(mac.run(asked + """
+                button('Undo').click();
+                await wait(1200);
+                return !button('Undo') && palette() === 'daybreak' && !!button('Apply') && await look() === 'classic';
+                """), "Undo puts back the layout, palette, look and the edit not yet applied")
+            precondition(types(saved(mac)) == ["sleep"] && setting(saved(mac), "palette") == "tide" && savedLook == "classic")
+
+            // A backup's look is held until Apply.
+            precondition(mac.run(asked + """
+                tab('Settings').click();
+                if (!await until(() => document.querySelector('input[type=file]'))) return false;
+                window.confirm = () => true;
+                const files = new DataTransfer();
+                files.items.add(new File([JSON.stringify({version: 1, profiles: {default: {name: 'Default', items: []}}, settings: {notchLook: 'dials'}})], 'Brim.json'));
+                const input = document.querySelector('input[type=file]');
+                input.files = files.files;
+                input.dispatchEvent(new Event('change', {bubbles: true}));
+                await wait(900);
+                return !!button('Apply') && await look() === 'classic';
+                """))
+            precondition(mac.bridge.trials.last == ["dials", ""] && savedLook == "classic", "An imported look is only tried")
+            precondition(mac.run(asked + """
+                button('Apply').click();
+                await wait(1500);
+                return await look() === 'dials';
+                """))
+            precondition(savedLook == "dials" && mac.bridge.trials.last == ["", ""] && setting(saved(mac), "notchLook") == nil)
+        }
+        print("PASS: with a layout saved, Not Now changes nothing, Use It keeps the other layouts with an Undo, and a backup's look waits for Apply.")
     }
 
     /// The window shows someone new the layout the notch starts on, and follows their answer.
@@ -681,6 +846,66 @@ enum StudioControlChecks {
         answer(old, touchBar: false)
         precondition(StartingLayout.saved == .updating && shows(old, builtIn) && types(StartingLayout.items) == builtIn)
         print("PASS: Studio shows someone new the layout on the notch, follows their Mac, and leaves updaters as they were.")
+    }
+
+    /// A brim://notch link: what is taken in, and what trying it on the notch must not do.
+    private static func runWebsiteNotchChecks() {
+        AppSettings.enableSimulatorForSessionOnly()
+        AppSettings.setSimulatorModeForSessionOnly("notch")
+        func receive(_ link: String) -> Bool { WebsiteNotch.receive(URL(string: link)!) }
+        _ = WebsiteNotch.take()
+        for other in ["https://notch?v=1", "brim://other?v=1", "brim:notch", "file:///notch", "brimstone://notch"] {
+            precondition(!receive(other) && WebsiteNotch.pending == nil, other)
+        }
+        precondition(receive("brim://notch?v=1&layout=one") && receive("brim://notch?v=1&layout=two"))
+        precondition(WebsiteNotch.take()["link"] as? String == "brim://notch?v=1&layout=two", "The newest link wins")
+        precondition(WebsiteNotch.take().isEmpty, "A link is handed over once")
+        precondition(receive("brim://notch?v=1&layout=" + String(repeating: "A", count: WebsiteNotch.limit)))
+        let long = WebsiteNotch.take()
+        precondition(long["tooLong"] as? Bool == true && long["link"] == nil, "A long link is only remembered as too long")
+
+        // The temporary look: drawn everywhere, saved nowhere.
+        let defaults = UserDefaults.standard
+        let domain = { NSDictionary(dictionary: defaults.persistentDomain(forName: Bundle.main.bundleIdentifier!) ?? [:]) }
+        let palette = NotchPalette.current
+        let studio = DesignerWindowController.shared
+        var before = domain()
+        studio.tryNotch(look: .blocks, palette: NotchPalette.all[1])
+        precondition(NotchLook.trial == nil && NotchPalette.current.id == palette.id, "Nothing is tried while Studio doesn't hold the notch")
+        studio.showTrial(true)
+        precondition(NotchLook.current == .blocks && NotchLook.saved != .blocks && NotchPalette.current.id == NotchPalette.all[1].id)
+        studio.showTrial(false)
+        precondition(NotchLook.current == NotchLook.saved && NotchPalette.current.id == NotchPalette.saved.id)
+        studio.tryNotch(look: nil, palette: nil)
+        studio.showTrial(true)
+        precondition(NotchLook.trial == nil && domain() == before, "Trying a look writes no preference")
+
+        // A website's notch is only looked at.
+        let controller = TouchBarController.shared
+        let types = ["upnext", "weather", "currency", "music", "pomodoro", "notchMirror", "notchClipboard", "notchKeepAwake",
+                     "notchMeetingMode", "notchAppVolume", "notchFileShelf", "notchRunawayAlert", "micMute", "audioOutput",
+                     "quickShortcut", "dock", "brightness", "windowSnap", "yandexWeather", "notchMiniMedia"]
+        let layout: [[String: Any]] = (types + ["battery", "timeButton"]).map { ["type": $0] }
+        let workspace = NSDictionary(dictionary: StudioStore.shared.workspace)
+        let file = try? Data(contentsOf: StudioStore.shared.file)
+        before = domain()
+        precondition(controller.previewEditorLayout(layout, persistent: true, stills: true))
+        for (identifier, item) in controller.items {
+            guard let definition = controller.itemDefinitions[identifier] else { continue }
+            switch definition.type {
+            case .battery: precondition(item is BatteryBarItem)
+            case .timeButton: precondition(item is TimeTouchBarItem)
+            default:
+                precondition(Swift.type(of: item) == CustomButtonTouchBarItem.self, "A live widget was made: \(item)")
+                let still = item as! CustomButtonTouchBarItem
+                precondition(!still.notchReadout.name.isEmpty && (!still.notchReadout.symbol.isEmpty || still.image != nil), "A still tile needs a name and picture: \(definition.type) \(still.notchReadout)")
+            }
+        }
+        precondition(controller.items.count >= layout.count)
+        precondition(NSDictionary(dictionary: StudioStore.shared.workspace) == workspace && (try? Data(contentsOf: StudioStore.shared.file)) == file)
+        precondition(domain() == before, "Trying widgets writes nothing")
+        controller.endEditorPreview()
+        print("PASS: brim://notch links are filtered and capped, the newest is handed over once, and trying one saves and starts nothing.")
     }
 
     static func runWidgetLifecycleChecks() {

@@ -86,6 +86,11 @@ final class StudioStore {
             }
             try Self.validateLayoutLimits(json)
             workspace = json
+            // The look is a preference. 0.25.1 could leave a stale one here from a backup.
+            if var settings = workspace["settings"] as? [String:Any] {
+                settings["notchLook"] = nil
+                workspace["settings"] = settings
+            }
             if let keepControlStrip = (json["settings"] as? [String:Any])?["keepControlStrip"] as? Bool {
                 AppSettings.showControlStripState = keepControlStrip
             }
@@ -169,6 +174,7 @@ final class StudioStore {
         // the workspace is saved.
         let keepControlStrip = settings["keepControlStrip"] as? Bool ?? AppSettings.showControlStripState
         settings["keepControlStrip"] = keepControlStrip
+        settings["notchLook"] = nil
         workspaceToSave["settings"] = settings
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         let encoded = try JSONSerialization.data(withJSONObject:workspaceToSave,options:[.prettyPrinted,.sortedKeys])

@@ -5,7 +5,7 @@ import { resolveNumericBindingError } from './resolveNumericDial.js';
 export const validImage = value => typeof value === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 export const validColor = value => typeof value === 'string' && /^#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(value);
 const validSymbol = value => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
-const validBundleId = value => typeof value === 'string' && new TextEncoder().encode(value).length <= 255 && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(value);
+export const validBundleId = value => typeof value === 'string' && new TextEncoder().encode(value).length <= 255 && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(value);
 const UNSAFE_TEXT_CHARS = /[\p{Cc}\n\r\u0085\u2028\u2029\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/u;
 const resolvePages = new Set(['media', 'photo', 'cut', 'edit', 'fusion', 'color', 'fairlight', 'deliver']);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);

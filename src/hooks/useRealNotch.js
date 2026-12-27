@@ -16,7 +16,7 @@ function forMac(items) {
  * Brim's window has no notch of its own. This keeps the one at the top of the screen showing the
  * layout being edited, and carries drags, clicks and highlights between the two.
  */
-export function useRealNotch({live, lookOnly, items, isGroup, groupPlace, defaults, layoutId, highlightedId, onEvent}) {
+export function useRealNotch({live, lookOnly, stills, items, isGroup, groupPlace, defaults, layoutId, highlightedId, onEvent}) {
   const bridge = useMemo(() => live ? window.webkit?.messageHandlers?.brimNotch : null, [live]);
   const [fit, setFit] = useState(NOTHING);
   // Where the highlighted widget is, in window coordinates, so its settings can point at it.
@@ -28,7 +28,7 @@ export function useRealNotch({live, lookOnly, items, isGroup, groupPlace, defaul
 
   const sync = useEffectEvent(async () => {
     try {
-      const result = await bridge.postMessage({action: 'preview', items: forMac(items), persistent: true, lookOnly, isGroup, groupPlace, defaults, selectedId: highlightedId || null});
+      const result = await bridge.postMessage({action: 'preview', items: forMac(items), persistent: true, lookOnly, stills, isGroup, groupPlace, defaults, selectedId: highlightedId || null});
       if (!result?.shown) return;
       setFit({overflow: result.overflow || [], excess: result.excess || 0, sides: result.sides !== false,
         columns: result.tiles ? {tiles: result.tiles, pairs: result.pairs || []} : null});

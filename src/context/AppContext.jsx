@@ -12,6 +12,11 @@ const ActionTypes = {
 };
 
 function studioAppReducer(state, action) {
+  // Puts back layouts exactly as they were held, edits not yet applied and all.
+  if (action.type === 'PROFILES_RESTORE') {
+    const {profiles, profileId} = action.payload;
+    return {...state, profiles, profileId, items: profiles[profileId].items, selectedItemId: null, history: {past: [], future: []}};
+  }
   if (action.type === ActionTypes.CLEAR_NOTCH_WINGS) {
     const remaining = state.items.filter(item => !item.notchZone);
     if (remaining.length === state.items.length) return state;
@@ -43,6 +48,7 @@ export function AppProvider({ children }) {
   const parentId = groupPath.at(-1);
   const currentItems = useMemo(()=>parentId ? (findItem(state.items,parentId)?.items || []) : state.items,[parentId,state.items]);
   const restoreWorkspace = useCallback(data => {setGroupPath([]); dispatch({type:'WORKSPACE_LOAD',payload:data});},[]);
+  const restoreProfiles = useCallback((profiles, profileId) => {setGroupPath([]); dispatch({type:'PROFILES_RESTORE',payload:{profiles, profileId}});},[]);
   const applySavedCities = useCallback(changes => dispatch({type:'SAVED_CITIES',payload:changes}),[]);
   const profiles = useMemo(() => commitProfileItems(state.profiles, state.profileId, state.items), [state.profiles, state.profileId, state.items]);
   useEffect(() => {
@@ -142,6 +148,7 @@ export function AppProvider({ children }) {
     switchProfile: id => {setGroupPath([]); dispatch({type:'PROFILE_SWITCH',payload:id});},
     setProfiles: profiles => dispatch({type:'PROFILE_SET',payload:profiles}),
     restoreWorkspace,
+    restoreProfiles,
     applySavedCities,
     groupPath,
     enterGroup: id => { deselectItem(); setGroupPath([...groupPath,id]); },
@@ -166,7 +173,7 @@ export function AppProvider({ children }) {
     deselectItem,
     undo, redo, getSelectedItem,
     addProfile: choice => { setGroupPath([]); dispatch({type:'ADD_PROFILE',payload:choice}); },
-  }), [currentItems, state, profiles, restoreWorkspace, applySavedCities, groupPath, deselectItem, canUndo, canRedo,
+  }), [currentItems, state, profiles, restoreWorkspace, restoreProfiles, applySavedCities, groupPath, deselectItem, canUndo, canRedo,
     addItem, removeItem, updateItem, combineSystemMonitor, splitSystemMonitor, reorderItems, reorderRootItems, clearNotchWings, selectItem, undo, redo, getSelectedItem]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

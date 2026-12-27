@@ -304,7 +304,7 @@ export function AppContent({
     else if (type === 'duplicate') duplicateWidget(studioId);
   };
   const notch = useRealNotch({
-    live: liveNotch, lookOnly: Boolean(trial), items: shown, isGroup: showsGroup, groupPlace: showsGroup ? groupPlace(rootItems, groupPath) : [],
+    live: liveNotch, lookOnly: Boolean(trial), stills: Boolean(trial?.stills), items: shown, isGroup: showsGroup, groupPlace: showsGroup ? groupPlace(rootItems, groupPath) : [],
     defaults: shown === wholeLayout && usesDefaultSides(rootItems) ? shown.filter(item => item.notchZone).map(item => String(item.id)) : [], layoutId: `${profileId}/${groupPath.join('/')}`,
     highlightedId, onEvent: handleNotchEvent,
   });

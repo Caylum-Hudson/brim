@@ -16,6 +16,27 @@ enum StudioWorkspaceResponsePolicy {
     }
 }
 
+/// A notch sent from Brim's website by a brim://notch link. Any site can open one, so nothing
+/// here reads it: the page does, and nothing changes until the person says so.
+enum WebsiteNotch {
+    static let limit = 64 * 1024
+    /// The newest link the page hasn't taken yet.
+    private(set) static var pending: [String: Any]?
+
+    static func receive(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "brim", url.host?.lowercased() == "notch" else { return false }
+        let link = url.absoluteString
+        pending = link.utf8.count > limit ? ["tooLong": true] : ["link": link]
+        return true
+    }
+
+    /// Handed over once.
+    static func take() -> [String: Any] {
+        defer { pending = nil }
+        return pending ?? [:]
+    }
+}
+
 class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "mtmr-app"
     /// Every option /api/simulator takes. The editor sends nothing else.
@@ -127,6 +148,14 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             }
             respondJSON(urlSchemeTask,dict:["success":true])
             DispatchQueue.main.async { session.launch(review:true) }
+            return
+        }
+        if path == "/api/website-notch" {
+            guard taskMethod(urlSchemeTask) == "POST" else {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Method not allowed."], statusCode: 405)
+                return
+            }
+            respondJSON(urlSchemeTask, dict: WebsiteNotch.take().merging(["success": true]) { $1 })
             return
         }
         if path == "/api/control-strip-settings" {
@@ -245,7 +274,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             let modeChangedToNotch = (parsedMode == "notch" && AppSettings.simulatorMode != "notch")
             if let parsedMode { AppSettings.simulatorMode = parsedMode }
             if let parsedStyle { AppSettings.simulatorNotchStyle = parsedStyle }
-            let lookChanged = parsedLook != nil && parsedLook != NotchLook.current
+            let lookChanged = parsedLook != nil && parsedLook != NotchLook.saved
             if let parsedLook { AppSettings.notchLook = parsedLook.rawValue }
             if let parsedTrigger { AppSettings.simulatorTrigger = parsedTrigger }
             if let parsedHotkey { AppSettings.simulatorHotkey = parsedHotkey }
@@ -271,7 +300,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 "simulator": AppSettings.simulatorEnabled,
                 "simulatorMode": AppSettings.simulatorMode,
                 "simulatorNotchStyle": AppSettings.simulatorNotchStyle,
-                "notchLook": NotchLook.current.rawValue,
+                "notchLook": NotchLook.saved.rawValue,
                 "glassAmount": AppSettings.glassAmount.map { $0 as Any } ?? NSNull(),
                 "systemGlassAmount": NotchGlass.systemAmount,
                 "accentColor": NotchGlass.accentHex,
@@ -404,7 +433,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
                 response["simulator"] = AppSettings.simulatorEnabled
                 response["simulatorMode"] = AppSettings.simulatorMode
                 response["simulatorNotchStyle"] = AppSettings.simulatorNotchStyle
-                response["notchLook"] = NotchLook.current.rawValue
+                response["notchLook"] = NotchLook.saved.rawValue
                 response["glassAmount"] = AppSettings.glassAmount.map { $0 as Any } ?? NSNull()
                 response["systemGlassAmount"] = NotchGlass.systemAmount
                 response["accentColor"] = NotchGlass.accentHex

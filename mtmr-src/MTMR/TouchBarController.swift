@@ -232,11 +232,11 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     /// Rebuilds the row for the new look, then opens the notch for a moment to show it.
-    func showLook() {
+    func showLook(reveal: Bool = true) {
         guard AppSettings.touchBarEnabled, AppSettings.simulatorEnabled, AppSettings.simulatorMode == "notch" else { return }
         basicView = nil
         updateActiveApp()
-        simulatorInstance?.revealEditorPreview(animated: true)
+        if reveal { simulatorInstance?.revealEditorPreview(animated: true) }
     }
 
     var editorNotch: StudioSimulator? {
@@ -254,11 +254,13 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     /// Studio is showing what is inside one group. It has a single row and no sides.
     private(set) var previewsGroup = false
     private var previewTimerPlace = ""
+    /// The preview is only looked at: widgets that would ask, go online or start something are still tiles.
+    private var showsStills = false
     /// Brim's own side widgets, shown until a layout has some. They have nothing to set.
     private(set) var defaultWidgetIds: Set<String> = []
 
     /// `groupPlace` says which group is open, each by its order among the groups beside it.
-    func previewEditorLayout(_ items: [[String:Any]], persistent: Bool = false, isGroup: Bool = false, groupPlace: [Int] = [], defaults: Set<String> = []) -> Bool {
+    func previewEditorLayout(_ items: [[String:Any]], persistent: Bool = false, isGroup: Bool = false, groupPlace: [Int] = [], defaults: Set<String> = [], stills: Bool = false) -> Bool {
         // A group left open on the notch must not keep Studio out.
         if persistent, editorNotch?.heldOpenForStudio == true { resetStudioNavigation() }
         let items = StudioStore.withoutUnusableDockFilters(items)
@@ -269,6 +271,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
               (!definitions.isEmpty || persistent) else { return false }
         isLoadingEditorPreview = true
         previewsGroup = isGroup
+        showsStills = stills
         previewTimerPlace = groupPlace.map { "group-\($0)." }.joined()
         defaultWidgetIds = defaults
         panel.isRebuildingLayout = true
@@ -437,7 +440,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             editorPreviewID = nil
             resetStudioNavigation()
         }
-        if !isLoadingEditorPreview { previewsGroup = false }
+        if !isLoadingEditorPreview {
+            previewsGroup = false
+            showsStills = false
+        }
         cancelExpandedNativeSlider(restorePreviousBar: false)
         if !AppSettings.simulatorEnabled, let oldBar = self.touchBar {
             dismissSystemModal(oldBar)
@@ -471,7 +477,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     /// Clipboard history and Keep Awake outlive layout changes. This stops them
     /// once neither the current layout nor any saved one includes their widget.
     func syncLiveWidgets() {
-        guard Self.runsLiveWidgets else { return }
+        guard Self.runsLiveWidgets, !showsStills else { return }
         var showsClipboard = false
         var showsKeepAwake = false
         for definition in itemDefinitions.values {
@@ -897,6 +903,11 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     func createItem(forIdentifier identifier: NSTouchBarItem.Identifier, definition item: BarItemDefinition) -> NSTouchBarItem? {
         var barItem: NSTouchBarItem!
         switch item.type {
+        case _ where showsStills && !item.type.isQuietToMake:
+            let still = item.type.still
+            let tile = CustomButtonTouchBarItem(identifier: identifier, title: still.name)
+            tile.image = NSImage(systemSymbolName: still.symbol, accessibilityDescription: still.name)
+            barItem = tile
         case let .staticButton(title: title):
             barItem = CustomButtonTouchBarItem(identifier: identifier, title: title)
         case .appleScriptTitledButton:
@@ -1361,4 +1372,26 @@ final class ExpandedNativeSliderTouchBarItem: NSCustomTouchBarItem {
     }
 
     @objc private func goBack() { onBack() }
+}
+
+private extension ItemType {
+    /// Making one of these reads nothing private, goes nowhere and starts nothing.
+    var isQuietToMake: Bool {
+        switch self {
+        case .staticButton, .timeButton, .battery, .group, .sleep, .volume, .notchProfile, .notchPin: return true
+        default: return false
+        }
+    }
+
+    /// The name and picture of the tile that stands in for any other.
+    var still: (name: String, symbol: String) {
+        switch self {
+        case .dock: return ("Dock", "dock.rectangle")
+        case .appBlock: return ("Apps", "square.grid.2x2")
+        case .windowSnap: return ("Snap", "rectangle.split.2x1")
+        case .brightness: return ("Brightness", "sun.max.fill")
+        case .upnext: return ("Up Next", "calendar")
+        default: return (notchIdentity.name, notchIdentity.symbol.isEmpty ? "square.dashed" : notchIdentity.symbol)
+        }
+    }
 }
