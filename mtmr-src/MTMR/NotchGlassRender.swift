@@ -580,6 +580,8 @@ extension NotchPieceChecks {
         let samples = NotchPopoverChecks.samples()
         for (name, sample) in [("battery", "battery-typical"), ("meeting", "meeting-typical"), ("clipboard", "clipboard-typical"),
                                ("scratchpad", "scratchpad-checklist"), ("keep-awake", "keep-awake-active"), ("weather", "weather-empty"),
+                               ("forecast", "weather-forecast"), ("forecast-loading", "weather-loading"), ("forecast-failure", "weather-failure"),
+                               ("forecast-long", "weather-forecast-long"),
                                ("sound-output", "audio-typical"), ("now-playing", "now-playing-typical"), ("shelf-preview", "shelf-text"),
                                ("color-picker", "color-typical"), ("convert", "convert-result"), ("recents", "recent-typical"),
                                ("mirror", "mirror-denied")] {
@@ -588,7 +590,7 @@ extension NotchPieceChecks {
         print(screenIsLocked ? "Screen is locked: real pop-ups" : "Screen is not locked: stand-ins for the pop-ups")
         var all: [(String, CGImage)] = []
         for (name, make) in popovers {
-            let light = ["mixer", "battery", "meeting"].contains(name)
+            let light = ["mixer", "battery", "meeting", "forecast"].contains(name)
             for (suffix, kind) in [("", NotchGlassStage.Backdrop.color)] + (light ? [("-light", .light)] : []) {
                 let image = picture(of: make(), over: kind)
                 NotchGlassStage.save(image, folder, "popover-" + name + suffix)

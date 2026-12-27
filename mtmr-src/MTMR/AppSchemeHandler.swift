@@ -65,6 +65,8 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     private var shortcutOperations: [ObjectIdentifier: ShortcutOperation] = [:]
     private var shortcutTimeouts: [ObjectIdentifier: DispatchWorkItem] = [:]
     private var activeShortcutSheet: (id: ObjectIdentifier, parent: NSWindow, sheet: NSWindow)?
+    /// Weather questions still out, each with how to drop it.
+    private var weatherTasks: [ObjectIdentifier: () -> Void] = [:]
     private let maxBodyBytes = 10 * 1024 * 1024
     private let maxSmallBodyBytes = 64 * 1024
 
@@ -442,6 +444,48 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         let query = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
         func value(_ name: String) -> String { query.first { $0.name == name }?.value ?? "" }
+        if path == "/api/weather-cities" {
+            guard taskMethod(urlSchemeTask) == "GET",
+                  let text = OpenMeteoWeatherBarItem.validCity(value("q")), text.count >= 2 else {
+                respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected a city name."], statusCode: 400)
+                return
+            }
+            answerWeather(urlSchemeTask) { answer in
+                OpenMeteoWeatherBarItem.suggestions(text) { places in
+                    answer(["success": true, "places": (places ?? []).map { ["title": $0.title, "city": $0.savedName] }])
+                }
+            }
+            return
+        }
+        if path == "/api/weather-location" {
+            let location = WeatherPlaceRequest.shared
+            func status() -> [String: Any] {
+                ["success": true, "access": "\(location.access)", "place": location.place.map { $0 as Any } ?? NSNull()]
+            }
+            if taskMethod(urlSchemeTask) == "POST" {
+                let bodyResult = readRequestBody(urlSchemeTask.request, limit: maxSmallBodyBytes)
+                if bodyResult.tooLarge {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Request exceeds 64 KB."], statusCode: 413)
+                    return
+                }
+                guard let data = bodyResult.data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let action = json["action"] as? String, ["use", "settings"].contains(action) else {
+                    respondJSON(urlSchemeTask, dict: ["success": false, "error": "Expected an action (use or settings)."], statusCode: 400)
+                    return
+                }
+                if action == "use" {
+                    answerWeather(urlSchemeTask) { answer in
+                        location.use { answer(status()) }
+                        return {}
+                    }
+                    return
+                }
+                OpenMeteoWeatherBarItem.environment.openLocationSettings()
+            }
+            respondJSON(urlSchemeTask, dict: status())
+            return
+        }
         if path == "/api/profile-icon" {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier:value("bundleId")) else { respondJSON(urlSchemeTask,dict:["success":false]); return }
             let icon = NSWorkspace.shared.icon(forFile:url.path)
@@ -498,6 +542,17 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         } else {
             serveStaticFile(urlSchemeTask,path:path)
         }
+    }
+
+    /// Answers once the reply is in, unless the page stopped waiting. `ask` returns how to cancel.
+    private func answerWeather(_ task: WKURLSchemeTask, _ ask: (@escaping ([String: Any]) -> Void) -> (() -> Void)) {
+        let id = ObjectIdentifier(task)
+        weatherTasks[id] = {}
+        let cancel = ask { [weak self] reply in
+            guard let self, self.weatherTasks.removeValue(forKey: id) != nil else { return }
+            self.respondJSON(task, dict: reply)
+        }
+        if weatherTasks[id] != nil { weatherTasks[id] = cancel }
     }
 
     private func present(_ panel: NSSavePanel, for task: WKURLSchemeTask, in webView: WKWebView, result: @escaping (URL) throws -> [String:Any]) {
@@ -568,6 +623,7 @@ class AppSchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
         let id = ObjectIdentifier(task)
+        weatherTasks.removeValue(forKey: id)?()
         shortcutTimeouts.removeValue(forKey: id)?.cancel()
         shortcutOperations.removeValue(forKey: id)?.cancel()
         if let sheet = activeShortcutSheet, sheet.id == id {

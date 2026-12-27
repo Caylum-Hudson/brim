@@ -98,6 +98,7 @@ enum NotchPopoverChecks {
         checkNothingRemoved()
         checkQuietRows()
         checkWidths()
+        checkLongNames()
         writeSheet(rendered, to: folder.appendingPathComponent("sheet.png"))
         precondition(problems.isEmpty, "Pop-up layout: " + problems.joined(separator: "\n"))
         print("PASS: \(rendered.count) pop-up states fit 1280×800, 1440×900 and 1512×982 from either end of the notch, clip nothing, and keep every control behind Show More.")
@@ -239,6 +240,91 @@ enum NotchPopoverChecks {
                 precondition(names.count >= 2 && names.allSatisfy { $0.toolTip == $0.stringValue }, "\(sample.name): a cut name should be readable in full")
             }
         }
+    }
+
+    /// A 200-character song, artist, meeting or app name leaves those pop-ups the size a short
+    /// one does, in every look, and the whole name is there to point at.
+    private static func checkLongNames() {
+        let look = AppSettings.notchLook
+        defer { AppSettings.notchLook = look }
+        let long = String(String(repeating: "Unreasonably Long Name ", count: 10).prefix(200))
+        let now = Date()
+        let popUps: [(String, (String) -> NSViewController)] = [
+            ("Now Playing", { name in
+                let vc = NotchNowPlayingPopoverViewController()
+                _ = vc.view
+                vc.checkShow(title: name, artist: name)
+                return vc
+            }),
+            ("Meeting Mode", { name in
+                let meetings = [4.0, 90].map { minutes in
+                    UpcomingMeeting(title: name, startDate: now.addingTimeInterval(minutes * 60), endDate: now.addingTimeInterval(minutes * 60 + 1800),
+                                    link: ExtractedMeetingLink(url: URL(string: "https://example.com/meet")!, provider: "Zoom"), calendarColor: nil)
+                }
+                return MeetingModePopoverViewController(
+                    hardware: .init(isMicRunning: false, isMicMuted: false, isCameraRunning: false), safeMode: false,
+                    calendarAuthorized: true, meetings: meetings, autoPauseMedia: false, micHotkeyEnabled: false,
+                    onToggleMicMute: {}, onToggleSafeMode: {}, onToggleAutoPauseMedia: { _ in }, onToggleMicHotkey: { _ in },
+                    onRequestCalendar: {}, onJoinMeeting: { _ in })
+            }),
+            ("Keep Awake", { name in
+                // An app that isn't running is listed by the name it was saved under.
+                KeepAwakePopoverViewController(isActive: false, activeDurationMinutes: nil, expiresAt: nil, stopAtLowBattery: false,
+                                               watchedAppBundleID: name, statusMessage: nil, onPick: { _ in },
+                                               onToggleLowBattery: { _ in }, onSelectWatchedApp: { _ in })
+            }),
+        ]
+        /// With what Show More hides on show, and the name picked in any app menu.
+        func unfold(_ controller: NSViewController, _ name: String) {
+            _ = controller.view
+            showMore(in: controller.view)?.button.performClick(nil)
+            // Two running apps with one name share a menu item, which can leave the saved app unpicked here.
+            for case let menu as NSPopUpButton in descendants(controller.view) where menu.titleOfSelectedItem != name && menu.itemTitles.contains(name) {
+                menu.selectItem(withTitle: name)
+                menu.sendAction(menu.action, to: menu.target)
+            }
+        }
+        /// Sized as a pop-up sizes itself, and what shows that name.
+        func laid(_ controller: NSViewController, _ name: String) -> (size: NSSize, named: [NSView], root: NSView) {
+            unfold(controller, name)
+            let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 10, height: 10), styleMask: [.borderless], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentViewController = controller
+            window.layoutIfNeeded()
+            // What Show More hides joins the view again at the next layout.
+            controller.view.layoutSubtreeIfNeeded()
+            let size = controller.view.frame.size
+            let named = descendants(controller.view).filter {
+                ($0 as? NSPopUpButton)?.titleOfSelectedItem == name || !($0 is NSPopUpButton) && ($0 as? NSTextField)?.stringValue == name
+            }
+            let root = controller.view
+            window.contentViewController = nil
+            return (size, named, root)
+        }
+        for chosen in [NotchLook.dials, .blocks, .classic, .glass] {
+            AppSettings.notchLook = chosen.rawValue
+            for (popUp, make) in popUps {
+                NotchShowMore.checksForgetChoices()
+                let short = laid(make("Studio"), "Studio")
+                NotchShowMore.checksForgetChoices()
+                let full = laid(make(long), long)
+                precondition(full.size == short.size, "\(popUp), \(chosen): \(full.size) with a long name, \(short.size) with a short one")
+                precondition(!full.named.isEmpty && full.named.count == short.named.count, "\(popUp), \(chosen): \(full.named.count) names")
+                for view in full.named {
+                    let frame = view.convert(view.bounds, to: full.root)
+                    precondition(view.toolTip == long && frame.minX >= 0 && frame.maxX <= full.size.width,
+                                 "\(popUp), \(chosen): \(view.toolTip ?? "no tooltip") at \(frame)")
+                }
+                if chosen == .dials, let pictures = ProcessInfo.processInfo.environment["BRIM_WEATHER_RENDER"] {
+                    NotchShowMore.checksForgetChoices()
+                    let controller = make(long)
+                    unfold(controller, long)
+                    let file = "long-\(popUp.lowercased().replacingOccurrences(of: " ", with: "-")).png"
+                    try! draw(controller).0.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: pictures).appendingPathComponent(file))
+                }
+            }
+        }
+        NotchShowMore.checksForgetChoices()
     }
 
     // MARK: - Samples
@@ -485,6 +571,20 @@ enum NotchPopoverChecks {
             vc.fit()
             return vc
         }
+        func forecast(_ page: WeatherForecastPage) -> NSViewController {
+            let vc = WeatherForecastViewController()
+            vc.show(page)
+            return vc
+        }
+        let columns = [("3 PM", "cloud.sun.fill", "18°", nil), ("6 PM", "cloud.rain.fill", "17°", "60%"), ("9 PM", "cloud.rain.fill", "15°", "80%"),
+                       ("12 AM", "cloud.moon.fill", "14°", "20%"), ("3 AM", "cloud.fog.fill", "12°", nil), ("6 AM", "sun.max.fill", "11°", nil)]
+            .map { WeatherForecastPage.Column(time: $0.0, symbol: $0.1, temperature: $0.2, rain: $0.3, spoken: $0.0) }
+        let current = WeatherForecastPage.Now(symbol: "cloud.sun.fill", temperature: "18°C", condition: "Partly Cloudy", range: "High 21°  Low 11°", spoken: "Now")
+        add("weather-forecast") { forecast(.init(place: "Auckland", now: current, columns: columns)) }
+        add("weather-forecast-long") { forecast(.init(place: long, now: current, columns: columns)) }
+        add("weather-loading") { forecast(.init(place: "Auckland", message: "Loading…")) }
+        add("weather-failure") { forecast(.init(place: "Auckland", message: "Couldn’t reach the weather service.", canRetry: true)) }
+        add("weather-stale") { forecast(.init(place: "Auckland", now: current, columns: columns, message: "Couldn’t reach the weather service.", canRetry: true)) }
         add("weather-empty") { weather("", access: .notAsked) }
         add("weather-error") { weather("Couldn’t find “\(long)”. Check the spelling.", access: .denied) }
         return list

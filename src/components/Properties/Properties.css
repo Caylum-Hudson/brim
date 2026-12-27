@@ -20,6 +20,11 @@
 .property-more > summary::-webkit-details-marker { display: none; }
 .property-more[open] > summary .disclosure-chevron { transform: rotate(90deg); }
 .placement-help { margin: 6px 0 10px; font-size: 12.5px; line-height: 1.45; }
+.city-suggestions { margin: 0 0 6px; padding: 4px; border-radius: var(--r-control); background: var(--fill); list-style: none; font-size: 12.5px; }
+.city-suggestions[hidden] { display: none; }
+.city-suggestions li { overflow: hidden; padding: 6px 8px; border-radius: 8px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; color: var(--mu); }
+.city-suggestions b { font-weight: 600; color: var(--fg); }
+.city-suggestions li:is(:hover, [aria-selected=true]) { background: var(--fill-strong); }
 .system-monitor-options { border: 0; }
 .system-monitor-options legend { padding: 4px 0; font-weight: 550; }
 .system-monitor-options label { display: flex; align-items: center; gap: 10px; min-height: 34px; }

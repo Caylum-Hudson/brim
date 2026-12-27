@@ -567,10 +567,9 @@ enum NotchPopoverStyle {
     static var headerHeight: CGFloat { NotchGlass.isOn ? 38 : 36 }
     // One rhythm in a glass pop-up: a row of one line is 30, of two 44, of a slider 34, and the
     // sections stand 12 apart. Other looks keep what each pop-up had.
-    /// On glass a long name is cut at its tail, so the pop-up keeps its width. Pointing at it
-    /// gives the whole name, which VoiceOver reads in any case.
+    /// A long name is cut at its tail, so the pop-up keeps its width. Pointing at it gives
+    /// the whole name, which VoiceOver reads in any case.
     static func truncatesName(_ label: NSTextField) {
-        guard NotchGlass.isOn else { return }
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.toolTip = label.stringValue

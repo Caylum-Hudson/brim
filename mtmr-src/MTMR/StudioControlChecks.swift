@@ -1,5 +1,6 @@
 import Cocoa
 import ApplicationServices
+import CoreLocation
 import EventKit
 import ImageIO
 import PDFKit
@@ -1299,6 +1300,8 @@ enum StudioControlChecks {
         runResolveNumericPolicyChecks()
         runSimulatorRequestChecks()
         runWeatherCityChecks()
+        runWeatherForecastChecks()
+        runWeatherBridgeChecks()
         runNotchEscapeChecks()
     }
 
@@ -1502,6 +1505,42 @@ enum StudioControlChecks {
             precondition(!panel.isNotchOpen, "Then the notch")
         }
 
+        // The forecast takes no keyboard, so Escape closes it along with the notch, and when
+        // it does get the key it closes by itself.
+        do {
+            var stub = WeatherEnvironment()
+            var popUp: NSWindow?
+            var keyboardTaken = 0
+            weak var subject: OpenMeteoWeatherBarItem?
+            stub.load = { url, done in
+                done(Data((url.host == "api.open-meteo.com" ? #"{"current":{"temperature_2m":18}}"#
+                           : #"{"results":[{"name":"Hamilton","latitude":1,"longitude":2}]}"#).utf8))
+                return {}
+            }
+            stub.access = { _ in .denied }
+            stub.canType = { _ in true }
+            stub.takeKeyboard = { _ in keyboardTaken += 1 }
+            stub.present = { popover, _ in popUp = host(popover.contentViewController!) }
+            stub.dismiss = { popover in
+                finish(popUp!)
+                subject?.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover))
+            }
+            OpenMeteoWeatherBarItem.environment = stub
+            openNotch()
+            let item = OpenMeteoWeatherBarItem(identifier: .init("check.weather.forecast.escape"), city: "Hamilton",
+                                               store: StudioStore(directory: directory))
+            subject = item
+            let anchor = window()
+            anchor.contentView!.addSubview(item.view)
+            item.callActions(for: .singleTap)
+            precondition(item.forecastView != nil && keyboardTaken == 0 && !OpenMeteoWeatherBarItem.isEnteringCity)
+            precondition(!(popUp!.firstResponder is NSText) && !(popUp!.firstResponder is NSControl), "It takes no focus")
+            escape(popUp!)
+            precondition(!panel.isNotchOpen, "Escape is not swallowed")
+            item.forecastView!.cancelOperation(nil)
+            precondition(item.popover == nil && item.forecastView == nil)
+        }
+
         // Clipboard closes itself once its search field is being typed in.
         do {
             openNotch()
@@ -1626,6 +1665,7 @@ enum StudioControlChecks {
         stub.locate = { _ in located += 1 }
         stub.openLocationSettings = { settingsOpened += 1 }
         stub.openBrim = { brimOpened += 1 }
+        stub.placeName = { _, done in done(nil); return {} }
         stub.canType = { _ in canType }
         stub.takeKeyboard = { _ in }
         // No popover window is ever put on screen.
@@ -1702,9 +1742,9 @@ enum StudioControlChecks {
             precondition(savedCities() == ["Auckland", "Nelson"], "Only that widget's city is saved: \(savedCities())")
             precondition(item.title == "18°C" && item.popover == nil && !OpenMeteoWeatherBarItem.isEnteringCity, "Shows the weather and closes")
             precondition(requested.allSatisfy { ["geocoding-api.open-meteo.com", "api.open-meteo.com"].contains($0.host) })
-            item.callActions(for: .singleTap)
-            precondition(item.cityView?.field.stringValue == "Auckland", "A click changes it later")
-            item.callActions(for: .singleTap)
+            item.callActions(for: .longTap)
+            precondition(item.cityView?.field.stringValue == "Auckland", "Holding changes it later")
+            item.callActions(for: .longTap)
         }
 
         // A rebuilt bar with an older definition, and the next launch, both use the saved city.
@@ -1903,7 +1943,7 @@ enum StudioControlChecks {
         do {
             access = .notAsked
             let item = make(slot: "weather:default:0")
-            item.callActions(for: .singleTap)
+            item.callActions(for: .longTap)
             item.cityView!.locationButton.performClick(nil)
             precondition(permissionAsked == 1 && NotchApprovalHold.isActive && item.cityView?.status.stringValue == "Waiting for permission…")
             access = .allowed
@@ -1940,6 +1980,463 @@ enum StudioControlChecks {
             precondition(item.popover == nil)
         }
         print("PASS: the weather popover sets a city, reports failures, saves only that widget, survives rebuild, relaunch and an open editor's save, and handles each location state.")
+    }
+
+    /// The service's answer as it comes with timezone=auto: two whole days, hour by hour, on the
+    /// place's own clock. Each hour's temperature is its number counted from the first midnight.
+    private static func weatherReply(_ now: Date, offset: Int = 0, temperature: Double = 18.2,
+                                     change: (inout [String: Any]) -> Void = { _ in }) -> Data {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = TimeZone(secondsFromGMT: 0)
+        let midnight = ((now.timeIntervalSince1970 + Double(offset)) / 86400).rounded(.down) * 86400
+        clock.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        let hours = (0..<48).map { clock.string(from: Date(timeIntervalSince1970: midnight + Double($0) * 3600)) }
+        clock.dateFormat = "yyyy-MM-dd"
+        let days = (0..<2).map { clock.string(from: Date(timeIntervalSince1970: midnight + Double($0) * 86400)) }
+        var reply: [String: Any] = [
+            "utc_offset_seconds": offset,
+            "current": ["temperature_2m": temperature, "weather_code": 1],
+            "hourly": ["time": hours, "temperature_2m": (0..<48).map { $0 }, "weather_code": (0..<48).map { $0 % 2 == 0 ? 0 : 61 },
+                       "precipitation_probability": (0..<48).map { $0 % 2 == 0 ? 0 : 40 }],
+            "daily": ["time": days, "temperature_2m_max": [21.4, 24], "temperature_2m_min": [11.6, 13]],
+        ]
+        change(&reply)
+        return try! JSONSerialization.data(withJSONObject: reply)
+    }
+
+    /// A December day in Auckland that makes sense: warm after noon, dark before six and after eight.
+    private static func aucklandReply(_ now: Date) -> Data {
+        let temperatures = [16, 16, 15, 15, 15, 15, 16, 17, 18, 20, 21, 22, 22, 23, 23, 23, 22, 22, 21, 20, 19, 18, 17, 17]
+        let codes = [3, 3, 61, 61, 3, 2, 2, 1, 1, 0, 0, 1, 1, 1, 2, 2, 1, 1, 0, 0, 2, 1, 0, 0]
+        let rains = [20, 30, 60, 50, 20, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10]
+        let daylight = (0..<24).map { (6...20).contains($0) ? 1 : 0 }
+        let local = Int(((now.timeIntervalSince1970 + 13 * 3600) / 3600).rounded(.down)) % 24
+        return weatherReply(now, offset: 13 * 3600, temperature: Double(temperatures[local])) {
+            let times = ($0["hourly"] as! [String: Any])["time"]!
+            $0["current"] = ["temperature_2m": temperatures[local], "weather_code": codes[local], "is_day": daylight[local]]
+            $0["hourly"] = ["time": times, "temperature_2m": temperatures + temperatures, "weather_code": codes + codes,
+                            "precipitation_probability": rains + rains, "is_day": daylight + daylight]
+            $0["daily"] = ["time": ($0["daily"] as! [String: Any])["time"]!, "temperature_2m_max": [23, 24], "temperature_2m_min": [15, 16]]
+        }
+    }
+
+    static func runWeatherForecastChecks() {
+        _ = NSApplication.shared
+        let directory = temporaryDirectory("forecast-selftest")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = OpenMeteoWeatherBarItem.environment
+        let look = AppSettings.notchLook
+        defer {
+            OpenMeteoWeatherBarItem.environment = original
+            OpenMeteoWeatherBarItem.checksForgetPlace()
+            AppSettings.notchLook = look
+        }
+        // Sunday, 09:15 in Greenwich.
+        let sunday = ISO8601DateFormatter().date(from: "2026-12-27T09:15:00Z")!
+
+        // Six columns reach midnight, in steps of as few whole hours as that takes.
+        for hour in 0...23 {
+            let step = WeatherForecast.step(fromHour: hour)
+            precondition((1...4).contains(step) && hour + 6 * step >= 24 && (step == 1 || hour + 6 * (step - 1) < 24), "\(hour): \(step)")
+        }
+        precondition([0, 5, 6, 11, 12, 17, 18, 23].map(WeatherForecast.step) == [4, 4, 3, 3, 2, 2, 1, 1])
+
+        // The place's own clock, over midnight, ahead of and behind Greenwich and between hours.
+        for (offset, expected) in [(13, [23, 24, 25, 26, 27, 28]), (-8, [5, 9, 13, 17, 21, 25]), (0, [12, 15, 18, 21, 24, 27])] {
+            let forecast = WeatherForecast(weatherReply(sunday, offset: offset * 3600))!
+            let ahead = forecast.ahead(sunday)
+            precondition(ahead.map { Int($0.temperature) } == expected, "\(offset): \(ahead.map(\.temperature))")
+            precondition(ahead.map { Int($0.time.timeIntervalSince1970 / 3600) % 24 } == expected.map { $0 % 24 })
+            precondition(forecast.today(sunday)!.high == 21.4)
+        }
+        let india = WeatherForecast(weatherReply(sunday, offset: 19800))!
+        precondition(india.ahead(sunday).map { Int($0.temperature) } == [16, 18, 20, 22, 24, 26])
+        // A reading from yesterday still knows which day it is.
+        let stale = WeatherForecast(weatherReply(sunday))!
+        precondition(stale.today(sunday.addingTimeInterval(86400))!.high == 24 && stale.today(sunday.addingTimeInterval(3 * 86400)) == nil)
+
+        // 12 or 24 hours, as the Mac is set.
+        let three = Date(timeIntervalSince1970: 15 * 3600)
+        let american = WeatherForecast.hourLabel(three, locale: Locale(identifier: "en_US"))
+        precondition(american.hasPrefix("3") && american.hasSuffix("PM"), american)
+        precondition(WeatherForecast.hourLabel(three, locale: Locale(identifier: "en_GB")) == "15")
+        precondition(WeatherForecast.hourLabel(three, locale: Locale(identifier: "en_US@hours=h23")) == "15")
+
+        // Whatever else is wrong, the current temperature still stands.
+        let broken: [(inout [String: Any]) -> Void] = [
+            { $0["hourly"] = nil; $0["daily"] = nil },
+            { $0["hourly"] = "none"; $0["daily"] = [1, 2] },
+            { $0["hourly"] = ["time": ["soon", NSNull(), 3], "temperature_2m": [1]]; $0["daily"] = ["time": [1], "temperature_2m_max": "hot"] },
+            { $0["hourly"] = ["temperature_2m": [1, 2, 3]] },
+            { $0["utc_offset_seconds"] = "13" },
+            { $0["utc_offset_seconds"] = 1e300 },
+            { $0["current"] = ["temperature_2m": 18.2, "weather_code": 1e300] },
+        ]
+        for (number, change) in broken.enumerated() {
+            guard let forecast = WeatherForecast(weatherReply(sunday, change: change)) else { preconditionFailure("\(number)") }
+            precondition(forecast.temperature == 18.2 && forecast.ahead(sunday).count <= 6, "\(number)")
+            _ = forecast.today(sunday)
+        }
+        // Holes are left out, hour by hour.
+        let holes = WeatherForecast(weatherReply(sunday) {
+            $0["hourly"] = ["time": ["2026-12-27T12:00", "2026-12-27T15:00", "2026-12-27T18:00"], "temperature_2m": [NSNull(), 15, 1e9],
+                            "weather_code": [NSNull()], "precipitation_probability": ["all of it", 400]]
+        })!
+        precondition(holes.ahead(sunday).map(\.temperature) == [15] && holes.ahead(sunday)[0].rain == nil && holes.ahead(sunday)[0].code == nil)
+        for reply in ["", "[]", "{}", #"{"current":{}}"#, #"{"current":{"temperature_2m":"warm"}}"#, #"{"current":{"temperature_2m":1e9}}"#] {
+            precondition(WeatherForecast(Data(reply.utf8)) == nil, reply)
+        }
+
+        // The pop-up.
+        var now = sunday
+        var forecasts: [(url: URL, answer: (Data?) -> Void)] = []
+        var lookups: [(CLLocation, (String?) -> Void)] = []
+        var keyboardTaken = 0, located = 0
+        var access = WeatherLocationAccess.denied
+        weak var subject: OpenMeteoWeatherBarItem?
+        var stub = WeatherEnvironment()
+        stub.load = { url, done in
+            if url.host == "api.open-meteo.com" { forecasts.append((url, done)); return {} }
+            let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "name" }?.value
+            if name == "Offline" { done(nil) }
+            else if name == "Nowhere" { done(Data("{}".utf8)) }
+            else { done(Data(#"{"results":[{"name":"Auckland","latitude":-36.8,"longitude":174.7}]}"#.utf8)) }
+            return {}
+        }
+        stub.after = { _, _ in {} }
+        stub.now = { now }
+        stub.locale = { Locale(identifier: "en_US") }
+        stub.access = { _ in access }
+        stub.locate = { _ in located += 1 }
+        stub.placeName = { location, done in lookups.append((location, done)); return {} }
+        stub.canType = { _ in true }
+        stub.takeKeyboard = { _ in keyboardTaken += 1 }
+        stub.present = { _, _ in }
+        stub.dismiss = { popover in subject?.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover)) }
+        OpenMeteoWeatherBarItem.environment = stub
+        OpenMeteoWeatherBarItem.checksForgetPlace()
+
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 200, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        func make(city: String?) -> OpenMeteoWeatherBarItem {
+            let item = OpenMeteoWeatherBarItem(identifier: .init("check.forecast.\(UUID().uuidString)"), city: city, store: StudioStore(directory: directory))
+            window.contentView!.addSubview(item.view)
+            subject = item
+            return item
+        }
+        func click(_ item: OpenMeteoWeatherBarItem) { subject = item; item.callActions(for: .singleTap) }
+        func render(_ item: OpenMeteoWeatherBarItem, _ name: String) {
+            guard let path = ProcessInfo.processInfo.environment["BRIM_WEATHER_RENDER"], let controller = item.forecastView else { return }
+            let size = controller.preferredContentSize
+            let back = NSView(frame: NSRect(origin: .zero, size: size))
+            back.appearance = NSAppearance(named: .darkAqua)
+            back.wantsLayer = true
+            back.layer?.backgroundColor = NSColor(white: 0.13, alpha: 1).cgColor
+            controller.view.frame = back.bounds
+            back.addSubview(controller.view)
+            let host = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            host.contentView = back
+            back.layoutSubtreeIfNeeded()
+            let bitmap = back.bitmapImageRepForCachingDisplay(in: back.bounds)!
+            back.cacheDisplay(in: back.bounds, to: bitmap)
+            try! FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+            try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path).appendingPathComponent("forecast-\(name).png"))
+            controller.view.removeFromSuperview()
+        }
+        func asked(_ name: String) -> String {
+            URLComponents(url: forecasts.last!.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value ?? ""
+        }
+
+        for chosen in [NotchLook.dials, .blocks, .classic, .glass] {
+            AppSettings.notchLook = chosen.rawValue
+            now = sunday
+            forecasts = []
+            let item = make(city: "Auckland")
+            precondition(forecasts.count == 1, "One request, as before")
+            precondition(asked("current") == "temperature_2m,weather_code,is_day" && asked("timezone") == "auto" && asked("forecast_days") == "2"
+                         && asked("hourly") == "temperature_2m,weather_code,precipitation_probability,is_day"
+                         && asked("daily") == "temperature_2m_max,temperature_2m_min")
+
+            // A click before anything has arrived.
+            click(item)
+            let popUp = item.forecastView!
+            precondition(item.popover != nil && item.cityView == nil && popUp.page.place == "Auckland")
+            precondition(popUp.status?.stringValue == "Loading…" && popUp.retryButton == nil && popUp.columnViews.isEmpty)
+            render(item, "loading-\(chosen.rawValue)")
+
+            // The service can't be reached, then can.
+            forecasts.last!.answer(nil)
+            precondition(popUp.status?.stringValue == "Couldn’t reach the weather service." && popUp.retryButton?.title == "Try Again")
+            render(item, "failure-\(chosen.rawValue)")
+            var count = forecasts.count
+            popUp.retryButton!.performClick(nil)
+            precondition(forecasts.count == count + 1 && popUp.status?.stringValue == "Loading…" && popUp.retryButton == nil)
+            forecasts.last!.answer(weatherReply(now))
+            precondition(popUp.status == nil && popUp.retryButton == nil && popUp.columnViews.count == 6 && item.title == "18°C")
+            precondition(popUp.titleLabel?.stringValue == "Auckland" && popUp.page.now?.temperature == "18°C"
+                         && popUp.page.now?.condition == "Mostly Clear" && popUp.page.now?.range == "High 21°  Low 12°")
+            precondition(popUp.page.columns.map(\.temperature) == ["12°", "15°", "18°", "21°", "24°", "27°"])
+            precondition(popUp.page.columns.map(\.rain) == [nil, "40%", nil, "40%", nil, "40%"])
+            precondition(popUp.nowRow?.accessibilityLabel() == "Now 18 degrees Celsius, Mostly Clear, high 21 degrees, low 12 degrees")
+            let sentence = popUp.columnViews[1].accessibilityLabel() ?? ""
+            precondition(sentence.hasPrefix("3") && sentence.hasSuffix("PM, Rain, 15 degrees Celsius, 40% chance of rain"), sentence)
+            precondition(popUp.columnViews.allSatisfy { $0.isAccessibilityElement() && ($0.accessibilityChildren() ?? []).isEmpty })
+            popUp.view.layoutSubtreeIfNeeded()
+            precondition(popUp.preferredContentSize.width == NotchPopoverStyle.compactWidth && popUp.preferredContentSize.height > 100
+                         && popUp.columnViews.allSatisfy { $0.frame.width >= 36 }, "\(popUp.columnViews.map(\.frame))")
+            precondition(keyboardTaken == 0 && !OpenMeteoWeatherBarItem.isEnteringCity, "It takes no keyboard")
+
+            // Fresh data is shown as it is; after five minutes a click asks once more.
+            click(item)
+            precondition(item.popover == nil && item.forecastView == nil)
+            count = forecasts.count
+            now = sunday.addingTimeInterval(299)
+            click(item)
+            precondition(forecasts.count == count && item.forecastView?.status == nil)
+            click(item)
+            now = sunday.addingTimeInterval(300)
+            click(item)
+            let reopened = item.forecastView!
+            precondition(forecasts.count == count + 1 && reopened.status == nil && reopened.page.now?.temperature == "18°C", "The old reading stands meanwhile")
+            forecasts.last!.answer(weatherReply(now, temperature: 19))
+            precondition(item.forecastView === reopened && reopened.page.now?.temperature == "19°C" && item.title == "19°C", "Updated in place")
+
+            // A later failure keeps what is there and says so.
+            click(item)
+            now = sunday.addingTimeInterval(1000)
+            click(item)
+            forecasts.last!.answer(Data("<html>".utf8))
+            precondition(item.forecastView?.status?.stringValue == "Couldn’t get the weather." && item.forecastView?.retryButton != nil
+                         && item.forecastView?.columnViews.count == 6 && item.title == "19°C")
+
+            // Holding still sets the city, in place of the forecast.
+            item.callActions(for: .longTap)
+            precondition(item.forecastView == nil && item.cityView?.field.stringValue == "Auckland" && keyboardTaken == 1)
+            click(item)
+            precondition(item.popover == nil && !OpenMeteoWeatherBarItem.isEnteringCity, "A click closes it, as before")
+            keyboardTaken = 0
+        }
+
+        // The pop-up has a moon at night; a reading that doesn't say is taken for day.
+        for (code, day, night) in [(0, "sun.max.fill", "moon.stars.fill"), (1, "cloud.sun.fill", "cloud.moon.fill"), (2, "cloud.sun.fill", "cloud.moon.fill"),
+                                   (3, "cloud.sun.fill", "cloud.moon.fill"), (45, "cloud.fog.fill", "cloud.fog.fill"), (61, "cloud.rain.fill", "cloud.rain.fill"),
+                                   (71, "snowflake", "snowflake"), (95, "cloud.bolt.rain.fill", "cloud.bolt.rain.fill")] {
+            precondition(OpenMeteoWeatherBarItem.symbolName(forWMOCode: code) == day
+                         && OpenMeteoWeatherBarItem.symbolName(forWMOCode: code, night: true) == night, "\(code)")
+            precondition([day, night].allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }, "\(code)")
+        }
+        for isDay: Any? in [nil, 1, NSNull(), "0", 2] {
+            let forecast = WeatherForecast(weatherReply(sunday) {
+                var hourly = $0["hourly"] as! [String: Any]
+                hourly["is_day"] = isDay.map { Array(repeating: $0, count: 48) }
+                $0["hourly"] = hourly
+                $0["current"] = ["temperature_2m": 18.2, "weather_code": 0, "is_day": isDay as Any? ?? NSNull()]
+            })!
+            precondition(!forecast.isNight && forecast.ahead(sunday).count == 6 && !forecast.ahead(sunday).contains { $0.isNight }, "\(String(describing: isDay))")
+        }
+        // Half past two in the afternoon there, then eleven at night.
+        let afternoon = ISO8601DateFormatter().date(from: "2026-12-27T01:30:00Z")!
+        let lateEvening = ISO8601DateFormatter().date(from: "2026-12-27T10:00:00Z")!
+        for (chosen, time, name, current, hours) in [NotchLook.dials, .blocks, .classic, .glass].map({
+            ($0, afternoon, $0.rawValue, "cloud.sun.fill",
+             ["cloud.sun.fill", "sun.max.fill", "cloud.sun.fill", "moon.stars.fill", "cloud.moon.fill", "cloud.rain.fill"])
+        }) + [(NotchLook.dials, lateEvening, "night", "moon.stars.fill",
+               ["cloud.moon.fill", "cloud.moon.fill", "cloud.rain.fill", "cloud.rain.fill", "cloud.moon.fill", "cloud.moon.fill"])] {
+            AppSettings.notchLook = chosen.rawValue
+            now = time
+            forecasts = []
+            let item = make(city: "Auckland")
+            forecasts.last!.answer(aucklandReply(now))
+            click(item)
+            let page = item.forecastView!.page
+            precondition(page.now?.symbol == current && page.columns.map(\.symbol) == hours, "\(name): \(page.now?.symbol ?? "") \(page.columns.map(\.symbol))")
+            render(item, name)
+            click(item)
+        }
+        now = sunday
+
+        // Without a forecast's parts the pop-up shows what there is.
+        AppSettings.notchLook = NotchLook.dials.rawValue
+        do {
+            forecasts = []
+            let item = make(city: "Auckland")
+            forecasts.last!.answer(Data(#"{"current":{"temperature_2m":18.2}}"#.utf8))
+            click(item)
+            precondition(item.forecastView?.page.now?.condition == nil && item.forecastView?.page.now?.range == nil
+                         && item.forecastView?.columnViews.isEmpty == true && item.forecastView?.status == nil && item.title == "18°C")
+            render(item, "current-only")
+        }
+
+        // A long name is cut and given in full by the tooltip.
+        do {
+            forecasts = []
+            let long = "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch, Wales"
+            let item = make(city: "Offline")
+            click(item)
+            precondition(item.forecastView?.status?.stringValue == "Couldn’t reach the weather service." && item.forecastView?.retryButton != nil,
+                         "A city that couldn't be looked up is still a place")
+            item.forecastView!.show(WeatherForecastPage(place: long, now: .init(symbol: "cloud.rain.fill", temperature: "30°F", condition: "Freezing Rain",
+                                                                              range: "High 31°  Low 24°", spoken: "Now"),
+                                                        columns: [("10 AM", "28°"), ("11 AM", "29°"), ("12 PM", "31°"), ("1 PM", "31°"), ("2 PM", "30°"), ("3 PM", "28°")]
+                                                            .map { .init(time: $0.0, symbol: "cloud.rain.fill", temperature: $0.1, rain: "100%", spoken: "") }))
+            item.forecastView!.view.layoutSubtreeIfNeeded()
+            let title = item.forecastView!.titleLabel!
+            precondition(item.forecastView!.view.fittingSize.width <= NotchPopoverStyle.compactWidth && title.toolTip == long
+                         && title.frame.width < title.intrinsicContentSize.width && title.frame.width < NotchPopoverStyle.compactWidth)
+            render(item, "long-name")
+        }
+
+        // A city the service doesn't know opens the field instead.
+        do {
+            let item = make(city: "Nowhere")
+            click(item)
+            precondition(item.forecastView == nil && item.cityView?.status.stringValue == "Couldn’t find “Nowhere”.")
+            precondition(item.view.toolTip == "Couldn’t find Nowhere. Click to choose another.")
+            click(item)
+            precondition(item.popover == nil)
+        }
+
+        // This Mac's place is named, and looked up again only after a real move.
+        do {
+            access = .allowed
+            forecasts = []
+            lookups = []
+            OpenMeteoWeatherBarItem.checksForgetPlace()
+            let item = make(city: nil)
+            precondition(located == 1)
+            click(item)
+            precondition(item.forecastView == nil && item.cityView != nil, "Not found yet: the field, as before")
+            click(item)
+            item.useLocation(latitude: -36.8, longitude: 174.7)
+            forecasts.last!.answer(weatherReply(now))
+            precondition(item.view.toolTip == "Current Location: 18°C" && lookups.count == 1)
+            click(item)
+            precondition(item.forecastView?.page.place == "Current Location")
+            lookups[0].1("Auckland")
+            precondition(item.view.toolTip == "Auckland: 18°C" && item.view.accessibilityLabel() == "Weather in Auckland: 18°C"
+                         && item.forecastView?.titleLabel?.stringValue == "Auckland")
+            click(item)
+            let near = make(city: nil)
+            near.useLocation(latitude: -36.81, longitude: 174.7)
+            forecasts.last!.answer(weatherReply(now))
+            precondition(lookups.count == 1 && near.view.toolTip == "Auckland: 18°C", "About a kilometer is no move")
+            near.useLocation(latitude: -37.78, longitude: 175.28)
+            forecasts.last!.answer(weatherReply(now))
+            precondition(lookups.count == 2 && near.view.toolTip == "Current Location: 18°C", "Never the old town's name")
+            lookups[1].1(nil)
+            precondition(near.view.toolTip == "Current Location: 18°C")
+            near.useLocation(latitude: -37.78, longitude: 175.28)
+            precondition(lookups.count == 3, "A lookup that failed is tried again")
+        }
+        print("PASS: the weather forecast pop-up shows the place, now, the day's range and six hours on the place's clock in all four looks, loads, fails and retries, survives bad data, and names this Mac's place.")
+    }
+
+    static func runWeatherBridgeChecks() {
+        let directory = temporaryDirectory("weather-bridge-selftest")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = OpenMeteoWeatherBarItem.environment
+        defer {
+            OpenMeteoWeatherBarItem.environment = original
+            OpenMeteoWeatherBarItem.checksForgetPlace()
+        }
+        var access = WeatherLocationAccess.off
+        var asked = 0, located = 0, opened = 0, cancelled = 0
+        var requested: [URL] = []
+        var held: ((Data?) -> Void)?
+        var holding = false
+        var lookups: [(String?) -> Void] = []
+        var stub = WeatherEnvironment()
+        stub.load = { url, done in
+            requested.append(url)
+            if holding { held = done }
+            else {
+                done(url.absoluteString.contains("name=Offline") ? nil : Data(#"""
+                    {"results":[{"name":"Hamilton","admin1":"Waikato Region","country":"New Zealand","latitude":-37.78,"longitude":175.28},
+                                {"name":"Hamilton","admin1":"Waikato Region","country":"New Zealand","latitude":-37.78,"longitude":175.28},
+                                {"name":"Hamilton","admin1":"Ohio","country":"United States","latitude":39.4,"longitude":-84.5}]}
+                    """#.utf8))
+            }
+            return { cancelled += 1 }
+        }
+        stub.access = { _ in access }
+        stub.askForAccess = { _ in asked += 1 }
+        stub.locate = { _ in located += 1 }
+        stub.openLocationSettings = { opened += 1 }
+        stub.placeName = { _, done in lookups.append(done); return {} }
+        OpenMeteoWeatherBarItem.environment = stub
+        OpenMeteoWeatherBarItem.checksForgetPlace()
+        let handler = AppSchemeHandler(webRoot: directory, store: StudioStore(directory: directory))
+
+        // Places for what has been typed, the same search the notch makes.
+        let found = send(handler, "weather-cities?q=%20Ham%20")
+        let places = found.json["places"] as? [[String: String]] ?? []
+        precondition(found.status == 200 && places.map { $0["title"]! } == ["Hamilton, Waikato Region, New Zealand", "Hamilton, Ohio, United States"]
+                     && places[0]["city"] == "Hamilton, Waikato Region, New Zealand", "\(found.json)")
+        precondition(requested.count == 1 && requested[0].query == "name=Ham&count=5&language=en", "\(requested)")
+        precondition((send(handler, "weather-cities?q=Offline").json["places"] as? [Any])?.isEmpty == true)
+        requested = []
+        for query in ["", "?q=", "?q=H", "?q=%20%20", "?q=" + String(repeating: "a", count: 81), "?q=Ha%0Am", "?q=Ha%00m"] {
+            precondition(send(handler, "weather-cities" + query).status == 400, query)
+        }
+        precondition(send(handler, "weather-cities?q=Ham", [:]).status == 400 && requested.isEmpty)
+        // A page that stopped waiting is not answered.
+        holding = true
+        let dropped = SchemeTask("weather-cities?q=Ham", nil)
+        handler.webView(WKWebView(), start: dropped)
+        handler.webView(WKWebView(), stop: dropped)
+        held!(nil)
+        precondition(dropped.status == 0 && dropped.body.isEmpty && cancelled == 1)
+
+        // Where this Mac is.
+        func location(_ post: [String: Any]? = nil) -> [String: Any] { send(handler, "weather-location", post).json }
+        for (state, name) in [(WeatherLocationAccess.off, "off"), (.denied, "denied"), (.notAsked, "notAsked"), (.allowed, "allowed")] {
+            access = state
+            let reply = location()
+            precondition(reply["access"] as? String == name && reply["place"] is NSNull, "\(reply)")
+        }
+        precondition(asked == 0 && located == 0 && lookups.isEmpty, "Looking asks for nothing")
+        access = .denied
+        precondition(location(["action": "settings"])["access"] as? String == "denied" && opened == 1)
+        precondition(location(["action": "use"])["access"] as? String == "denied" && asked == 0, "Off is said at once")
+        for body: [String: Any] in [[:], ["action": "find"], ["action": 1]] {
+            precondition(send(handler, "weather-location", body).status == 400, "\(body)")
+        }
+
+        let manager = CLLocationManager()
+        func use() -> SchemeTask {
+            let task = SchemeTask("weather-location", ["action": "use"])
+            handler.webView(WKWebView(), start: task)
+            return task
+        }
+        access = .notAsked
+        let refused = use()
+        precondition(asked == 1 && refused.status == 0, "Answers once macOS has been answered")
+        WeatherPlaceRequest.shared.locationManagerDidChangeAuthorization(manager)
+        precondition(refused.status == 0)
+        access = .denied
+        WeatherPlaceRequest.shared.locationManagerDidChangeAuthorization(manager)
+        precondition(refused.json["access"] as? String == "denied")
+
+        access = .notAsked
+        let allowed = use()
+        access = .allowed
+        WeatherPlaceRequest.shared.locationManagerDidChangeAuthorization(manager)
+        precondition(asked == 2 && located == 1 && allowed.status == 0)
+        WeatherPlaceRequest.shared.locationManager(manager, didUpdateLocations: [CLLocation(latitude: -36.8, longitude: 174.7)])
+        lookups.last!("Auckland")
+        precondition(allowed.json["access"] as? String == "allowed" && allowed.json["place"] as? String == "Auckland", "\(allowed.json)")
+        precondition(location()["place"] as? String == "Auckland" && use().json["place"] as? String == "Auckland" && located == 1)
+        access = .denied
+        precondition(location()["place"] is NSNull, "No place once access is off")
+
+        access = .allowed
+        OpenMeteoWeatherBarItem.checksForgetPlace()
+        let lost = use()
+        WeatherPlaceRequest.shared.locationManager(manager, didFailWithError: URLError(.unknown))
+        precondition(lost.json["access"] as? String == "allowed" && lost.json["place"] is NSNull)
+        print("PASS: /api/weather-cities and /api/weather-location validate their input, search, report each location state, ask once asked to, and drop abandoned requests.")
     }
 
     private static func runResolveNumericPolicyChecks() {

@@ -4405,13 +4405,11 @@ final class KeepAwakePopoverViewController: NSViewController {
         } else {
             appPopup.selectItem(at: 0)
         }
-        if NotchGlass.isOn {
-            // A running app's long name is cut at its tail instead of widening the pop-up.
-            appPopup.cell?.lineBreakMode = .byTruncatingTail
-            appPopup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            appPopup.toolTip = appPopup.titleOfSelectedItem
-            if #available(macOS 26.0, *) { appPopup.borderShape = .capsule }
-        }
+        // A running app's long name is cut at its tail instead of widening the pop-up.
+        appPopup.cell?.lineBreakMode = .byTruncatingTail
+        appPopup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        appPopup.toolTip = appPopup.titleOfSelectedItem
+        if NotchGlass.isOn, #available(macOS 26.0, *) { appPopup.borderShape = .capsule }
 
         optionsCard.addSubview(lowBatToggle)
         optionsCard.addSubview(ruleLabel)
@@ -4528,7 +4526,7 @@ final class KeepAwakePopoverViewController: NSViewController {
         let idx = sender.indexOfSelectedItem
         guard appPickerItems.indices.contains(idx) else { return }
         watchedAppBundleID = appPickerItems[idx].bundleID
-        if NotchGlass.isOn { sender.toolTip = sender.titleOfSelectedItem }
+        sender.toolTip = sender.titleOfSelectedItem
         showMore.refresh()
         onSelectWatchedApp(watchedAppBundleID)
     }
