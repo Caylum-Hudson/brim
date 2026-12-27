@@ -1,200 +1,63 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Tips &amp; Hidden Settings · Brim for Mac</title>
-  <meta name="description" content="Harder-to-find Brim settings: dragging onto the notch, looks, custom shortcuts, Focus timer long-press, nested Groups, keyboard shortcuts and Touch Bar (beta) tips.">
-  <meta name="theme-color" content="#121619">
-  <link rel="icon" href="assets/studio.svg">
-  <style>
-    * { box-sizing:border-box }
-    body { margin:0; background:#121619; color:#fafcfc; font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
-    header,main,footer { width:min(1120px,91%); margin:auto }
-    header,footer,.brand,nav { display:flex; align-items:center; gap:14px }
-    header,footer { justify-content:space-between; padding:22px 0; flex-wrap:wrap }
-    header { border-bottom:1px solid #363c3e }
-    .brand { font-size:19px; letter-spacing:-.6px; font-weight:650; text-decoration:none; color:#fafcfc }
-    a { color:#95ead4; text-underline-offset:4px }
-    nav a { color:#d0d4d8; text-decoration:none; font-size:15px }
-    nav a[aria-current="page"] { color:#95ead4; font-weight:600 }
-    a:hover { text-decoration:underline }
-    a:focus-visible { outline:3px solid #95ead4; outline-offset:4px }
-    .nav-star { padding:5px 11px; border:1px solid #3b4245; border-radius:999px; color:#fafcfc }
-    .nav-star:hover { border-color:#95ead4; text-decoration:none }
-    .hero { padding:clamp(34px,5vw,60px) 0 28px }
-    .eyebrow { color:#95ead4; letter-spacing:1.5px; text-transform:uppercase; font-size:13px; font-weight:600 }
-    h1,h2,h3,p { margin:0 }
-    h1,h2 { letter-spacing:-.045em; line-height:1.08 }
-    h1 { font-size:clamp(34px,5vw,56px); margin:12px 0 14px }
-    h2 { font-size:clamp(22px,3vw,30px); margin-bottom:18px }
-    h3 { font-size:18px; letter-spacing:-.3px; margin:0 }
-    p { color:#bbc1c6 }
-    .hero p { max-width:660px; font-size:clamp(16px,2vw,19px) }
-    section { margin:44px 0 }
-    .section-note { margin:-8px 0 18px; font-size:15.5px }
-    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px }
-    .card { padding:22px; border-radius:16px; border:1px solid #363c3e; background:#1c2124; display:flex; flex-direction:column; gap:10px }
-    .card.featured { border-color:#95ead466; background:radial-gradient(ellipse at top left,#95ead41a,transparent 70%),#1c2124 }
-    .card-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-    .badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:650; background:#262e31; border:1px solid #444d50; color:#95ead4; font-family:ui-monospace,SFMono-Regular,Menlo,monospace }
-    .card p { font-size:15.5px; line-height:1.55 }
-    .card code { padding:1px 6px; border-radius:5px; background:#283033; color:#e6f6f1; font-size:13.5px }
-    .star-note { text-align:center; font-size:14px; color:#9da5ab; margin:48px auto 12px; max-width:560px }
-    footer { border-top:1px solid #363c3e; color:#bfc3c7; font-size:14px }
-    .footer-links { display:flex; align-items:center; gap:18px; flex-wrap:wrap }
-    @media(max-width:760px) { .grid { grid-template-columns:1fr } nav { gap:10px } .brand { font-size:16px; gap:8px } }
-  @media (prefers-reduced-motion: no-preference) {
-  .brand:hover img { animation: ally-tip .55s ease-in-out; }
-  @keyframes ally-tip {
-    0%, 100% { transform: rotate(0); }
-    33% { transform: rotate(10deg); }
-    68% { transform: rotate(-3deg); }
-  }
-}
-</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tips &amp; Hidden Settings · Brim for Mac</title>
+<meta name="description" content="Harder-to-find Brim settings: dragging onto the notch, looks, custom shortcuts, Focus timer long-press, nested Groups, keyboard shortcuts and Touch Bar (beta) tips.">
+<meta property="og:title" content="Tips &amp; Hidden Settings · Brim for Mac">
+<meta property="og:description" content="Harder-to-find Brim settings: dragging onto the notch, looks, custom shortcuts, Focus timer long-press, nested Groups, keyboard shortcuts and Touch Bar (beta) tips.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://caylum-hudson.github.io/brim/assets/home/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/studio.svg">
+<link rel="stylesheet" href="assets/site.css">
+<script>if(matchMedia("(prefers-color-scheme:dark)").matches)document.documentElement.classList.add("dark")</script>
 </head>
 <body>
-  <header>
-    <a class="brand" href="index.html"><img src="assets/studio.svg" alt="" width="36" height="36">Brim</a>
-    <nav>
-      <a href="index.html">Home</a>
-      <a href="index.html#demo">Demo</a>
-      <a href="tips.html" aria-current="page">Tips</a>
-      <a href="https://github.com/Caylum-Hudson/brim" class="nav-star">★ Star on GitHub</a>
-    </nav>
-  </header>
-  <main>
-    <div class="hero">
-      <div class="eyebrow">Tips</div>
-      <h1>Get more from Brim</h1>
-      <p>Shortcuts, gestures and settings worth knowing.</p>
-    </div>
-
-    <section>
-      <h2>On your notch</h2>
-      <div class="grid">
-        <article class="card featured">
-          <div class="card-top"><span class="badge">Drag</span><h3>Your real notch is the editor</h3></div>
-          <p>Click a widget to add it: sound goes left, files go right and everything else sits in the middle. Or drag it up to the top of your screen. An outline shows where it will land, and letting go drops it there.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Files</span><h3>Drop files on the notch</h3></div>
-          <p>Drag a file to the top of your screen. <strong>File Shelf</strong> holds it and <strong>AirDrop</strong> sends it.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Look</span><h3>Change how it looks</h3></div>
-          <p>Pick <strong>Glass</strong>, <strong>Dials</strong>, <strong>Color Blocks</strong> or <strong>Classic</strong> in <strong>Settings → Notch</strong>. You can also choose its shape, its shortcut and what opens it. The <strong>Liquid Glass</strong> slider in <strong>Settings → Appearance</strong> goes from clear to tinted.</p>
-        </article>
-      </div>
-    </section>
-
-    <section>
-      <h2>Layouts and widgets</h2>
-      <div class="grid">
-        <article class="card">
-          <div class="card-top"><span class="badge">Per app</span><h3>Give each app its own layout</h3></div>
-          <p>Choose <strong>Add a Layout for an App</strong> at the top of Studio. It swaps in when you open that app, and you can turn it off without deleting it.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Sessions</span><h3>Start studying in one click</h3></div>
-          <p><strong>Study Mode</strong> and <strong>Work Mode</strong> open your apps and sites together, and can run a Shortcut.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Hold</span><h3>Hold Focus Timer for a break</h3></div>
-          <p>A click starts or stops work. Hold it while it’s stopped to start a break.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Groups</span><h3>Tuck widgets into a group</h3></div>
-          <p>Drop a widget onto a <strong>Group</strong> to put it inside. Double-click the group to see inside.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Favorites</span><h3>Star favorites and hide packs</h3></div>
-          <p>Point at a widget in the drawer and click its star to move it to the front. Turn off packs you don’t use in <strong>Browse</strong>.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Shortcuts</span><h3>Make your own shortcut buttons</h3></div>
-          <p>Turn on <strong>Developer mode</strong> in <strong>Settings → Permissions</strong> to make a widget from any keyboard shortcut. Your buttons keep working if you turn it off again.</p>
-        </article>
-      </div>
-    </section>
-
-    <section>
-      <h2>Keyboard</h2>
-      <div class="grid">
-        <article class="card">
-          <div class="card-top"><span class="badge">⌘F · Esc</span><h3>Find any widget</h3></div>
-          <p>Press <code>⌘F</code> anywhere in Brim and start typing. <code>Esc</code> clears the search.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">⌘Z · ⌘S</span><h3>Undo anything</h3></div>
-          <p><code>⌘Z</code> undoes, <code>⇧⌘Z</code> brings it back and <code>⌘S</code> applies your changes.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Tab · ⌥←→</span><h3>Move widgets with the keyboard</h3></div>
-          <p>Press <code>Tab</code> to reach a widget and it lights up on your notch. <code>Return</code> opens its settings, <code>Delete</code> removes it, and <code>⌥←</code> and <code>⌥→</code> move it.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">⌥⇧T</span><h3>Open the notch without the mouse</h3></div>
-          <p>Press <code>⌥⇧T</code>. You can pick a different shortcut in <strong>Settings → Notch</strong>.</p>
-        </article>
-      </div>
-    </section>
-
-    <section>
-      <h2>Backups and fixes</h2>
-      <div class="grid">
-        <article class="card">
-          <div class="card-top"><span class="badge">Backup</span><h3>Move to another Mac</h3></div>
-          <p>Export a backup in <strong>Settings → Backup</strong> and import it on the other Mac. It holds your layouts and colors.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Permissions</span><h3>Shortcuts stopped after an update?</h3></div>
-          <p>macOS ties Accessibility access to each version of Brim. Open <strong>Settings → Permissions → Open Accessibility Settings</strong>, turn on Brim in System Settings, then choose <strong>Check Again</strong>.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Off</span><h3>Turn Brim off for a while</h3></div>
-          <p>Use the switch beside <strong>Notch</strong> or <strong>Touch Bar</strong> in Settings. Your layouts are kept.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Tutorial</span><h3>See the start again</h3></div>
-          <p>Click <strong>Replay Tutorial</strong> in Tips, or open the <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">full guide ↗</a>.</p>
-        </article>
-      </div>
-    </section>
-
-    <section id="touchbar">
-      <h2>Touch Bar (beta)</h2>
-      <p class="section-note">It works, but this version hasn’t been tested on a real Touch Bar Mac, so expect rough edges.</p>
-      <div class="grid">
-        <article class="card">
-          <div class="card-top"><span class="badge">Menu bar</span><h3>Keep an app’s own Touch Bar</h3></div>
-          <p>Open the app, click the <strong>Brim hat</strong> in the menu bar and choose <strong>Use Native Bar in Current App</strong>. The full list is in <strong>Settings → Touch Bar</strong>.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Control Strip</span><h3>Keep Apple’s Control Strip</h3></div>
-          <p>Turn on <strong>Keep Apple’s Control Strip</strong> in <strong>Settings → Touch Bar</strong> to keep brightness, volume and Siri at the right edge of every layout.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Sliders</span><h3>Open the full slider</h3></div>
-          <p>Tap Brightness or Volume on the Touch Bar for a wide slider. Tap <strong>Back</strong> to close it.</p>
-        </article>
-        <article class="card">
-          <div class="card-top"><span class="badge">Notch too</span><h3>Show notch widgets</h3></div>
-          <p>Using a Touch Bar Mac but want the notch too? Turn on <strong>Show notch widgets</strong> in <strong>Settings → Touch Bar</strong>.</p>
-        </article>
-      </div>
-    </section>
-
-    <p class="star-note">Free &amp; open source. If Brim makes your notch useful, a <a href="https://github.com/Caylum-Hudson/brim">★ star on GitHub</a> helps other MacBook Pro owners find it.</p>
-  </main>
-  <footer>
-    <span>Brim · Built on MTMR Designer and MTMR</span>
-    <span class="footer-links">
-      <a href="index.html">Home</a>
-      <a href="https://github.com/Caylum-Hudson/brim">★ Star on GitHub</a>
-      <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md#troubleshooting">Troubleshooting</a>
-    </span>
-  </footer>
+<a class="skip" href="#main">Skip to content</a>
+<nav><a class="brand" href="./">Brim</a><div><a href="https://github.com/Caylum-Hudson/brim">GitHub</a><a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">Download</a></div></nav>
+<main class="text" id="main">
+<h1>Tips.</h1>
+<p class="lead">Small things that make Brim better, and easy to miss.</p>
+<h2>On your notch</h2>
+<ul class="list">
+<li><b>Your real notch is the editor</b>Click a widget to add it: sound goes left, files go right and everything else sits in the middle. Or drag it up to the top of your screen. An outline shows where it will land, and letting go drops it there.</li>
+<li><b>Drop files on the notch</b>Drag a file to the top of your screen. <strong>File Shelf</strong> holds it and <strong>AirDrop</strong> sends it.</li>
+<li><b>Change how it looks</b>Pick <strong>Glass</strong>, <strong>Dials</strong>, <strong>Color Blocks</strong> or <strong>Classic</strong> in <strong>Settings → Notch</strong>. You can also choose its shape, its shortcut and what opens it. The <strong>Liquid Glass</strong> slider in <strong>Settings → Appearance</strong> goes from clear to tinted.</li>
+</ul>
+<h2>Layouts and widgets</h2>
+<ul class="list">
+<li><b>Give each app its own layout</b>Choose <strong>Add a Layout for an App</strong> at the top of Studio. It swaps in when you open that app, and you can turn it off without deleting it.</li>
+<li><b>Start studying in one click</b><strong>Study Mode</strong> and <strong>Work Mode</strong> open your apps and sites together, and can run a Shortcut.</li>
+<li><b>Hold Focus Timer for a break</b>A click starts or stops work. Hold it while it’s stopped to start a break.</li>
+<li><b>Tuck widgets into a group</b>Drop a widget onto a <strong>Group</strong> to put it inside. Double-click the group to see inside.</li>
+<li><b>Star favorites and hide packs</b>Point at a widget in the drawer and click its star to move it to the front. Turn off packs you don’t use in <strong>Browse</strong>.</li>
+<li><b>Make your own shortcut buttons</b>Turn on <strong>Developer mode</strong> in <strong>Settings → Permissions</strong> to make a widget from any keyboard shortcut. Your buttons keep working if you turn it off again.</li>
+</ul>
+<h2>Keyboard</h2>
+<ul class="list">
+<li><b>Find any widget</b>Press <code>⌘F</code> anywhere in Brim and start typing. <code>Esc</code> clears the search.</li>
+<li><b>Undo anything</b><code>⌘Z</code> undoes, <code>⇧⌘Z</code> brings it back and <code>⌘S</code> applies your changes.</li>
+<li><b>Move widgets with the keyboard</b>Press <code>Tab</code> to reach a widget and it lights up on your notch. <code>Return</code> opens its settings, <code>Delete</code> removes it, and <code>⌥←</code> and <code>⌥→</code> move it.</li>
+<li><b>Open the notch without the mouse</b>Press <code>⌥⇧T</code>. You can pick a different shortcut in <strong>Settings → Notch</strong>.</li>
+</ul>
+<h2>Backups and fixes</h2>
+<ul class="list">
+<li><b>Move to another Mac</b>Export a backup in <strong>Settings → Backup</strong> and import it on the other Mac. It holds your layouts and colors.</li>
+<li><b>Shortcuts stopped after an update?</b>macOS ties Accessibility access to each version of Brim. Open <strong>Settings → Permissions → Open Accessibility Settings</strong>, turn on Brim in System Settings, then choose <strong>Check Again</strong>.</li>
+<li><b>Turn Brim off for a while</b>Use the switch beside <strong>Notch</strong> or <strong>Touch Bar</strong> in Settings. Your layouts are kept.</li>
+<li><b>See the start again</b>Click <strong>Replay Tutorial</strong> in Tips, or open the <a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">full guide ↗</a>.</li>
+</ul>
+<h2 id="touchbar">Touch Bar (beta)</h2>
+<p>It works, but this version hasn’t been tested on a real Touch Bar Mac, so expect rough edges.</p>
+<ul class="list">
+<li><b>Keep an app’s own Touch Bar</b>Open the app, click the <strong>Brim hat</strong> in the menu bar and choose <strong>Use Native Bar in Current App</strong>. The full list is in <strong>Settings → Touch Bar</strong>.</li>
+<li><b>Keep Apple’s Control Strip</b>Turn on <strong>Keep Apple’s Control Strip</strong> in <strong>Settings → Touch Bar</strong> to keep brightness, volume and Siri at the right edge of every layout.</li>
+<li><b>Open the full slider</b>Tap Brightness or Volume on the Touch Bar for a wide slider. Tap <strong>Back</strong> to close it.</li>
+<li><b>Show notch widgets</b>Using a Touch Bar Mac but want the notch too? Turn on <strong>Show notch widgets</strong> in <strong>Settings → Touch Bar</strong>.</li>
+</ul>
+</main>
+<footer><a href="widgets.html">All widgets</a><a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Setup guide</a><a href="tips.html">Tips</a><a href="touch-bar.html">Touch Bar (beta)</a><a href="privacy.html">Privacy</a><a href="https://github.com/Caylum-Hudson/brim/releases">What’s new</a><a href="https://github.com/Caylum-Hudson/brim">GitHub</a></footer>
 </body>
 </html>

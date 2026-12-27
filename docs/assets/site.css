@@ -1,0 +1,17 @@
+*{box-sizing:border-box;min-width:0}
+:root{--bg1:#f1f1f2;--bg2:#dcdcde;--ink:#0d0d0f;--dim:#55555b;--line:#0000001f;color-scheme:light}
+:root.dark{--bg1:#1a1a1d;--bg2:#2a2a2f;--ink:#f5f5f7;--dim:#a5a5ad;--line:#ffffff24;color-scheme:dark}
+html{background:var(--bg1);-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--ink);font:18px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-underline-offset:.18em}a:focus-visible,summary:focus-visible{outline:2px solid currentColor;outline-offset:4px;border-radius:4px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:18px 5%;font-size:16px}nav a{text-decoration:none}nav a:hover{text-decoration:underline}nav .brand{font-size:19px;font-weight:700;letter-spacing:-.02em}nav div{display:flex;gap:24px}
+h1,h2{letter-spacing:-.05em;line-height:.96;font-weight:650;margin:0;text-wrap:balance}p{margin:0}
+footer{display:flex;gap:8px 24px;flex-wrap:wrap;justify-content:center;padding:74px 5% 46px;font-size:15px;color:var(--dim)}footer a{text-decoration:none}footer a:hover{text-decoration:underline}
+.skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;z-index:20;background:var(--ink);color:var(--bg1);padding:8px 14px;border-radius:8px}
+code{font:.9em ui-monospace,"SF Mono",Menlo,monospace;background:color-mix(in srgb,var(--ink) 8%,#0000);padding:.15em .4em;border-radius:6px}
+/* Pages of words: widgets, Touch Bar and privacy. */
+.text{padding:26px 5% 0;max-width:1180px;margin:auto}.text h1{font-size:clamp(46px,8.6vw,112px)}.text .lead{font-size:clamp(19px,2vw,24px);line-height:1.4;max-width:34em;margin:28px 0 0;text-wrap:pretty}
+.text h2{font-size:clamp(28px,3.6vw,44px);letter-spacing:-.04em;margin:84px 0 12px;scroll-margin-top:20px}.text h2+p{color:var(--dim);max-width:38em}.text .body p,.text .body li{max-width:38em;margin-top:14px}.text .body ul,.text .body ol{padding-left:1.2em}.text img{display:block;width:100%;height:auto;border-radius:14px;margin-top:44px}
+.find{font:inherit;color:inherit;width:min(100%,420px);margin-top:34px;padding:12px 18px;border:1px solid var(--line);border-radius:99px;background:color-mix(in srgb,var(--ink) 5%,#0000)}.find:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.list{list-style:none;margin:26px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:0 40px}.list li{padding:18px 0;border-top:1px solid var(--line);scroll-margin-top:20px}.list b{display:block;font-size:20px;letter-spacing:-.02em}.list small{display:block;font-size:14px;color:var(--dim);margin-top:4px}.list li:target b{text-decoration:underline;text-underline-offset:.2em}[hidden]{display:none!important}
+@media(max-width:600px){nav div{gap:18px}}

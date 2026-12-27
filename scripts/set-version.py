@@ -29,9 +29,8 @@ info['CFBundleShortVersionString'] = version
 # The shipped native build and source plist use the same build number.
 info['CFBundleVersion'] = str(previous_build + (version != previous_version))
 targets = (
-    ('README.md', re.compile(rf'(· )v{re.escape(previous_version)}(\*\*)'), rf'\g<1>v{version}\g<2>', 1),
-    ('docs/index.html', re.compile(rf'(<span class="ver">){re.escape(previous_version)}(</span>)'), rf'\g<1>{version}\g<2>', 4),
-    ('docs/index.html', re.compile(rf'(Free download · )v{re.escape(previous_version)}( · )'), rf'\g<1>v{version}\g<2>', 1),
+    ('README.md', re.compile(rf'(· )v{re.escape(previous_version)}(</strong>)'), rf'\g<1>v{version}\g<2>', 1),
+    ('docs/index.html', re.compile(rf'(<span class="ver">){re.escape(previous_version)}(</span>)'), rf'\g<1>{version}\g<2>', 1),
 )
 updates = {}
 for filename, pattern, replacement, expected in targets:
