@@ -11,3 +11,9 @@ export function weatherStatus({city, location, asking}) {
   if (location.access === 'notAsked') return 'Location access not chosen yet.';
   return location.place ? `Current location: ${location.place}` : 'Using your current location.';
 }
+
+/** What the units control shows. "auto" follows the Mac; anything else the Mac reads as it always has. */
+export function weatherUnitsChoice(item) {
+  const units = String(item?.units ?? '').trim().toLowerCase();
+  return units === 'auto' || units === 'imperial' ? units : 'metric';
+}

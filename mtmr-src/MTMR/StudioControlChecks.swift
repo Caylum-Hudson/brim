@@ -1662,6 +1662,7 @@ enum StudioControlChecks {
         runSimulatorRequestChecks()
         runWeatherCityChecks()
         runWeatherForecastChecks()
+        runWeatherUnitChecks()
         runWeatherFollowChecks()
         runWeatherBridgeChecks()
         runNotchEscapeChecks()
@@ -3389,6 +3390,131 @@ enum StudioControlChecks {
     }
 
     /// With no city set, a refresh that is due anyway finds this Mac again first.
+    static func runWeatherUnitChecks() {
+        _ = NSApplication.shared
+        // The Temperature picked in Language & Region wins; with none picked, the region decides.
+        func mac(_ chosen: String?, _ locale: String) -> Bool { WeatherUnits.macUsesFahrenheit(chosen: chosen, locale: Locale(identifier: locale)) }
+        precondition(!mac(nil, "en_NZ") && !mac(nil, "de_DE") && !mac(nil, "en_GB") && mac(nil, "en_US"))
+        precondition(mac("Fahrenheit", "en_NZ") && !mac("Celsius", "en_US") && !mac(nil, "en_US@mu=celsius") && mac(nil, "en_NZ@mu=fahrenhe"))
+
+        // Saved widgets decode as they did, the new value and one not yet invented among them.
+        func saved(_ units: String?) -> String {
+            let item: [String: Any] = units.map { ["type": "weather", "units": $0] } ?? ["type": "weather"]
+            let data = try! JSONSerialization.data(withJSONObject: [item])
+            guard case let .weather(interval: _, units: read, api_key: _, icon_type: _, city: _)? = data.barItemDefinitions()?.first?.type else {
+                preconditionFailure("\(units ?? "none") doesn't decode")
+            }
+            precondition(StudioStore.shared.validates([item]))
+            return read
+        }
+        precondition(saved(nil) == "metric" && saved("auto") == "auto" && saved("imperial") == "imperial" && saved("kelvin") == "kelvin")
+
+        // The Everyday layout someone new starts on follows the Mac.
+        let everyday = try! JSONSerialization.data(withJSONObject: StartingLayout.everyday!.filter { $0["type"] as? String == "weather" })
+        guard case let .weather(interval: _, units: starting, api_key: _, icon_type: _, city: _)? = everyday.barItemDefinitions()?.first?.type,
+              starting == "auto" else { preconditionFailure("Everyday's Weather must follow the Mac") }
+
+        // The keyed service: "auto" is worked out, everything else is sent and marked as before.
+        for fahrenheit in [false, true] {
+            func keyed(_ units: String) -> String { let scale = WeatherBarItem.scale(for: units) { fahrenheit }; return "\(scale.units) \(scale.symbol)" }
+            precondition(keyed("auto") == (fahrenheit ? "imperial °F" : "metric °C"))
+            precondition(keyed("metric") == "metric °C" && keyed("imperial") == "imperial °F" && keyed("") == " °F")
+        }
+
+        let directory = temporaryDirectory("units-selftest")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = OpenMeteoWeatherBarItem.environment
+        defer { OpenMeteoWeatherBarItem.environment = original; OpenMeteoWeatherBarItem.checksForgetPlace() }
+        let sunday = ISO8601DateFormatter().date(from: "2026-12-27T09:15:00Z")!
+        var fahrenheit = false
+        var asked: [String] = []
+        weak var subject: OpenMeteoWeatherBarItem?
+        var stub = WeatherEnvironment()
+        // Stands in for the service, which answers in the scale it is asked for.
+        stub.load = { url, done in
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if url.host == "api.open-meteo.com" {
+                let scale = query.first { $0.name == "temperature_unit" }!.value!
+                asked.append(scale)
+                done(weatherReply(sunday) { $0["current"] = ["temperature_2m": scale == "fahrenheit" ? 64.4 : 18.2, "weather_code": 1, "is_day": 1] })
+            } else {
+                done(Data(#"{"results":[{"name":"Auckland","latitude":-36.8,"longitude":174.7}]}"#.utf8))
+            }
+            return {}
+        }
+        stub.fahrenheit = { fahrenheit }
+        stub.after = { _, _ in {} }
+        stub.now = { sunday }
+        stub.locale = { Locale(identifier: "en_NZ") }
+        stub.access = { _ in .denied }
+        stub.visible = { true }
+        stub.canType = { _ in true }
+        stub.takeKeyboard = { _ in }
+        stub.present = { _, _ in }
+        stub.dismiss = { popover in subject?.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover)) }
+        OpenMeteoWeatherBarItem.environment = stub
+        OpenMeteoWeatherBarItem.checksForgetPlace()
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 200, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        func make(_ units: String) -> OpenMeteoWeatherBarItem {
+            let item = OpenMeteoWeatherBarItem(identifier: .init("check.units.\(UUID().uuidString)"), city: "Auckland", units: units,
+                                               store: StudioStore(directory: directory))
+            window.contentView!.addSubview(item.view)
+            return item
+        }
+        func opensNotch() {
+            NotificationCenter.default.post(name: BrimActivityGate.didBecomeActiveNotification, object: nil)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        /// What the notch, VoiceOver and the pop-up say, which must be one scale.
+        func shows(_ item: OpenMeteoWeatherBarItem, _ scale: String) -> Bool {
+            let reading = scale == "F" ? "64°F" : "18°C", word = scale == "F" ? "Fahrenheit" : "Celsius"
+            subject = item
+            item.callActions(for: .singleTap)
+            let page = item.forecastView!.page
+            let columns = page.columns.map(\.spoken).joined()
+            item.callActions(for: .singleTap)
+            guard case let .value(onNotch) = item.notchReadout.kind else { return false }
+            return item.title == reading && onNotch == reading
+                && item.view.accessibilityLabel() == "Weather in Auckland: \(reading)" && item.view.toolTip == "Auckland: \(reading)"
+                && page.now?.temperature == reading && page.now?.spoken.contains("degrees \(word)") == true
+                && columns.contains(word) && !columns.contains(word == "Celsius" ? "Fahrenheit" : "Celsius")
+        }
+
+        // Every saved value, on both kinds of Mac.
+        for setting in [false, true] {
+            fahrenheit = setting
+            for (units, expected) in [("auto", setting), ("metric", false), ("imperial", true), ("", false), (" Imperial ", true), ("kelvin", false)] {
+                asked = []
+                let item = make(units)
+                precondition(asked == [expected ? "fahrenheit" : "celsius"], "\(units), Fahrenheit Mac \(setting): \(asked)")
+                precondition(shows(item, expected ? "F" : "C"), "\(units), Fahrenheit Mac \(setting): \(item.title)")
+            }
+        }
+
+        // The setting changes under a widget that follows it, and under ones that don't.
+        fahrenheit = false
+        let following = make("auto"), celsius = make("metric"), chosen = make("imperial")
+        asked = []
+        opensNotch()
+        precondition(asked.isEmpty, "A fresh reading is not asked for again: \(asked)")
+        fahrenheit = true
+        precondition(following.title == "18°C" && following.view.accessibilityLabel() == "Weather in Auckland: 18°C", "Until then, the reading keeps its own scale")
+        opensNotch()
+        precondition(asked == ["fahrenheit"] && following.title == "64°F" && shows(following, "F"), "\(asked) \(following.title)")
+        precondition(celsius.title == "18°C" && chosen.title == "64°F")
+        // Showing the pop-up picks it up too.
+        fahrenheit = false
+        asked = []
+        precondition(shows(following, "C") && asked == ["celsius"], "\(asked)")
+        precondition(shows(celsius, "C") && shows(chosen, "F") && asked == ["celsius"], "\(asked)")
+        fahrenheit = true
+        asked = []
+        following.timerFired()
+        precondition(asked == ["fahrenheit"] && following.title == "64°F")
+        print("PASS: Weather follows the Mac's temperature setting until a scale is chosen; saved widgets read as they did.")
+    }
+
     static func runWeatherFollowChecks() {
         _ = NSApplication.shared
         let directory = temporaryDirectory("follow-selftest")

@@ -267,7 +267,7 @@ export const elementTypes = {
     defaultTitle: '',
     defaultProps: {
       refreshInterval: 600,
-      units: 'imperial',
+      units: 'auto',
       icon_type: 'text',
       api_key: '',
     },

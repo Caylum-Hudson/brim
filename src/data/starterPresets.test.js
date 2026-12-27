@@ -143,6 +143,10 @@ describe('buildStarterPresetItems', () => {
     const weather = buildStarterPresetItems('everyday').find(item => item.type === 'weather');
     assert.equal(weather.city ?? '', '');
     assert.equal(weather.api_key, '');
+    // And it tells temperatures as the Mac does, on either kind of bar.
+    for (const deviceMode of ['notch', 'touchbar']) {
+      assert.equal(buildStarterPresetItems('everyday', {deviceMode}).find(item => item.type === 'weather').units, 'auto');
+    }
   });
 
   it('the Mac starts someone new on exactly the Everyday pack', () => {

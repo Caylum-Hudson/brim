@@ -20,6 +20,8 @@ struct WeatherForecast {
 
     static let columns = 6
 
+    /// The scale these temperatures were asked for in.
+    var isFahrenheit = false
     let temperature: Double
     let code: Int?
     let isNight: Bool

@@ -24,7 +24,6 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
     private let activity: NSBackgroundActivityScheduler
     private var units: String
     private var api_key: String
-    private var units_str = "°F"
     private var prev_location: CLLocation?
     private var location: CLLocation?
     private let iconsImages = ["01d": "☀️", "01n": "☀️", "02d": "⛅️", "02n": "⛅️", "03d": "☁️", "03n": "☁️", "04d": "☁️", "04n": "☁️", "09d": "⛅️", "09n": "⛅️", "10d": "🌦", "10n": "🌦", "11d": "🌩", "11n": "🌩", "13d": "❄️", "13n": "❄️", "50d": "🌫", "50n": "🌫"]
@@ -39,14 +38,6 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
         activity.interval = interval
         self.units = units
         self.api_key = api_key
-
-        if self.units == "metric" {
-            units_str = "°C"
-        }
-
-        if self.units == "imperial" {
-            units_str = "°F"
-        }
 
         if icon_type == "images" {
             iconsSource = iconsImages
@@ -86,6 +77,13 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// What to ask OpenWeatherMap for and how to mark the answer. "auto" follows the Mac at each
+    /// reading; anything else is sent as it is saved.
+    static func scale(for units: String, mac: () -> Bool) -> (units: String, symbol: String) {
+        let asked = units == WeatherUnits.auto ? (mac() ? "imperial" : "metric") : units
+        return (asked, asked == "metric" ? "°C" : "°F")
+    }
+
     private var request: URLSessionDataTask?
     @objc func updateWeather() {
         guard Thread.isMainThread else {
@@ -93,9 +91,10 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
             return
         }
         guard let location, !api_key.isEmpty else { return }
+        let scale = Self.scale(for: units, mac: OpenMeteoWeatherBarItem.environment.fahrenheit)
         var components = URLComponents(string:"https://api.openweathermap.org/data/2.5/weather")
         components?.queryItems = [URLQueryItem(name:"lat",value:String(location.coordinate.latitude)),
-            URLQueryItem(name:"lon",value:String(location.coordinate.longitude)), URLQueryItem(name:"units",value:units),
+            URLQueryItem(name:"lon",value:String(location.coordinate.longitude)), URLQueryItem(name:"units",value:scale.units),
             URLQueryItem(name:"appid",value:api_key)]
         guard let url = components?.url else { return }
         request?.cancel()
@@ -107,7 +106,7 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.condition = (sky?["description"] as? String)?.capitalized
-                self.setWeather(text:"\(self.iconsSource[icon] ?? "") \(Int(temp))\(self.units_str)")
+                self.setWeather(text:"\(self.iconsSource[icon] ?? "") \(Int(temp))\(scale.symbol)")
             }
         }
         request?.resume()

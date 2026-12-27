@@ -9,9 +9,34 @@ import CoreLocation
 /// What macOS allows the weather to know about where this Mac is.
 enum WeatherLocationAccess { case off, denied, notAsked, allowed }
 
+/// A Weather widget's units: "metric", "imperial", or "auto", which follows the Mac.
+enum WeatherUnits {
+    static let auto = "auto"
+
+    /// The Temperature picked in Language & Region, or else what the Mac's region uses.
+    static func macUsesFahrenheit(chosen: String? = UserDefaults.standard.string(forKey: "AppleTemperatureUnit"),
+                                  locale: Locale = .autoupdatingCurrent) -> Bool {
+        if let chosen { return chosen == "Fahrenheit" }
+        let formatter = MeasurementFormatter()
+        formatter.locale = locale
+        return formatter.string(from: Measurement(value: 0, unit: UnitTemperature.celsius)).contains("F")
+    }
+
+    /// Anything unknown is Celsius, as it has always been.
+    static func fahrenheit(_ units: String, mac: () -> Bool) -> Bool {
+        switch units.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "imperial": return true
+        case auto: return mac()
+        default: return false
+        }
+    }
+}
+
 /// Everything the weather widget reaches outside Brim for. The self-test replaces it,
 /// so a check never goes online, asks for the location or takes the keyboard.
 struct WeatherEnvironment {
+    /// The Mac's own temperature setting, read each time so that a change is seen at the next reading.
+    var fahrenheit: () -> Bool = { WeatherUnits.macUsesFahrenheit() }
     /// Calls back with nil when the service can't be reached. Returns how to cancel.
     var load: (URL, @escaping (Data?) -> Void) -> (() -> Void) = { url, done in
         let task = URLSession.shared.dataTask(with: url) { data, response, error in
@@ -329,8 +354,9 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
     private static let defaultIconName = "cloud.fill"
 
     private(set) var cityQuery: String?
-    private let temperatureUnitParameter: String
-    private let unitSymbol: String
+    private let units: String
+    /// The scale the newest request asked for, which its answer is in.
+    private var requestedFahrenheit = false
     private let refreshInterval: TimeInterval
     private let store: StudioStore
     private let slot: String?
@@ -377,9 +403,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         self.slot = slot
         self.store = store
 
-        let isImperial = units.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "imperial"
-        temperatureUnitParameter = isImperial ? "fahrenheit" : "celsius"
-        unitSymbol = isImperial ? "°F" : "°C"
+        self.units = units
         self.refreshInterval = max(Self.minimumRefreshInterval, refreshInterval)
 
         let initialTitle = cityQuery == nil ? "Weather" : "—"
@@ -429,7 +453,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         // A closed notch shows nothing, so the reading waits until it opens.
         activityObserver = NotificationCenter.default.addObserver(forName: BrimActivityGate.didBecomeActiveNotification,
                                                                   object: nil, queue: .main) { [weak self] _ in
-            guard let self, Self.environment.now().timeIntervalSince(self.lastRefresh) >= self.refreshInterval else { return }
+            guard let self, self.isInOtherScale || Self.environment.now().timeIntervalSince(self.lastRefresh) >= self.refreshInterval else { return }
             self.refreshWeather()
         }
         if cityQuery != nil {
@@ -438,6 +462,12 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
             configureLocationServices()
         }
     }
+
+    private var wantsFahrenheit: Bool { WeatherUnits.fahrenheit(units, mac: Self.environment.fahrenheit) }
+    /// The scale of the reading on show, which stays until another arrives.
+    private var isFahrenheit: Bool { forecast?.isFahrenheit ?? wantsFahrenheit }
+    /// The Mac's setting has changed since the reading was taken.
+    private var isInOtherScale: Bool { forecast.map { $0.isFahrenheit != wantsFahrenheit } ?? false }
 
     private func scheduleRefreshTimer() {
         let timer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
@@ -648,12 +678,13 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
 
     /// Only the newest request is answered.
     private func requestWeather(latitude: Double, longitude: Double, _ done: @escaping (Data?) -> Void) {
+        let fahrenheit = wantsFahrenheit
         var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         components?.queryItems = [
             URLQueryItem(name: "latitude", value: String(latitude)),
             URLQueryItem(name: "longitude", value: String(longitude)),
             URLQueryItem(name: "current", value: "temperature_2m,weather_code,is_day"),
-            URLQueryItem(name: "temperature_unit", value: temperatureUnitParameter),
+            URLQueryItem(name: "temperature_unit", value: fahrenheit ? "fahrenheit" : "celsius"),
             // For the pop-up, asked for in the same request.
             URLQueryItem(name: "hourly", value: "temperature_2m,weather_code,precipitation_probability,is_day"),
             URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min"),
@@ -663,6 +694,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         guard let url = components?.url else { return }
 
         lastRefresh = Self.environment.now()
+        requestedFahrenheit = fahrenheit
         readingNumber += 1
         let number = readingNumber
         cancelWeather?()
@@ -674,7 +706,10 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
 
     /// The reading in an answer, or nil after saying why there isn't one.
     private func read(_ data: Data?) -> WeatherForecast? {
-        if let data, let reading = WeatherForecast(data) { return reading }
+        if let data, var reading = WeatherForecast(data) {
+            reading.isFahrenheit = requestedFahrenheit
+            return reading
+        }
         failure = data == nil ? "Couldn’t reach the weather service." : "Couldn’t get the weather."
         updateForecast()
         return nil
@@ -700,7 +735,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
     }
 
     private func degrees(_ temperature: Double) -> String { "\(Int(temperature.rounded()))°" }
-    private var unitLetter: String { String(unitSymbol.dropFirst()) }
+    private var unitLetter: String { isFahrenheit ? "F" : "C" }
 
     // MARK: - Location
 
@@ -849,7 +884,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
         Self.environment.present(popover, view)
         // It takes neither the keyboard nor the front from the app in use.
         NotchPopoverRegistry.shared.register(popover, activity: .quickPopover)
-        if forecast == nil || Self.environment.now().timeIntervalSince(forecastDate) >= Self.minimumRefreshInterval { refetch() }
+        if forecast == nil || isInOtherScale || Self.environment.now().timeIntervalSince(forecastDate) >= Self.minimumRefreshInterval { refetch() }
     }
 
     private func refetch() {
@@ -867,7 +902,7 @@ final class OpenMeteoWeatherBarItem: CustomButtonTouchBarItem, CLLocationManager
                                        canRetry: failure != nil && !cityNotFound)
         guard let forecast else { return page }
         let time = Self.environment.now(), locale = Self.environment.locale()
-        let scale = unitSymbol == "°F" ? "Fahrenheit" : "Celsius"
+        let scale = isFahrenheit ? "Fahrenheit" : "Celsius"
         func spokenDegrees(_ value: Double) -> String { "\(Int(value.rounded())) degrees" }
 
         let condition = Self.condition(forWMOCode: forecast.code)

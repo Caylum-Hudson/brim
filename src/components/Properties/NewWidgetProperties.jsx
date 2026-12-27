@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRuntimePermissions } from '../../context/useRuntimePermissions';
-import { locationOff, weatherStatus } from '../../utils/weatherStatus';
+import { locationOff, weatherStatus, weatherUnitsChoice } from '../../utils/weatherStatus';
 
 const WINDOW_SNAP_MODES = [
   { value: 'strip', label: 'All 4 snap buttons' },
@@ -11,6 +11,7 @@ const WINDOW_SNAP_MODES = [
 ];
 
 const WEATHER_UNITS = [
+  { value: 'auto', label: 'Match Mac' },
   { value: 'metric', label: 'Celsius (°C)' },
   { value: 'imperial', label: 'Fahrenheit (°F)' },
 ];
@@ -327,7 +328,7 @@ export default function NewWidgetProperties({ item, updateItem }) {
             <select
               id={weatherUnitsId}
               className="property-select"
-              value={item.units || 'metric'}
+              value={weatherUnitsChoice(item)}
               onChange={e => updateItem(item.id, { units: e.target.value })}
             >
               {WEATHER_UNITS.map(opt => (
