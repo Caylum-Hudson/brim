@@ -42,50 +42,47 @@ const burst=s=>()=>{if(calm||!s)return;s.t0=performance.now();wake()},ripple=bur
 
 const small=matchMedia('(max-width:600px)').matches;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-const P=n=>`calc(${n}*var(--p))`;
-// A layer shows the piece of one real picture of Brim that belongs at x,y on the Mac's screen.
-const SRC={pack:[8,37,1336,72],tray:[420,27,510,126],band:[0,180,676,70],bandp:[0,235,348,146]};
-const layer=(img,x,y)=>{const l=el('span','l'),[a,b,w,h]=SRC[img.split('-')[0]];l.style.cssText=`background-image:url(${IMG[img]});background-size:${P(w)} ${P(h)};background-position:${P(a-x)} ${P(b-y)}`;return l};
-const put=(t,o)=>{for(const k in o)t.style.setProperty('--'+k,o[k])};
-let vol=55,play=true,dark=false,shelf=[],up=false,tray=false,timer,been=false;
-const mk=(tag,label,w,layers,x)=>{const t=el(tag,'t away');put(t,{x:x[0],w});if(label)t.setAttribute('aria-label',label);t.L=layers.map(([n,i,to])=>{const l=layer(n,x[i],41);if(to)l.dataset.k=to;t.append(l);return l});bar.append(t);return t};
-const all4=[['pack-0a',0],['pack-0b',0],['pack-2',1],['pack-1s',1]],two=[['pack-0a',0],['pack-2',1]],xs=new Map();
-const add2=(label,w,l,x,say2)=>{const t=mk(label==='Sound'?'label':'button',label==='Sound'?'':label,w,l,x);xs.set(t,x);if(say2)t.onclick=()=>say(say2);return t};
-const mus=add2('Music: play or pause',292,all4,[62,62]),snd=add2('Sound',216,[['pack-0b',0],['pack-0a',0],['pack-1s',1],['pack-2',1],['pack-0a',0],['pack-2',1]],[366,366]);
-const foc=add2('Focus Timer',140,two,[606,606],'Focus Timer: 17 minutes to go.'),sky=add2('Weather',140,two,[758,682],'Weather: click it for today’s forecast.');
-const mir=add2('Mirror',64,two,[910,834],'Mirror: check your hair before the call.'),drk=add2('Dark Mode',64,all4,[986,910]);
-const bat=add2('Battery',64,two,[1062,986],'Battery: how much is left, and for how long.');
-const shf=add2('File Shelf',64,[['pack-0a',0],['pack-1r',1],['pack-1s',1],['pack-2',1]],[1150,1074]),clp=add2('Clipboard',64,two,[1226,1226],'Clipboard: the last things you copied, ready to paste.');
-const dot=el('i','dot'),rng=el('input');rng.type='range';rng.value=vol;rng.setAttribute('aria-label','Sound');snd.append(dot,rng);rng.oninput=()=>{vol=+rng.value;paint()};
-const TK=['tray-0','tray-d','tray-s','tray-2'],TX=[[519,209,740],[466,316,794],[466,316,794],[435,377,824]];
-const trays=[0,1].map(k=>{const t=el('div','t away');put(t,{y:35,h:112,r:30,x:TX[0][k*2],w:k?92:209});t.L=TK.map((n,i)=>{const l=layer(n,TX[i][k*2],35);t.append(l);return l});bar.append(t);return t});
-const state=()=>shelf.length>1?3:shelf[0]==='Ridge'?1:shelf.length?2:0;
-const on=(t,i)=>t.L.forEach((l,j)=>l.classList.toggle('on',i.includes(j)));
-const paint=()=>{const f=shelf.length?1:0,s=state(),bars=[...xs.keys()];
-bars.forEach(t=>put(t,{x:xs.get(t)[f]}));[sky,foc,bat,mir,clp].forEach(t=>on(t,[f]));put(foc,{w:f?64:140});
-on(mus,[f*2+(play?0:1)]);mus.setAttribute('aria-pressed',play);on(drk,[f*2+(dark?1:0)]);drk.setAttribute('aria-pressed',dark);
-on(snd,[f*2,f*2+1]);const e=33.8+vol*1.4;[1,3].forEach(i=>snd.L[i].style.clipPath=`inset(0 ${P(216-e)} 0 0)`);[4,5].forEach((i,j)=>{snd.L[i].style.clipPath='inset(0 0 0 '+P(176)+')';snd.L[i].style.opacity=j===f?vol/100:0});dot.style.left=P(e-2);dot.style.opacity=vol?1:0;
-on(shf,[s]);put(shf,{w:f?140:64});shf.setAttribute('aria-expanded',tray);
-trays.forEach((t,k)=>{on(t,[s]);put(t,{x:TX[s][k*2],w:k?92:TX[s][1]})});
-bars.forEach(t=>{const h=!up||tray;t.classList.toggle('away',h);t.inert=h});trays.forEach(t=>{const h=!up||!tray;t.classList.toggle('away',h);t.inert=h});
-trays[0].querySelectorAll('.pick').forEach(b=>b.remove());shelf.length&&(s===3?['Ridge','Sunset']:shelf).forEach((n,i)=>{const b=el('button','pick');b.style.left=P(12+i*61);b.setAttribute('aria-label','Put '+n+'.jpg back on the desktop');b.onclick=()=>{shelf=shelf.filter(x=>x!==n);icons();paint();say(n+' is back on the desktop.')};trays[0].append(b)})};
-const open=(o,t=false)=>{if(o&&!up)ripple();if(!o&&up)say('Move up to the notch to bring it back.');if(o&&!up)say('Go on, try it. Drag a photo up to the notch.');up=o;tray=o&&t;paint()};
-const add=n=>{if(!shelf.includes(n))shelf.push(n);ripple();icons();open(true,true);say(shelf.length>1?'Both safe. Click one to put it back.':'It stays there until you need it.')};
+const P=n=>`calc(${n}*var(--p))`,host=window.brimHost,world=host.world;host.say=say;
+// The notch is drawn in points, and scaled to the Mac on the page.
+const scale=()=>{const k=ui.offsetWidth/1352;[bar,$('win')].forEach(e=>e.style.transform=`scale(${k})`)};new ResizeObserver(scale).observe(ui);scale();
+let timer,been=false;
+const open=(o,t=false)=>{if(o&&!host.isOpen)ripple();if(!o&&host.isOpen&&!host.editing)say('Move up to the notch to bring it back.');if(o&&!host.isOpen)say('Go on, it all works. Click a widget, or drag a photo up.');host.open(o,t)};
+const add=n=>{if(!world.files.includes(n))world.files.push(n);ripple();icons();open(true,true);say(world.files.length>1?'Both safe. Click one to put it back.':'It stays there until you need it.')};
+host.onFiles=n=>{icons();say(n+' is back on the desktop.')};
 const spot={Ridge:small?[700,184]:[830,250],Sunset:small?[806,184]:[942,250]};
-const icons=()=>{$('desk').replaceChildren();for(const n in spot){if(shelf.includes(n))continue;const b=el('button','fi'),i=el('i');i.style.backgroundImage=`url(${IMG[n]})`;b.append(i,n+'.jpg');b.style.left=P(spot[n][0]);b.style.top=P(spot[n][1]);b.setAttribute('aria-label',n+'.jpg. Press Enter to put it on the File Shelf');let s=null;
+const icons=()=>{$('desk').replaceChildren();for(const n in spot){if(world.safe||world.files.includes(n))continue;const b=el('button','fi'),i=el('i');i.style.backgroundImage=`url(${IMG[n]})`;b.append(i,n+'.jpg');b.style.left=P(spot[n][0]);b.style.top=P(spot[n][1]);b.setAttribute('aria-label',n+'.jpg. Press Enter to put it on the File Shelf');let s=null;
 const near=e=>{const r=ui.getBoundingClientRect(),k=r.width/1352;return(e.clientY-r.top)/k<160&&Math.abs((e.clientX-r.left)/k-676)<330},end=()=>{s=null;b.classList.remove('drag');b.style.transform=''};
-b.onpointerdown=e=>{clearTimeout(timer);const w=ui.getBoundingClientRect().width/ui.offsetWidth;s=[e.clientX,e.clientY,w];b.setPointerCapture(e.pointerId);b.classList.add('drag')};b.onpointermove=e=>{if(!s)return;b.style.transform=`translate(${(e.clientX-s[0])/s[2]}px,${(e.clientY-s[1])/s[2]}px)`;const v=near(e);if(v!==tray)open(true,v)};b.onpointerup=e=>{const v=s&&near(e);end();if(v)add(n)};b.onpointercancel=end;b.onkeydown=e=>{if(e.key==='Enter')add(n)};$('desk').append(b)}};
-mus.onclick=()=>{play=!play;paint()};shf.onclick=()=>{open(true,true);if(!shelf.length)say('Drop a photo here.')};
-drk.onclick=()=>{dark=!dark;document.documentElement.classList.toggle('dark',dark);paint();say(dark?'Dark Mode. One click.':'And back to light.')};
-$('no').onclick=()=>tray?open(true):open(!up);$('no').onpointerenter=e=>{if(e.pointerType==='mouse'&&!up)open(true)};
-bar.addEventListener('pointerover',()=>{been=true;clearTimeout(timer)});bar.addEventListener('pointerout',e=>{clearTimeout(timer);if(e.pointerType==='mouse'&&been)timer=setTimeout(()=>{if(!document.querySelector('.drag'))open(false)},1600)});
-addEventListener('keydown',e=>{if(e.key==='Escape')tray?open(true):open(false)});
-const B=small?'bandp':'band';(small?[[28,238,292],[28,314,140],[180,314,140]]:[[40,182,292],[344,182,140],[496,182,140]]).forEach(([x,y,w])=>{const t=el('div','t'),l=layer(B,x,y);l.classList.add('on');put(t,{x,y,w});t.append(l);t.setAttribute('role','img');t.setAttribute('aria-label',w>200?'Music':x>300||x===180?'Weather':'Focus timer');$('two').insertBefore(t,$('c4'))});
+b.onpointerdown=e=>{clearTimeout(timer);const w=ui.getBoundingClientRect().width/ui.offsetWidth;s=[e.clientX,e.clientY,w];b.setPointerCapture(e.pointerId);b.classList.add('drag')};b.onpointermove=e=>{if(!s)return;b.style.transform=`translate(${(e.clientX-s[0])/s[2]}px,${(e.clientY-s[1])/s[2]}px)`;const v=near(e);if(v!==host.tray)open(true,v)};b.onpointerup=e=>{const v=s&&near(e);end();if(v)add(n)};b.onpointercancel=end;b.onkeydown=e=>{if(e.key==='Enter')add(n)};$('desk').append(b)}};
+host.onWorld=k=>{if(k==='dark'){document.documentElement.classList.toggle('dark',world.dark);say(world.dark?'Dark Mode. One click.':'And back to light.')}if(k==='brightness')ui.style.setProperty('--shade',(1-world.brightness/100)*.75);if(k==='night'){ui.classList.toggle('night',world.night);say(world.night?'Night Shift. Easier on your eyes.':'Back to normal colors.')}if(k==='pin')say(world.pin?'Pinned. The notch stays open while you work.':'Unpinned. Move away and it closes.');if(k==='safe'){icons();say(world.safe?'Your Desktop is clear, ready to share your screen.':'And everything is back.')}};
+$('no').onclick=()=>host.tray?open(true):open(!host.isOpen);$('no').onpointerenter=e=>{if(e.pointerType==='mouse'&&!host.isOpen)open(true)};
+bar.addEventListener('pointerover',()=>{been=true;clearTimeout(timer)});bar.addEventListener('pointerout',e=>{clearTimeout(timer);if(e.pointerType==='mouse'&&been)timer=setTimeout(()=>{if(!document.querySelector('.drag')&&!host.busy())open(false)},1600)});
+ui.addEventListener('pointerdown',e=>{if(!bar.contains(e.target))host.shut()});
+// Brim itself: the app's own editor, in a window on this Mac.
+const win=$('win'),AT=[146,126];let frame=null;
+const edit=o=>{if(o===!win.hidden)return;if(o){closeTimer();if(!frame){frame=el('iframe');frame.title='Brim, the app';win.append(frame)}win.hidden=false;host.edit(true,frame,AT);frame.src=frame.src||'try/index.html';open(true);say('This is Brim. Drag a widget up to the notch.')}else{frame.contentWindow.__brimSave?.();setTimeout(()=>{win.hidden=true;host.edit(false,frame,AT);frame.remove();frame=null;open(true);say('That’s your notch now. Go on, use it.')},60)}$('app').textContent=o?'Close Brim':'Open Brim'};
+const closeTimer=()=>clearTimeout(timer);
+host.openEditor=()=>innerWidth>900&&edit(true);$('app').onclick=()=>edit(win.hidden);$('hat').onclick=()=>edit(win.hidden);$('shut').onclick=()=>edit(false);
+host.onApply=()=>!win.hidden&&say('Saved to your notch. Close Brim to use it.');
+// The four looks, and the starting setups where there is no room for the app.
+const LOOK={glass:'Glass. It takes its color from what’s behind it.',dials:'Dials. Your readings at a glance.',blocks:'Color Blocks. Hard to miss.',classic:'Classic. Everything in one bar.'};
+const marks=()=>{$('looks').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.look===host.look));$('mine').hidden=!host.changed()};
+for(const k in host.LOOKS){const b=el('button','',host.LOOKS[k]);b.dataset.look=k;b.onclick=()=>{if(!host.isOpen)open(true);else if(host.tray)host.open(true);host.setLook(k);ripple();say(LOOK[k])};$('looks').append(b)}
+for(const s of host.setups){const b=el('button','',s.name);b.onclick=()=>{host.useSetup(s.id);open(true);say(s.name+': '+s.items.length+' widgets, ready to use.')};$('setups').append(b)}
+host.onLayout=marks;marks();
+// On a phone the closer view scrolls sideways, so bring an opened pop-up into it.
+host.onPop=()=>{const st=$('stage'),c=document.querySelector('.pop.on');if(!c||!st.classList.contains('near')||innerWidth>900)return;const a=c.getBoundingClientRect();st.scrollBy({left:a.left+a.width/2-innerWidth/2,behavior:calm?'auto':'smooth'})};
+const mine=$('take');$('mine').onclick=()=>mine.showModal();$('save').onclick=()=>host.download();mine.onclick=e=>{if(e.target===mine||e.target.closest('[data-shut]'))mine.close()};
+if(location.hash==='#try')setTimeout(()=>host.openEditor(),900);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!mine.open&&!host.shut()&&win.hidden)host.tray?open(true):open(false)});
+const SRC={band:[0,180,676,70],bandp:[0,235,348,146]};
+const layer=(img,x,y)=>{const l=el('span','l'),[a,b,w,h]=SRC[img];l.style.cssText=`background-image:url(${IMG[img]});background-size:${P(w)} ${P(h)};background-position:${P(a-x)} ${P(b-y)}`;return l};
+const put=(t,o)=>{for(const k in o)t.style.setProperty('--'+k,o[k])};
+const B=small?'bandp':'band';(small?[[28,238,292],[28,314,140],[180,314,140]]:[[40,182,292],[344,182,140],[496,182,140]]).forEach(([x,y,w])=>{const t=el('div','pt'),l=layer(B,x,y);l.classList.add('on');put(t,{x,y,w});t.append(l);t.setAttribute('role','img');t.setAttribute('aria-label',w>200?'Music':x>300||x===180?'Weather':'Focus timer');$('two').insertBefore(t,$('c4'))});
 const seen=new IntersectionObserver(a=>a.forEach(x=>{if(x.isIntersecting){ripple2();seen.disconnect()}}),{threshold:.35});seen.observe($('c2'));
-icons();paint();
+icons();const now=()=>{const d=new Date(),f=o=>d.toLocaleString('en-US',o);$('date').textContent=`${f({weekday:'short'})} ${f({month:'short',day:'numeric'})}\u2002${f({hour:'numeric',minute:'2-digit'})}`;setTimeout(now,60000-d%60000)};now();
 // The whole Mac stays in view. Only the visitor moves closer, or back.
 const closer=c=>{const st=$('stage');st.scrollLeft=0;cam.classList.toggle('far',!c);st.classList.toggle('near',c);if(c&&innerWidth<=900)st.scrollLeft=(cam.offsetWidth-st.clientWidth)/2;$('look').textContent=c?'Show the whole Mac':'Look closer';wake();setTimeout(wake,400);setTimeout(wake,1150)};
 $('look').onclick=()=>closer(cam.classList.contains('far'));$('tap').onclick=()=>closer(true);
-setTimeout(()=>open(true),calm?0:700);
+setTimeout(()=>host.isOpen||open(true),calm?0:700);
 
 })();

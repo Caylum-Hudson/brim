@@ -12,6 +12,7 @@
     "start": "vite preview",
     "lint": "eslint .",
     "docs": "vite --config vite.docs.config.js",
+    "docs:build": "node web-demo/build.mjs",
     "version:set": "python3 scripts/set-version.py",
     "test": "node --test 'src/**/*.test.js' && node local-build/check-state.mjs && node local-build/check-controls.mjs && node local-build/stage-webapp.test.mjs"
   },

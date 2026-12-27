@@ -13,8 +13,8 @@
 <link rel="icon" href="assets/studio.svg">
 <link rel="stylesheet" href="assets/site.css">
 <link rel="stylesheet" href="assets/home/home.css">
+<link rel="stylesheet" href="assets/home/notch.css">
 <link rel="preload" as="image" href="assets/home/front.webp">
-<link rel="preload" as="image" href="assets/home/pack-0a.webp">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -22,9 +22,11 @@
 <nav><a class="brand" href="./">Brim</a><div><a href="https://github.com/Caylum-Hudson/brim">GitHub</a><a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">Download</a></div></nav>
 <main id="main"><h1>The useful notch.</h1>
 <div class="stage" id="stage"><div class="cam far" id="cam"><div class="glow"></div>
-<div class="lcd" id="ui"><canvas id="c1" aria-hidden="true"></canvas><div class="menu" aria-hidden="true"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Sun Dec 27&ensp;9:41 AM</span></div><div id="desk"></div><div id="bar"></div><canvas id="c3" aria-hidden="true" style="z-index:5;pointer-events:none"></canvas><button class="no" id="no" aria-label="Open or close Brim"></button></div>
+<div class="lcd" id="ui"><canvas id="c1" aria-hidden="true"></canvas><div class="menu"><b aria-hidden="true">Finder</b><span aria-hidden="true">File</span><span aria-hidden="true">Edit</span><span aria-hidden="true">View</span><span aria-hidden="true">Go</span><button class="hat" id="hat" aria-label="Open Brim"><svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5 70Q5 65 13 63Q24 60 24 49L24 35Q24 22 36 23Q48 24 57 19Q68 14 72 27L78 43Q82 52 92 49Q97 48 96 54C93 71 7 86 5 70ZM47 38a8 8 0 1 0 16 0a8 8 0 1 0-16 0Z"/></svg></button><span id="date" aria-hidden="true">9:41 AM</span></div><div id="desk"></div><div id="win" class="pts" hidden><button id="shut" aria-label="Close Brim"></button><i></i><i></i></div><div id="bar" class="pts"></div><canvas id="c3" aria-hidden="true" style="z-index:5;pointer-events:none"></canvas><button class="no" id="no" aria-label="Open or close Brim"></button></div>
 <img class="front" src="assets/home/front.webp" width="3520" height="2120" alt="A 14-inch MacBook Pro with Brim open in its notch: music, sound, a focus timer, weather, mirror, Dark Mode, battery, File Shelf and Clipboard"></div><button class="tap" id="tap" aria-label="Look closer at the notch"></button></div>
-<p class="say" id="say" aria-live="polite">Go on, try it. Drag a photo up to the notch.</p><button class="look" id="look">Look closer</button>
+<p class="say" id="say" aria-live="polite">Go on, it all works. Click a widget, or drag a photo up.</p>
+<div class="controls"><div class="seg" id="looks" role="group" aria-label="Look"></div><div class="seg" id="setups" role="group" aria-label="Setup"></div><div class="acts"><button class="look strong" id="app">Open Brim</button><button class="look" id="look">Look closer</button><button class="look" id="mine" hidden>Keep this layout</button></div></div>
+<dialog class="take" id="take" aria-labelledby="take-h"><h3 id="take-h">Your notch, on your Mac.</h3><ol><li><button class="link" id="save">Save your layout</button><span>One small file, with your widgets where you put them.</span></li><li><a class="link" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">Download Brim</a><span>Free, for macOS 13 or later.</span></li><li><b>Bring it in</b><span>In Brim, open Settings, choose Import under Backup, pick the file, then Apply. Choose your look there too.</span></li></ol><button class="look" data-shut>Done</button></dialog>
 <div class="wrap"><div class="two" id="two"><canvas id="c2" aria-hidden="true"></canvas><h2>Keep what you love close.</h2><canvas id="c4" aria-hidden="true" style="z-index:5;pointer-events:none"></canvas></div></div>
 <div class="end"><div class="hn"><i></i></div><h2>Then it’s gone.</h2><p>Move away and your notch is just a notch. It uses 0% CPU while it’s closed. No account and no tracking.</p><a class="go" href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg">Download Brim, free</a><small>Version <span class="ver">0.25.1</span>. 57 widgets for your notch. macOS 13 or later. Open source.</small>
 <div class="first" id="install"><details><summary>Opening it for the first time</summary><p>Apple hasn’t checked this download yet, so macOS stops it once. If you trust it:</p><ol><li>Drag Brim to Applications and open it. Choose <b>Done</b> on the warning.</li><li>Open <b>System Settings → Privacy &amp; Security</b> and scroll down to Security.</li><li>Choose <b>Open Anyway</b> beside Brim.</li></ol><p>Stop if macOS says the file is damaged or contains malware.</p></details>
@@ -32,7 +34,9 @@
 <details><summary>Install with Homebrew</summary><pre>brew tap caylum-hudson/tap &amp;&amp; brew install --cask brim</pre></details></div>
 </div></main>
 <footer><a href="widgets.html">All widgets</a><a href="https://github.com/Caylum-Hudson/brim/blob/main/FIRST-RUN.md">Setup guide</a><a href="tips.html">Tips</a><a href="touch-bar.html">Touch Bar (beta)</a><a href="privacy.html">Privacy</a><a href="https://github.com/Caylum-Hudson/brim/releases">What’s new</a><a href="https://github.com/Caylum-Hudson/brim">GitHub</a></footer></div>
-<noscript><style>.look,.say{display:none}</style></noscript>
+<noscript><style>.controls,.say{display:none}</style></noscript>
+<script src="assets/home/icons.js"></script>
+<script src="assets/home/notch.js"></script>
 <script src="assets/home/home.js"></script>
 </body>
 </html>
