@@ -254,6 +254,7 @@ enum NotchPieceChecks {
         checkCarrying()
         checkHeight()
         checkPlacement()
+        checkShelfResizes()
         checkMusic()
         checkShelfStaysOpen()
         checkGlass()
@@ -1323,6 +1324,195 @@ enum NotchPieceChecks {
     }
 
     /// The File Shelf and AirDrop stay long enough to go and fetch a file, and for as long as it is dragged.
+    /// A drag that never leaves this process: nothing on screen, and its own pasteboard.
+    private final class Drag: NSObject, NSDraggingInfo {
+        let draggingPasteboard = NSPasteboard.withUniqueName()
+        var draggingDestinationWindow: NSWindow? { nil }
+        var draggingSourceOperationMask: NSDragOperation { .copy }
+        var draggingLocation: NSPoint { .zero }
+        var draggedImageLocation: NSPoint { .zero }
+        var draggedImage: NSImage? { nil }
+        var draggingSource: Any? { nil }
+        var draggingSequenceNumber: Int { 1 }
+        var draggingFormation: NSDraggingFormation = .none
+        var animatesToDestination = false
+        var numberOfValidItemsForDrop = 1
+        var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+        func slideDraggedImage(to screenPoint: NSPoint) {}
+        func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                    searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+        func resetSpringLoading() {}
+        deinit { draggingPasteboard.releaseGlobally() }
+    }
+
+    /// The open shelf takes the width its files need as they come and go.
+    private static func checkShelfResizes() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-check-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let dropped = (1...3).map { number -> URL in
+            let url = folder.appendingPathComponent("Dropped \(number).txt")
+            try! Data("made up".utf8).write(to: url)
+            return url
+        }
+        withPanel { panel in
+            let store = NotchShelfStore.shared
+            let notes = (0..<6).map { NotchShelfItem.text(id: UUID(), value: "Note \($0)", displayName: "Note \($0)") }
+            func hold(_ count: Int) { store.setItems(Array(notes.prefix(count)), from: store) }
+            defer { hold(0) }
+            let pieces = panel.pieces, shelf = pieces.trayShelf
+            var reduces = false, buttonsDown = 0
+            var pointer = NSPoint.zero
+            pieces.reducesMotion = { reduces }
+            panel.pointerLocation = { pointer }
+            panel.pressedMouseButtons = { buttonsDown }
+            let scene = Self.scene("shelf")
+            defer { withExtendedLifetime(scene.retained) {} }
+            var blurPast: [CGFloat]?
+            func opens(_ count: Int) {
+                panel.collapseNotch(animated: false)
+                hold(count)
+                panel.setWingItems(left: scene.left, right: scene.right)
+                panel.show(scene.row, keepStrip: false)
+                pointer = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 60)
+                panel.expandNotch(animated: false)
+                // Only this check moves the pointer or presses it.
+                panel.removeAllMonitors()
+                settle(panel)
+                panel.openShelfTray()
+                wait(0.7)
+                precondition(pieces.mode == .tray)
+            }
+            func width(_ count: Int) -> CGFloat { NotchFileShelfView.trayWidth(count: count) + NotchPieceLayout.padding * 2 }
+            func shelfWidth() -> CGFloat { pieces.coveredFrames[0].width }
+            func screenPoint(_ point: NSPoint) -> NSPoint { panel.convertPoint(toScreen: pieces.convert(point, to: nil)) }
+            /// Nothing overlaps, everything is as wide as the files need, and clicks land where things are drawn.
+            func check(_ count: Int, _ when: String) {
+                settle(panel)
+                let frames = pieces.coveredFrames, parts = shelf.trayParts
+                let look = "\(NotchLook.current.rawValue), \(count) files, \(when)"
+                precondition(shelf.items.count == count && !pieces.trayTicker.isRunning, "Settled: \(look)")
+                precondition(frames[0].width == width(count) && shelf.bounds.width == NotchFileShelfView.trayWidth(count: count),
+                             "The shelf is as wide as its files need: \(look): \(frames[0].width) for \(width(count))")
+                precondition(frames[1].minX == frames[0].maxX + NotchPieceLayout.pieceGap && frames[1].width == 92, "AirDrop follows: \(look)")
+                precondition(abs(frames[0].minX + frames[1].maxX - pieces.bounds.width) <= 1, "Both stay under the camera: \(look)")
+                // The narrowest screen a Mac offers by default.
+                precondition(frames[1].maxX - frames[0].minX <= 1280, "It fits: \(look)")
+                let all = parts.files + [parts.drop] + parts.buttons.map(\.frame)
+                precondition(parts.files.count == count && parts.buttons.count == (count > 0 ? 3 : 2))
+                for (index, rect) in all.enumerated() {
+                    precondition(shelf.bounds.contains(rect), "All of it is on the shelf: \(look): \(rect) in \(shelf.bounds)")
+                    precondition(!all[(index + 1)...].contains { $0.intersects(rect) }, "Nothing overlaps: \(look): \(all)")
+                }
+                func hit(_ rect: NSRect) -> NSView? {
+                    pieces.hitTest(pieces.superview!.convert(NSPoint(x: rect.midX, y: rect.midY), from: shelf))
+                }
+                for (index, rect) in parts.files.enumerated() {
+                    precondition(hit(rect) === shelf && shelf.trayFile(at: NSPoint(x: rect.midX, y: rect.midY)) == index, "A file is where it is drawn: \(look)")
+                }
+                precondition(hit(parts.drop) === shelf, "So is the box to drop on: \(look)")
+                for button in parts.buttons { precondition(hit(button.frame) === button, "So is each button: \(look)") }
+                for frame in frames {
+                    precondition(pieces.contains(NSPoint(x: frame.midX, y: frame.midY)), look)
+                }
+                precondition(!pieces.contains(NSPoint(x: frames[0].minX - 3, y: frames[0].midY))
+                    && !pieces.contains(NSPoint(x: frames[1].maxX + 3, y: frames[1].midY)), "Beside it is not the notch: \(look)")
+                // Just after opening the blur still covers the row that is leaving.
+                if NotchGlass.isOn, when != "opened" {
+                    // Up to 120 points past them at the sides. One on its way out stays for a moment, under the new one.
+                    let blur = pieces.subviews.last { $0 is NotchGlassBlur }!.frame
+                    let past = [frames[0].minX - blur.minX, blur.maxX - frames[1].maxX]
+                    precondition(past == blurPast ?? past && past.allSatisfy { abs($0) <= 120 }, "The blur follows: \(look): \(past), before \(blurPast ?? [])")
+                    blurPast = past
+                }
+            }
+
+            for look in NotchLook.allCases where look.isPieces {
+                AppSettings.notchLook = look.rawValue
+                panel.applyConfiguration()
+                for reduced in [false, true] {
+                    reduces = reduced
+                    opens(1)
+                    check(1, "opened")
+                    for count in [3, 6, 2, 0, 6, 1] {
+                        let before = shelfWidth()
+                        hold(count)
+                        if reduced {
+                            precondition(shelfWidth() == width(count) && !pieces.trayTicker.isRunning, "With Reduce Motion it is there at once")
+                        } else {
+                            precondition(pieces.trayTicker.isRunning && shelfWidth() != width(count), "It moves there: from \(before) to \(width(count))")
+                            wait(0.8)
+                        }
+                        check(count, reduced ? "at once" : "moved")
+                    }
+                }
+                print("Shelf \(look.rawValue): six files and AirDrop are \(pieces.coveredFrames.count == 2 ? width(6) + NotchPieceLayout.pieceGap + 92 : 0) points")
+            }
+
+            AppSettings.notchLook = NotchLook.glass.rawValue
+            panel.applyConfiguration()
+            reduces = true
+            func airDrop(in view: NSView) -> NotchAirDropView? {
+                (view as? NotchAirDropView).flatMap { $0.presentation == .tray ? $0 : nil } ?? view.subviews.lazy.compactMap { airDrop(in: $0) }.first
+            }
+            let other = airDrop(in: pieces)!
+
+            // Held over the shelf or AirDrop, it keeps still so that the file still lands.
+            opens(1)
+            let drag = Drag()
+            drag.draggingPasteboard.clearContents()
+            drag.draggingPasteboard.writeObjects(dropped.map { $0 as NSURL })
+            precondition(shelf.draggingEntered(drag) == .copy)
+            hold(3)
+            precondition(shelfWidth() == width(1), "It does not move under a file held over it")
+            precondition(shelf.trayParts.files.indices.allSatisfy { shelf.trayFile(at: NSPoint(x: shelf.trayParts.files[$0].midX, y: 40)) == ($0 == 0 ? 0 : nil) },
+                         "Files there is no room for yet are neither drawn nor clickable over the box to drop on")
+            shelf.draggingExited(drag)
+            precondition(other.draggingEntered(drag) == .copy)
+            wait(0.1)
+            precondition(shelfWidth() == width(1), "Nor while the file passes on to AirDrop")
+            other.draggingExited(drag)
+            wait(0.1)
+            check(3, "after the drag left")
+            // Several files in one drop.
+            precondition(shelf.draggingEntered(drag) == .copy && shelf.prepareForDragOperation(drag) && shelf.performDragOperation(drag))
+            shelf.draggingEnded(drag)
+            wait(0.1)
+            check(6, "three dropped at once")
+
+            // The x, on the file it is drawn on.
+            let last = shelf.trayParts.files[5]
+            func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: shelf.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            let cross = NSPoint(x: last.maxX - 9, y: last.maxY - 9)
+            shelf.mouseMoved(with: mouse(.mouseMoved, cross))
+            shelf.mouseDown(with: mouse(.leftMouseDown, cross))
+            check(5, "one removed with its x")
+
+            // Made narrower under the pointer, it does not close: where it was still counts.
+            let room = NSPoint(x: pieces.coveredFrames[0].minX + 6, y: pieces.coveredFrames[0].midY)
+            pointer = screenPoint(room)
+            shelf.clearAll()
+            check(0, "cleared")
+            precondition(!pieces.contains(room) && panel.ignoresMouseEvents, "Clicks there go to what is behind")
+            panel.handleLeftMouseUp()
+            precondition(panel.scheduledCollapseDeadline == nil, "The shelf does not close for having become narrower")
+            pointer = NSPoint(x: pointer.x - 300, y: pointer.y - 300)
+            panel.handleLeftMouseUp()
+            precondition(panel.scheduledCollapseDeadline != nil && !pieces.isInRoomGivenUp(room), "Leaving closes it as ever")
+
+            // Closed on the way, nothing is left running.
+            reduces = false
+            opens(1)
+            hold(6)
+            precondition(pieces.trayTicker.isRunning)
+            panel.collapseNotch(animated: false)
+            wait(0.1)
+            precondition(!pieces.trayTicker.isRunning)
+        }
+    }
+
     private static func checkShelfStaysOpen() {
         precondition(NotchCollapsePolicy.resolve(NotchCollapseContext(isFileTrayOpen: true)) == .collapseAfter(6))
         precondition(NotchCollapsePolicy.resolve(NotchCollapseContext()) == .collapseAfter(0.85), "The notch itself keeps its own timing")

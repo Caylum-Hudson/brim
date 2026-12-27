@@ -945,6 +945,13 @@ final class StudioSimulator: NSPanel {
             guard let self, self.selectionRing != nil else { return }
             self.highlightStudioSelection(self.selectedStudioId)
         }
+        pieces.onTrayFitted = { [weak self] in
+            guard let self, self.isNotchOpen else { return }
+            let pointer = self.pointerLocation()
+            self.updatePassThrough(at: pointer)
+            // A shelf that grew under the pointer holds the notch open, as if the pointer had moved onto it.
+            if self.isPointerInsideExpandedNotch(pointer) { self.reevaluateAutoCollapse(for: pointer) }
+        }
         surface.addSubview(pieces)
 
         surface.menu = buildContextMenu()
@@ -2542,7 +2549,8 @@ final class StudioSimulator: NSPanel {
             isPinned: isPinned,
             heldOpenForStudio: heldOpenForStudio,
             isHoldingForApproval: shouldKeepOpenForApproval,
-            isPointerInsideInteractiveSurface: isPointerInsideInteractiveSurface(mouse),
+            isPointerInsideInteractiveSurface: isPointerInsideInteractiveSurface(mouse)
+                || (isShowingPieces && pieces.isInRoomGivenUp(piecesPoint(mouse))),
             isTrackingControl: trackingButton != nil,
             isExpandedSlider: expanded,
             isActivelyTyping: registry.isActivelyTyping(now: now),

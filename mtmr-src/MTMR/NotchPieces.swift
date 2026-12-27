@@ -412,6 +412,11 @@ final class NotchPiecesView: NSView {
         trayAirDrop.presentation = .tray
         trayPiece.setContent(trayShelf)
         airDropPiece.setContent(trayAirDrop)
+        trayShelf.onItemsDidChange = { [weak self] _ in self?.fitTray() }
+        // Once the drag has finished with both: it may only be passing from one to the other.
+        let dragGone = { [weak self] in DispatchQueue.main.async { self?.fitTray() } }
+        trayShelf.onDragGone = dragGone
+        trayAirDrop.onDragGone = dragGone
         for piece in [left, middle, right, trayPiece, airDropPiece] {
             piece.isHidden = true
             addSubview(piece)
@@ -627,6 +632,9 @@ final class NotchPiecesView: NSView {
     /// The layout is being swapped out underneath, so wait for all of it.
     var isRebuilding = false
     var onSettled: (() -> Void)?
+    /// The open shelf has taken a new width.
+    var onTrayFitted: (() -> Void)?
+    var reducesMotion = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Where everything goes. Tile frames are inside their piece's contents.
     private struct Plan: Equatable {
@@ -647,6 +655,11 @@ final class NotchPiecesView: NSView {
     private var shown = Shown()
     private var slide: (from: Shown, time: CFTimeInterval)?
     private lazy var ticker = NotchTicker { [weak self] time in self?.continueSlide(time) }
+    /// The shelf on its way to a new width.
+    private var traySlide: (from: CGFloat, to: CGFloat, time: CFTimeInterval)?
+    private(set) lazy var trayTicker = NotchTicker { [weak self] time in self?.continueTraySlide(time) }
+    /// Where a shelf that has since become narrower was.
+    private var roomGivenUp: NSRect?
 
     private func id(of view: NSView) -> String { identify?(view) ?? "\(ObjectIdentifier(view).hashValue)" }
 
@@ -790,7 +803,7 @@ final class NotchPiecesView: NSView {
         let sizes = measure()
         lastSizes = sizes
         let next = makePlan(sizes)
-        let reduces = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduces = reducesMotion()
         let moves = slides && mode == .open && window?.isVisible == true && !shown.tiles.isEmpty
         if next != plan {
             slide = moves && !reduces ? (shown, 0) : nil
@@ -1088,14 +1101,72 @@ final class NotchPiecesView: NSView {
 
     private var piecesTop: CGFloat { bounds.height - metrics.menuHeight - NotchPieceLayout.topGap(attached: metrics.hasCamera) }
 
+    private var trayWidth: CGFloat { NotchFileShelfView.trayWidth(count: trayShelf.items.count) + NotchPieceLayout.padding * 2 }
+
     func layoutTray() {
-        let shelf = NotchFileShelfView.trayWidth(count: trayShelf.items.count) + NotchPieceLayout.padding * 2
+        traySlide = nil
+        trayTicker.stop()
+        placeTray(trayWidth)
+    }
+
+    private func placeTray(_ shelf: CGFloat) {
         let total = shelf + NotchPieceLayout.pieceGap + 92
         let x = floor((bounds.width - total) / 2)
         let y = piecesTop - NotchPieceLayout.trayHeight
         trayPiece.layoutPiece(frame: NSRect(x: x, y: y, width: shelf, height: NotchPieceLayout.trayHeight), contentWidth: 0)
         airDropPiece.layoutPiece(frame: NSRect(x: x + shelf + NotchPieceLayout.pieceGap, y: y, width: 92, height: NotchPieceLayout.trayHeight), contentWidth: 0)
         trayShelf.needsLayout = true
+    }
+
+    /// Gives an open shelf the width its files need now, with the spring the row uses when a
+    /// widget changes width. A file held over it keeps it still until it is dropped or taken away.
+    func fitTray() {
+        guard mode == .tray, !trayShelf.hasDragOver, !trayAirDrop.hasDragOver else { return }
+        let wanted = trayWidth
+        let from = trayPiece.frame.width
+        guard wanted != (traySlide?.to ?? from) else { return }
+        if wanted < from {
+            var whole = trayPiece.frame.union(airDropPiece.frame)
+            whole.size.height += NotchPieceLayout.topGap(attached: metrics.hasCamera)
+            roomGivenUp = roomGivenUp.map { whole.union($0) } ?? whole
+        }
+        // The files are somewhere else now than the pointer last saw them.
+        trayShelf.forgetHover()
+        guard window?.isVisible == true, !reducesMotion() else { return settleTray() }
+        traySlide = (from, wanted, 0)
+        placeTray(max(leastTrayWidth, from))
+        showGlass()
+        trayTicker.start(for: self)
+    }
+
+    /// The box to drop on and the buttons never leave the shelf, even on the way to a new width.
+    private var leastTrayWidth: CGFloat {
+        NotchFileShelfView.trayLeastWidth(hasFiles: !trayShelf.items.isEmpty) + NotchPieceLayout.padding * 2
+    }
+
+    private func continueTraySlide(_ time: CFTimeInterval) {
+        guard mode == .tray, let current = traySlide else { return trayTicker.stop() }
+        let elapsed = current.time + time
+        guard elapsed < NotchSpring.duration else { return settleTray() }
+        traySlide = (current.from, current.to, elapsed)
+        placeTray(max(leastTrayWidth, NotchSpring.mix(current.from, current.to, NotchSpring.progress(elapsed)).rounded()))
+        showGlass()
+    }
+
+    private func settleTray() {
+        layoutTray()
+        showGlass()
+        onTrayFitted?()
+    }
+
+    /// The shelf does not close on a pointer just because it became narrower: where it was still
+    /// holds the notch open until the pointer comes back onto the shelf or leaves that room.
+    /// Clicks there already go to what is behind.
+    func isInRoomGivenUp(_ point: NSPoint, margin: CGFloat = 12) -> Bool {
+        guard mode == .tray, let room = roomGivenUp else { return false }
+        if !contains(point, margin: margin), room.insetBy(dx: -margin, dy: -margin).contains(point) { return true }
+        roomGivenUp = nil
+        return false
     }
 
     // MARK: Showing and hiding
@@ -1113,6 +1184,12 @@ final class NotchPiecesView: NSView {
     func setMode(_ next: Mode, animated: Bool) {
         let previous = mode
         mode = next
+        roomGivenUp = nil
+        // A shelf going away keeps the width it had reached, and nothing goes on moving it.
+        if next != .tray {
+            traySlide = nil
+            trayTicker.stop()
+        }
         // Tiles slide between two arrangements of an open notch, never from one long gone.
         if previous != .open { shown = Shown() }
         hideLabel()

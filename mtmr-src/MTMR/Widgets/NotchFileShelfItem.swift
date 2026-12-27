@@ -976,6 +976,11 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         let start = count > 0 ? trayLeading + files - 5 + trayGap : trayGap
         return start + trayDrop + trayAfterDrop + trayRow(count > 0 ? 3 : 2) + trayEnd
     }
+    /// The narrowest the shelf can be drawn: the box to drop on and the buttons, with no room for files.
+    static func trayLeastWidth(hasFiles: Bool) -> CGFloat {
+        guard NotchGlass.isOn else { return trayWidth(count: 0) }
+        return trayGap + trayDrop + trayAfterDrop + trayRow(hasFiles ? 3 : 2) + trayEnd
+    }
     /// The glass tray's room: the same above and below the box to drop on as beside it, the
     /// buttons clear of the curve of the rim, and names and thumbnails near the other rim.
     private static let trayGap: CGFloat = 12, trayAfterDrop: CGFloat = 14, trayEnd: CGFloat = 9
@@ -985,6 +990,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private static func trayRow(_ count: Int) -> CGFloat { CGFloat(count) * trayButton + CGFloat(count - 1) * trayGap }
     private static let trayCell: CGFloat = 56
     private static let trayDrop: CGFloat = 86
+
+    /// Files stop short of the box to drop on while the shelf is not yet as wide as they need.
+    private var trayFilesEnd: CGFloat { trayDropRect.minX - 8 }
 
     private var trayDropRect: NSRect {
         let after = NotchGlass.isOn ? Self.trayEnd + Self.trayRow(items.isEmpty ? 2 : 3) + Self.trayAfterDrop : Self.trayButton + 10
@@ -1008,6 +1016,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     private func drawTray() {
+        NSGraphicsContext.saveGraphicsState()
+        NSRect(x: 0, y: 0, width: max(0, trayFilesEnd), height: bounds.height).clip()
         for (slot, index) in displayedItemIndices.enumerated() where slot < chipRects.count && items.indices.contains(index) {
             let cell = chipRects[slot]
             let isHovered = hoveredChipIndex == index
@@ -1027,6 +1037,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 }
             }
         }
+        NSGraphicsContext.restoreGraphicsState()
         // In Liquid Glass it is an empty place like any other on the notch: a soft fill and no
         // outline, with its sign and words quieter than the files'.
         let glass = NotchGlass.isOn
@@ -1412,6 +1423,14 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         }
     }
 
+    /// A file is being held over the shelf itself. `isDragOver` also lights it while one is only near.
+    private(set) var hasDragOver = false {
+        didSet { if oldValue && !hasDragOver { onDragGone?() } }
+    }
+    var onDragGone: (() -> Void)?
+
+    func forgetHover() { hoveredChipIndex = nil }
+
     /// Lights up the Drop files border when StudioSimulator detects a file dragged near the top edge.
     func setDragHighlight(_ active: Bool) {
         isDragOver = active
@@ -1662,6 +1681,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     private func chipIndex(at point: NSPoint) -> Int? {
+        if presentation == .tray, point.x >= trayFilesEnd { return nil }
         for (slot, rect) in chipRects.enumerated() where rect.contains(point) {
             return displayedItemIndices.indices.contains(slot) ? displayedItemIndices[slot] : nil
         }
@@ -3019,9 +3039,11 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard canAccept(sender.draggingPasteboard) else {
             isDragOver = false
+            hasDragOver = false
             return []
         }
         isDragOver = true
+        hasDragOver = true
         return .copy
     }
 
@@ -3031,10 +3053,12 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         isDragOver = false
+        hasDragOver = false
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
         isDragOver = false
+        hasDragOver = false
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -3043,6 +3067,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         isDragOver = false
+        hasDragOver = false
         let extracted = Self.extractItems(from: sender.draggingPasteboard)
         guard !extracted.isEmpty else { return false }
         NotchPopoverRegistry.shared.recordFileActivity()
@@ -3174,6 +3199,16 @@ final class NotchAirDropBarItem: NSCustomTouchBarItem {
     }
 }
 
+#if STUDIO_SELF_TEST
+extension NotchFileShelfView {
+    /// What the open shelf shows, for the checks: its files, the box to drop on and its buttons.
+    var trayParts: (files: [NSRect], drop: NSRect, buttons: [NSView]) {
+        (chipRects, trayDropRect, [pinButton, recentButton, toolsButton].filter { !$0.isHidden })
+    }
+    func trayFile(at point: NSPoint) -> Int? { chipIndex(at: point) }
+}
+#endif
+
 // MARK: - AirDrop Drop Zone View
 
 final class NotchAirDropView: NSView {
@@ -3195,6 +3230,10 @@ final class NotchAirDropView: NSView {
             if isPressed != oldValue { needsDisplay = true }
         }
     }
+    private(set) var hasDragOver = false {
+        didSet { if oldValue && !hasDragOver { onDragGone?() } }
+    }
+    var onDragGone: (() -> Void)?
     var isGlassHovered: Bool { isHovered }
     var isGlassPressed: Bool { isPressed }
     var isGlassTargeted: Bool { isDragOver }
@@ -3383,9 +3422,11 @@ final class NotchAirDropView: NSView {
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard canAccept(sender.draggingPasteboard) else {
             isDragOver = false
+            hasDragOver = false
             return []
         }
         isDragOver = true
+        hasDragOver = true
         return .copy
     }
 
@@ -3395,10 +3436,12 @@ final class NotchAirDropView: NSView {
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         isDragOver = false
+        hasDragOver = false
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
         isDragOver = false
+        hasDragOver = false
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -3407,6 +3450,7 @@ final class NotchAirDropView: NSView {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         isDragOver = false
+        hasDragOver = false
         let pb = sender.draggingPasteboard
         var itemsToShare: [Any] = []
 
