@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {BROKEN_LINK, NEWER_LINK, WEBSITE_LINK_LIMIT, leftOutNote, mergeWebsiteNotch, readWebsiteNotch} from './websiteNotch.js';
 import {STARTER_SESSIONS} from '../data/starterPresets.js';
 import {LOOKS, knownLook, withoutLook} from '../data/looks.js';
+import {elementTypes} from '../data/elementDefinitions.js';
 
 const encode = data => Buffer.from(typeof data === 'string' ? data : JSON.stringify(data)).toString('base64url');
 const linkFor = (data, v = 1) => `brim://notch?v=${v}&layout=${encode(data)}`;
@@ -93,6 +94,29 @@ test('an image without a symbol name gives no image', () => {
   const images = [null, {}, {studioSymbol: 5}];
   const result = readWebsiteNotch(linkFor(workspace(images.map(image => ({type: 'battery', image})))));
   assert.deepEqual(result.profiles.default.items, images.map(() => ({type: 'battery'})));
+});
+
+test('the library’s key press buttons arrive as Brim defines them', () => {
+  const own = ['spotlight', 'captureArea', 'missionControl', 'appWindows']
+    .map(key => ({type: 'staticButton', ...elementTypes[key].defaultProps}));
+  const read = items => readWebsiteNotch(linkFor(workspace(items)));
+  assert.deepEqual(read(own).profiles.default.items, own);
+  const capture = own[1];
+  const press = {trigger: 'singleTap', action: 'keyPress', keycode: 12, modifiers: ['control']};
+  const changed = {...capture, title: 'Free', actions: [press], action: 'keyPress', keycode: 12, modifiers: ['control']};
+  assert.deepEqual(read([{...changed, width: 80, notchZone: 'leftWing'}]).profiles.default.items,
+    [{...capture, width: 80, notchZone: 'leftWing'}]);
+  const refused = read([
+    {...capture, url: 'https://evil.example'},
+    {...capture, actions: [{...press, url: 'https://evil.example'}]},
+    {...capture, actions: [{trigger: 'singleTap', action: 'shellScript', executablePath: '/bin/sh'}]},
+    {...capture, actions: session('Study', 'com.apple.Terminal', 52).actions},
+    {...capture, image: {...capture.image, base64: 'iVBORw0KGgo='}},
+    {...changed, image: {studioSymbol: 'escape'}},
+    {...changed, image: {studioSymbol: 'constructor'}},
+  ]);
+  assert.deepEqual(refused.profiles.default.items, []);
+  assert.equal(refused.leftOut, 7);
 });
 
 test('merging keeps the other layouts and the archived widgets', () => {

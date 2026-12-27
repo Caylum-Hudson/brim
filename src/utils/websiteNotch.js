@@ -24,6 +24,9 @@ const TYPES = new Set(('volume mute volumeDown volumeUp previous play next brigh
 // A widget with any of these does something a website has no business choosing.
 const CARRIES = ['action', 'longAction', 'url', 'longUrl', 'keycode', 'longKeycode', 'modifiers', 'longModifiers',
   'source', 'alternativeImages', 'sourceApple', 'sourceBash', 'executablePath', 'shellArguments', 'actionAppleScript', 'shortcut'];
+// The library's own key press buttons. A link only says which one, and where it sits.
+const SHORTCUTS = ['spotlight', 'captureArea', 'missionControl', 'appWindows'];
+const PRESS_KEYS = ['action', 'longAction', 'keycode', 'longKeycode', 'modifiers', 'longModifiers'];
 const UNSAFE = /[\p{Cc}\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/gu;
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -67,17 +70,35 @@ const pick = (from, keys) => Object.fromEntries(Object.entries(keys)
   .map(([key, check]) => [key, from[key] === undefined ? undefined : check(from[key])])
   .filter(([, value]) => value !== undefined));
 
+/** Whether all such a button carries is key presses: a web address, script or session still leaves it out. */
+const onlyPresses = item => {
+  const actions = item.actions ?? [];
+  return Array.isArray(actions) && actions.every(entry => isRecord(entry) && entry.action === 'keyPress' &&
+      Object.keys(entry).every(key => ['trigger', 'action', 'keycode', 'modifiers'].includes(key))) &&
+    [item.action, item.longAction].every(action => !filled(action) || action === 'keyPress') &&
+    CARRIES.every(key => PRESS_KEYS.includes(key) || !filled(item[key]));
+};
+
 /** The widget built afresh, or null when a website can't add it. */
 function cleanItem(item, count, depth) {
   if (!isRecord(item) || typeof item.type !== 'string' || depth > 8) throw new Error('shape');
   const session = item.type === 'staticButton' && item.actions?.length === 1 && item.actions[0]?.action === 'launchSession';
   const picture = isRecord(item.image) ? Object.keys(item.image).some(key => key !== 'studioSymbol') : filled(item.image);
-  if (!TYPES.has(item.type) || picture || CARRIES.some(key => filled(item[key])) || (!session && filled(item.actions))) {
+  const shortcut = item.type === 'staticButton' && SHORTCUTS.includes(item.image?.studioSymbol)
+    ? elementTypes[item.image.studioSymbol] : null;
+  const carries = shortcut ? !onlyPresses(item)
+    : CARRIES.some(key => filled(item[key])) || (!session && filled(item.actions));
+  if (!TYPES.has(item.type) || picture || carries) {
     count.leftOut += 1;
     return null;
   }
   const clean = {type: item.type, ...pick(item, LAYOUT_KEYS), ...pick(item, WIDGET_KEYS[item.type] ?? {})};
   if (depth === 0 && (item.notchZone === 'leftWing' || item.notchZone === 'rightWing')) clean.notchZone = item.notchZone;
+  if (shortcut) {
+    delete clean.title;
+    delete clean.image;
+    return {...structuredClone(shortcut.defaultProps), ...clean};
+  }
   if (session) {
     // Only the name of a session is taken. What it opens is Brim's own starter contents.
     if (!Object.hasOwn(STARTER_SESSIONS, clean.title)) {
