@@ -69,15 +69,21 @@ host.openEditor=()=>innerWidth>900&&edit(true);$('app').onclick=()=>edit(win.hid
 host.onApply=()=>{warned=false;if(!win.hidden&&!leaving)say('Saved to your notch. Close Brim to use it.')};
 // The four looks, and the starting setups where there is no room for the app.
 const LOOK={glass:'Glass. It takes its color from what’s behind it.',dials:'Dials. Your readings at a glance.',blocks:'Color Blocks. Hard to miss.',classic:'Classic. Everything in one bar.'};
-const marks=()=>{$('looks').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.look===host.look));$('mine').hidden=!host.changed()};
+const marks=()=>{$('looks').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.look===host.look));$('mine').hidden=$('yours').hidden=!host.changed()};
 for(const k in host.LOOKS){const b=el('button','',host.LOOKS[k]);b.dataset.look=k;b.onclick=()=>{if(!host.isOpen)open(true);else if(host.tray)host.open(true);host.setLook(k);ripple();say(LOOK[k])};$('looks').append(b)}
 for(const s of host.setups){const b=el('button','',s.name);b.onclick=()=>{host.useSetup(s.id);open(true);say(s.name+': '+s.items.length+' widgets, ready to use.')};$('setups').append(b)}
 host.onLayout=marks;marks();
 // On a phone the closer view scrolls sideways, so bring an opened pop-up into it.
 host.onPop=()=>{const st=$('stage'),c=document.querySelector('.pop.on');if(!c||!st.classList.contains('near')||innerWidth>900)return;const a=c.getBoundingClientRect();st.scrollBy({left:a.left+a.width/2-innerWidth/2,behavior:calm?'auto':'smooth'})};
-const mine=$('take');$('mine').onclick=()=>mine.showModal();$('save').onclick=()=>host.download();mine.onclick=e=>{if(e.target===mine||e.target.closest('[data-shut]'))mine.close()};
+const mine=$('take'),bring=$('bring'),send=()=>{location.href=host.link()};
+$('mine').onclick=()=>mine.showModal();$('save').onclick=()=>host.download();$('send').onclick=send;
+for(const d of [mine,bring])d.onclick=e=>{if(e.target===d||e.target.closest('[data-shut]'))d.close()};
+// Brim opens this page at #bring when someone chooses "Use my website notch". The notch they made is kept in this browser.
+const hand=()=>{if(location.hash!=='#bring')return;const has=host.changed();open(true);scrollTo(0,0);$('bring-h').textContent=has?'Here’s your notch.':'No notch here yet.';$('bring-p').textContent=has?'Send it to Brim and it’s ready to use.':'Make one on this page, then choose “Put this on my Mac.” If you made yours in another browser, open this page there.';$('give').hidden=!has;bring.querySelector('[data-shut]').textContent=has?'Change it first':'Make one';if(!bring.open)bring.showModal();history.replaceState(null,'',location.pathname)};
+$('give').onclick=()=>{$('bring-p').textContent='If your browser asks, let it open Brim.';send()};
+addEventListener('hashchange',hand);setTimeout(hand,calm?0:900);
 if(location.hash==='#try')setTimeout(()=>host.openEditor(),900);
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!mine.open&&!host.shut()&&win.hidden)host.tray?open(true):open(false)});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!mine.open&&!bring.open&&!host.shut()&&win.hidden)host.tray?open(true):open(false)});
 const SRC={band:[0,180,676,70],bandp:[0,235,348,146]};
 const layer=(img,x,y)=>{const l=el('span','l'),[a,b,w,h]=SRC[img];l.style.cssText=`background-image:url(${IMG[img]});background-size:${P(w)} ${P(h)};background-position:${P(a-x)} ${P(b-y)}`;return l};
 const put=(t,o)=>{for(const k in o)t.style.setProperty('--'+k,o[k])};

@@ -483,6 +483,8 @@ host.useSetup = id => { shut(); group = null; const setup = setups.find(s => s.i
 host.changed = () => changed;
 // What Brim's Settings, Backup, Import reads. The look goes along for a version that can use it.
 host.file = () => { const w = copy(workspace || {version: 1, profiles: {default: {id: 'default', name: 'Default', enabled: true, items: starting()}}, settings: {palette: palette.id}}); w.settings = {...w.settings, notchLook: host.look}; return w; };
+// The same layout as a link that Brim opens. It carries widgets, colors and the look, and no pictures.
+host.link = () => { const w = host.file(), {palette: colors, notchLook} = w.settings; const text = JSON.stringify({version: 1, profiles: w.profiles, settings: {palette: colors, notchLook}}); return 'brim://notch?v=1&layout=' + btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 host.download = data => { const a = h('a', {href: URL.createObjectURL(new Blob([JSON.stringify(data || host.file(), null, 2)], {type: 'application/json'})), download: 'Brim layout.json'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 host.reset = () => { try { localStorage.removeItem('brim-try'); localStorage.removeItem('brim-try-glass'); } catch { /* private browsing */ } workspace = null; changed = false; layout = withIds(starting()); palette = palettes[0]; host.look = 'glass'; paint(); };
 
