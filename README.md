@@ -17,9 +17,19 @@ Choose from **59 native Swift widgets** + **Study & Work Sessions** in Studio. Y
 - **Zero-idle Meeting & Call controls.** See pre-meeting countdown badges (`in 3m` / `Live`) with 1-click Zoom/Meet/Teams/Webex/FaceTime join from local macOS Calendar (zero accounts), crash-safe **Screen-Share Safe Mode** (brings your Desktop icons back even after a crash), optional auto-pause/resume for Spotify/Music, and synced mic-mute with opt-in **`⌥⇧M`** hotkey.
 - **App Mixer, Color Picker & Quick Convert.** Switch **Calls / Focus / Reset** audio scenes, **Duck −50%**, see active output routing & low AirPods battery alerts (`< 20%`), inspect **WCAG 2.1 AA/AAA** color contrast across 10 recent picks, convert **CSS `px ↔ rem`**, compare 6 world timezones, and convert currencies with offline-cached rates (zero background network polling).
 - **0% idle CPU & smart upward-only hover.** Move up into the notch to open Brim — crossing sideways or dragging a window up to tile leaves Brim closed. Only one popover opens at a time, and a closed notch shows nothing, animates nothing and stops checking system stats, music and Dock badges until you open it (with automatic Low Power Mode throttling). Press **`⌥⇧T`** anytime from the keyboard.
-- **Pick a coordinated palette.** Under **Settings → Appearance**, try Tide, Iris or Daybreak. The editor and notch change together. Under **Settings → Notch**, choose the **Dials**, **Color Blocks** or **Classic** look.
+- **Pick a coordinated palette.** Under **Settings → Appearance**, try Tide, Iris or Daybreak. The editor and notch change together. Under **Settings → Notch**, choose the **Glass**, **Dials**, **Color Blocks** or **Classic** look.
 
 [Click any widget on the website for live demos](https://caylum-hudson.github.io/brim/#widgets) · [Compare the three palettes](https://caylum-hudson.github.io/brim/#palettes)
+
+## Make it Liquid Glass
+
+New in 0.25.0: the **Glass** look makes your notch look like Control Center. It’s clear glass, mostly black and white, with a little color where it means something. All your widgets work in it, and their pop-ups match.
+
+![The Glass look open below the camera: music, Do Not Disturb, contrast, sound, File Shelf, AirDrop and battery on clear glass, with notes showing through](docs/screenshots/brim-glass.png)
+
+- **Turn it on.** Choose **Settings → Notch → Look → Glass**.
+- **Clear or tinted.** The **Liquid Glass** slider under **Settings → Appearance** changes the notch, its pop-ups and the Brim window together. **Match macOS** follows your Mac’s own setting.
+- **Works best on macOS 26 or later.** Earlier versions show a simpler frosted panel.
 
 ## Open your study setup with one button
 
@@ -35,7 +45,7 @@ New Desktop uses Accessibility to control Mission Control. Window placement depe
 
 ## What belongs on your bar?
 
-**macOS 13 or later · Intel and Apple silicon · 59 native Swift widgets + Sessions · v0.24.0**
+**macOS 13 or later · Intel and Apple silicon · 59 native Swift widgets + Sessions · v0.25.0**
 
 Explore interactive descriptions and screen recordings for every widget on the [Brim website](https://caylum-hudson.github.io/brim/#widgets):
 
@@ -51,7 +61,7 @@ Explore interactive descriptions and screen recordings for every widget on the [
 
 ![Browse, with four starter setups and five widget packs](docs/screenshots/brim-browse.jpg)
 
-![Settings in Iris, with palettes, Liquid Glass and the notch looks](docs/screenshots/brim-settings.jpg)
+![Settings in Iris, with palettes, the Liquid Glass slider and the notch looks](docs/screenshots/brim-settings.jpg)
 
 ## Create your own shortcuts
 

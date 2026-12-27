@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.25.0 — Liquid Glass · 27 December 2026
+
+- **A new look: Glass.** Your notch can now look like Control Center: clear glass, mostly black and white, with a little color where it means something. Your screen shows through it, and every widget you already have works in it. Choose it under **Settings → Notch → Look**.
+- **Pop-ups match.** In **Glass**, every widget's pop-up is laid out like a Control Center panel.
+- **One Liquid Glass slider for everything.** Go from clear to tinted under **Settings → Appearance**. It changes the Glass look, its pop-ups and the Brim window together, or choose **Match macOS** to follow your Mac. It replaces the old on and off switch.
+- **See which music button you're on.** Previous, play and next light up under your pointer in the music pop-up, and on the notch too in **Glass**.
+- **Skip a song without losing the notch.** Music buttons never close it, even with **Close after a click** on.
+
+Your saved layouts carry over, and your notch keeps its look until you choose another.
+
+**Known limits:**
+- Brim isn't notarized by Apple yet, so macOS asks you to allow it the first time you open it, and asks for permissions again after an update.
+- On macOS 13 to 15, the Glass look uses a simpler frosted panel. That version hasn't been tested on a real Mac.
+- This version hasn't been tested on an Intel Mac, on a real Touch Bar Mac, or with a second display.
+- The videos on the website still show the old notch. New ones are on the way.
+
 ## 0.24.0 — Put anything anywhere · 26 December 2026
 
 - **A closed notch shows nothing.** The live strip that sat beside the camera is gone, along with the card that dropped from it. Your song, timer and Keep Awake are there when you open the notch.

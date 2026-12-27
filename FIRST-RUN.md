@@ -122,7 +122,7 @@ Open **Settings → Touch Bar** anytime to:
 - Turn on **Show notch widgets** on a Touch Bar Mac if you want to try the notch or use Brim on an external display.
 - **Upgrading from a Touch Bar Mac to a Notch Mac?** Use **Settings → Backup → Export** on your Touch Bar Mac, then **Import** on your new Notch MacBook. Every widget, Study/Work session, palette, custom shortcut, and per-app layout carries right over — and all Notch-only tools unlock in your notch.
 
-![Settings in Iris, with palettes, Liquid Glass and the notch looks](docs/screenshots/brim-settings.jpg)
+![Settings in Iris, with palettes, the Liquid Glass slider and the notch looks](docs/screenshots/brim-settings.jpg)
 
 ---
 
@@ -141,7 +141,7 @@ Open **Settings → Touch Bar** anytime to:
 ## Customize palettes, widget packs & per-app layouts
 
 - **Coordinated palettes:** Under **Settings → Appearance**, pick **Tide**, **Iris**, or **Daybreak** to color Studio and your notch together. Turn **Liquid Glass** off for solid panels.
-- **Notch looks:** Under **Settings → Notch**, pick **Dials**, **Color Blocks** or **Classic**. Dials and Color Blocks split the notch into three floating pieces, so you can see your screen between them.
+- **Notch looks:** Under **Settings → Notch**, pick **Glass**, **Dials**, **Color Blocks** or **Classic**. Glass looks like Control Center, and the **Liquid Glass** slider under **Settings → Appearance** makes it clearer or more tinted. Dials and Color Blocks split the notch into three floating pieces, so you can see your screen between them.
 - **Starter setups:** Click a setup in **Browse** to try it on your notch, then choose **Use** or **Keep Mine**.
 - **Browse all 59 widgets:** Scroll the drawer at the bottom of **Studio**, or drag it taller. Turn a pack off in **Browse** to hide its widgets there. Widgets already on your bar stay.
 - **Favorites & search:** Hover any widget in Studio and click the star to pin it first in its group, or press **`⌘F`** to filter widgets instantly.
