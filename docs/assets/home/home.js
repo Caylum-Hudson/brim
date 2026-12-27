@@ -76,7 +76,7 @@ host.onLayout=marks;marks();
 // On a phone the closer view scrolls sideways, so bring an opened pop-up into it.
 host.onPop=()=>{const st=$('stage'),c=document.querySelector('.pop.on');if(!c||!st.classList.contains('near')||innerWidth>900)return;const a=c.getBoundingClientRect();st.scrollBy({left:a.left+a.width/2-innerWidth/2,behavior:calm?'auto':'smooth'})};
 const mine=$('take'),bring=$('bring'),send=()=>{location.href=host.link()};
-$('mine').onclick=()=>mine.showModal();$('save').onclick=()=>host.download();$('send').onclick=send;
+$('mine').onclick=()=>{$('again').hidden=!host.again();mine.showModal()};$('save').onclick=()=>host.download();$('send').onclick=send;
 for(const d of [mine,bring])d.onclick=e=>{if(e.target===d||e.target.closest('[data-shut]'))d.close()};
 // Brim opens this page at #bring when someone chooses "Use my website notch". The notch they made is kept in this browser.
 const hand=()=>{if(location.hash!=='#bring')return;const has=host.changed();open(true);scrollTo(0,0);$('bring-h').textContent=has?'Here’s your notch.':'No notch here yet.';$('bring-p').textContent=has?'Send it to Brim and it’s ready to use.':'Make one on this page, then choose “Put this on my Mac.” If you made yours in another browser, open this page there.';$('give').hidden=!has;bring.querySelector('[data-shut]').textContent=has?'Change it first':'Make one';if(!bring.open)bring.showModal();history.replaceState(null,'',location.pathname)};
