@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.26.0 — Bring your website notch · 28 December 2026
+
+- **Make your notch on the website, then use it in Brim.** Try Brim [in your browser](https://caylum-hudson.github.io/brim/), set up the notch you want and choose **Put this on my Mac**. Your real notch shows it, and Brim asks before it changes anything. New here? Choose **Use my website notch** on Brim's first screen.
+- **Changed your mind?** **Not Now** leaves your notch as it was. After **Use It**, **Undo** brings your old layout back until your next change.
+- **Safe to open.** A notch from the website can't bring scripts, web links, pictures or its own keyboard shortcuts into Brim. Brim leaves them out and tells you how many.
+- **Backups remember your look.** An exported backup now includes **Glass**, **Dials**, **Color Blocks** or **Classic**. Import it and choose **Apply** to get that look back. Older backups leave your look alone.
+
+Your saved layouts carry over.
+
+**Known limits:**
+- Brim isn't notarized by Apple yet, so macOS asks you to allow it the first time you open it, and asks for permissions again after an update.
+- If you jump to another part of a song in Spotify or Music itself, Brim can take up to 15 seconds to catch up.
+- On macOS 13, a minimized Brim window can still use a little CPU.
+- On macOS 13 to 15, the Glass look uses a simpler frosted panel. That version hasn't been tested on a real Mac.
+- This version hasn't been tested on an Intel Mac, on a real Touch Bar Mac, or with a second display.
+
 ## 0.25.1 — 0% while closed · 28 December 2026
 
 - **0% CPU while the notch is closed.** Brim used to wake up every time you moved the mouse or pressed a key anywhere on your Mac. Now it only listens around the notch until you open it. On our test Mac it dropped from about 6% while moving the mouse to 0.04%. The Music widget no longer checks Spotify every few seconds, and Brim's window rests when you can't see it.

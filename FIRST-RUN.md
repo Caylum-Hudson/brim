@@ -37,7 +37,16 @@ If you choose a notch, pick a look next. Your real notch shows each one.
 
 ![Choosing between the Glass, Dials, Color Blocks and Classic looks](docs/screenshots/brim-look.jpg)
 
-To see these screens again, choose **Replay Tutorial** in **Tips**.
+### Use a notch you made on the website
+
+1. Install Brim and open it once.
+2. On [the website](https://caylum-hudson.github.io/brim/), use the same browser you made your notch in and choose **Put this on my Mac**. The **Use my website notch** link on Brim’s first screen takes you there too.
+3. Choose **Send to Brim**, and let your browser open Brim.
+4. Your notch shows it straight away. Choose **Use It** to keep it, or **Not Now** to leave things as they are.
+
+**Use It** replaces your current layout. Choose **Undo** before your next change to get the old one back. Your own scripts, web links, keyboard shortcuts and pictures don’t come across, and Brim tells you how many it left out.
+
+To see the welcome screens again, choose **Replay Tutorial** in **Tips**.
 
 ## Use your notch
 
@@ -162,7 +171,7 @@ This version hasn’t been tested on a real Touch Bar Mac, so expect rough edges
 
 ## Back up or move to another Mac
 
-Choose **Export** in **Settings → Backup**, then **Import** on the other Mac. It includes your layouts and colors, and works between Touch Bar and notch Macs. Starred widgets and hidden packs stay on the old Mac.
+Choose **Export** in **Settings → Backup**, then **Import** on the other Mac. It includes your layouts, colors and notch look, and works between Touch Bar and notch Macs. Starred widgets and hidden packs stay on the old Mac. Choose **Apply** after importing to keep the backup.
 
 ## Troubleshooting
 

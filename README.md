@@ -8,7 +8,7 @@
   <img src="docs/screenshots/brim-mac-light.jpg" alt="A MacBook with Brim open under the notch: music, sound, focus timer, weather, mirror, Dark Mode, battery, File Shelf and Clipboard">
 </picture>
 
-<p align="center"><strong>Free and open source · macOS 13 or later · v0.25.1</strong></p>
+<p align="center"><strong>Free and open source · macOS 13 or later · v0.26.0</strong></p>
 
 ## What it does
 
@@ -48,6 +48,7 @@ No notch? Brim can drop down from the top of your screen or float above the Dock
 
 - **Add widgets.** Click one in **Studio**, or drag it up to your real notch. Choose **Apply** to keep your changes.
 - **Start from a setup.** **Browse** has five ready-made ones.
+- **Make it on the website first.** [Try Brim in your browser](https://caylum-hudson.github.io/brim/), then choose **Put this on my Mac** to use that notch in Brim.
 - **Change the look.** Pick **Glass**, **Dials**, **Color Blocks** or **Classic** in **Settings → Notch**. Glass looks best on macOS 26 or later. Earlier versions show a simpler frosted panel.
 - **Give an app its own widgets.** Your notch switches when you open that app.
 - **Make your own button** from any [keyboard shortcut](FIRST-RUN.md#create-a-custom-shortcut-widget).
