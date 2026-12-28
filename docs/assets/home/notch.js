@@ -333,7 +333,12 @@ function paint() {
     if (slider) { const s = node.lastChild; s.setAttribute('aria-label', t.r.name); s.disabled = host.editing; if (+s.value !== t.r.value) s.value = t.r.value; }
     else { node.setAttribute('aria-label', name + (t.r.spoken ? ': ' + t.r.spoken : '')); if (t.r.kind === 'toggle') node.setAttribute('aria-pressed', !!t.r.on); else node.removeAttribute('aria-pressed'); }
   }
-  for (const [id, node] of nodes) if (!live.has(id)) { node.remove(); nodes.delete(id); }
+  for (const [id, node] of nodes) {
+    if (live.has(id)) continue;
+    // The one in your hand stays, out of sight: without it the page never hears the mouse let go.
+    if (carry?.own && id === carry.item.studioId) { node.className = 't away'; continue; }
+    node.remove(); nodes.delete(id);
+  }
   settle = 1; paintTray(); if (pop) place();
 }
 
@@ -353,15 +358,18 @@ function paintTray() {
 // ---- Clicks, drags and arrows on the widgets
 const toPoint = e => { const b = bar.getBoundingClientRect(), k = b.width / WIDE; return [(e.clientX - b.left) / k, (e.clientY - b.top) / k]; };
 const tell = event => host.frame?.contentWindow?.__brimNotchEvent?.(event);
+// On a Mac, clicking the notch leaves the keyboard with Brim's window, so Delete and the arrows work on the widget you clicked.
+const typing = () => host.frame?.contentWindow?.focus();
 function listen(node, id) {
   let from = null, moved = false;
   node.addEventListener('pointerdown', e => { if (!host.editing || e.button) return; from = toPoint(e); moved = false; node.setPointerCapture?.(e.pointerId); });
   node.addEventListener('pointermove', e => { if (!from) return; const p = toPoint(e); if (!moved && Math.hypot(p[0] - from[0], p[1] - from[1]) > 5) { moved = true; lift({item: copy(node.tile.item), name: called(node.tile.item, node.tile.r), own: true}); } if (moved) host.pointerAt(...p); });
-  const end = () => { if (!from) return; from = null; if (!moved) return; const c = carry, target = c?.target, away = pointer[1] > plan.bottom + 60; drop(); if (target) tell({type: 'move', studioId: id, target: {...target, alone: []}}); else if (away) tell({type: 'remove', studioId: id}); };
-  node.addEventListener('pointerup', end); node.addEventListener('pointercancel', () => { from = null; drop(); });
+  const end = () => { if (!from) return; from = null; if (!moved) return; typing(); const c = carry, target = c?.target, away = pointer[1] > plan.bottom + 60; drop(); if (target) tell({type: 'move', studioId: id, target: {...target, alone: []}}); else if (away) tell({type: 'remove', studioId: id}); };
+  node.addEventListener('pointerup', end);
+  for (const lost of ['pointercancel', 'lostpointercapture']) node.addEventListener(lost, () => { if (!from) return; from = null; if (moved) drop(); });
   node.addEventListener('click', e => {
     if (moved) { moved = false; e.preventDefault(); return; }
-    if (host.editing) { e.preventDefault(); host.selected = id; paint(); tell({type: 'pick', studioId: id, x: windowX(id)}); return; }
+    if (host.editing) { e.preventDefault(); if (e.detail) typing(); host.selected = id; paint(); tell({type: 'pick', studioId: id, x: windowX(id)}); return; }
     act(node, e);
   });
   node.addEventListener('dblclick', () => { if (host.editing) tell({type: 'edit', studioId: id, x: windowX(id)}); });
