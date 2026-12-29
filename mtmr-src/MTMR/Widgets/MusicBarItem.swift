@@ -235,7 +235,8 @@ enum PlayerLink {
 #else
     static var processID: (String) -> pid_t? = { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.processIdentifier }
 #endif
-    static var connect: (String) -> NSObject? = { SBApplication(bundleIdentifier: $0) }
+    /// By process, because asking by bundle identifier opens a player that has just been quit.
+    static var connect: (String, pid_t) -> NSObject? = { SBApplication(processIdentifier: $1) }
     private static var kept: [String: (pid: pid_t, object: NSObject)] = [:]
     private static let lock = NSLock()
 
@@ -264,7 +265,7 @@ enum PlayerLink {
             kept[bundleIdentifier] = nil
             return nil
         }
-        if kept[bundleIdentifier]?.pid != pid { kept[bundleIdentifier] = connect(bundleIdentifier).map { (pid, $0) } }
+        if kept[bundleIdentifier]?.pid != pid { kept[bundleIdentifier] = connect(bundleIdentifier, pid).map { (pid, $0) } }
         let object = kept[bundleIdentifier]?.object
         if let app = object as? SBApplication, !app.isRunning { return nil }
         return object

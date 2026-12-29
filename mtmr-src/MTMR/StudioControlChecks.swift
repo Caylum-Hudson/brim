@@ -2044,7 +2044,7 @@ enum StudioControlChecks {
         let player = CheckPlayer()
         var made: [String] = [], allowed = false
         PlayerLink.processID = { [spotify, "com.apple.Safari"].contains($0) ? 100 : nil }
-        PlayerLink.connect = { made.append($0); return $0 == spotify ? player : NSObject() }
+        PlayerLink.connect = { id, _ in made.append(id); return id == spotify ? player : NSObject() }
         PlayerLink.isAllowed = { _ in allowed }
         func settle() {
             PlayerLink.queue.sync {}
@@ -2084,6 +2084,7 @@ enum StudioControlChecks {
         let player = CheckPlayer()
         var running: [String: pid_t] = [spotify: 100]
         var made = 0
+        var connectedTo: [pid_t] = []
         defer {
             (PlayerLink.processID, PlayerLink.connect) = kept
             PlayerLink.forget(spotify)
@@ -2094,7 +2095,7 @@ enum StudioControlChecks {
         AppSettings.setSimulatorModeForSessionOnly("notch")
         PlayerLink.queue.sync {}
         PlayerLink.processID = { running[$0] }
-        PlayerLink.connect = { id in made += 1; return id == spotify ? player : NSObject() }
+        PlayerLink.connect = { id, pid in made += 1; connectedTo.append(pid); return id == spotify ? player : NSObject() }
         let center = NotificationCenter.default
         center.post(name: Notification.Name("StudioSimulatorDidOpen"), object: nil)
 
@@ -2119,6 +2120,7 @@ enum StudioControlChecks {
         check()
         precondition(player.asks == 1, "Asked \(player.asks) times in one check")
         precondition(made == 1, "\(made) scripting objects for one player")
+        precondition(connectedTo == [100], "It is reached by the process that is running: \(connectedTo)")
         precondition(item.notchReadout.detail == "Song · Band", item.notchReadout.detail ?? "none")
         precondition(item.pollsEvery == MusicBarItem.driftCheckInterval, "Playing: only the slow check, \(String(describing: item.pollsEvery))")
         player.asks = 0
@@ -2134,7 +2136,7 @@ enum StudioControlChecks {
         precondition(item.pollsEvery == MusicBarItem.driftCheckInterval, "A browser behind a playing Spotify isn't asked")
         running[spotify] = 101
         check()
-        precondition(made == 2, "A restarted player gets a new object: \(made)")
+        precondition(made == 2 && connectedTo == [100, 101], "A restarted player gets a new object, for its new process: \(connectedTo)")
         running[spotify] = nil
         check()
         precondition(item.pollsEvery == 5, "A browser tab says nothing, so it is asked")

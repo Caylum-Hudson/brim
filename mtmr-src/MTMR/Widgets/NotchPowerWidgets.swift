@@ -2326,6 +2326,7 @@ final class AppAudioMixerEngine {
         } else {
             let source = """
             on set_vol(v)
+                \(Self.stopUnlessRunning(bundleID))
                 tell application id "\(bundleID)" to set \(spec.prop) to v
             end set_vol
             """
@@ -2362,7 +2363,7 @@ final class AppAudioMixerEngine {
             }
         }
 
-        let ok = Self.runScript("tell application \"\(spec.appName)\" to set \(spec.prop) to \(scaled)")
+        let ok = Self.runScript("\(Self.stopUnlessRunning(bundleID))\ntell application \"\(spec.appName)\" to set \(spec.prop) to \(scaled)")
         if ok {
             volumeLock.lock()
             verifiedScriptableBundles.insert(bundleID)
@@ -2814,7 +2815,7 @@ final class AppAudioMixerEngine {
         if let existing = cachedGetterScripts[bundleID] {
             script = existing
         } else {
-            let compiled = NSAppleScript(source: "tell application id \"\(bundleID)\" to return \(spec.prop)")
+            let compiled = NSAppleScript(source: "\(Self.stopUnlessRunning(bundleID))\ntell application id \"\(bundleID)\" to return \(spec.prop)")
             var err: NSDictionary?
             if compiled?.compileAndReturnError(&err) == true {
                 cachedGetterScripts[bundleID] = compiled
@@ -2839,7 +2840,7 @@ final class AppAudioMixerEngine {
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        proc.arguments = ["-e", "tell application \"\(spec.appName)\" to return \(spec.prop)"]
+        proc.arguments = ["-e", Self.stopUnlessRunning(bundleID), "-e", "tell application \"\(spec.appName)\" to return \(spec.prop)"]
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = FileHandle.nullDevice
@@ -2855,6 +2856,11 @@ final class AppAudioMixerEngine {
             }
         } catch {}
         return nil
+    }
+
+    /// "tell application" opens a player that has been quit, so each script asks first. -600 is macOS's "not running".
+    private static func stopUnlessRunning(_ bundleID: String) -> String {
+        "if application id \"\(bundleID)\" is not running then error number -600"
     }
 
     @discardableResult
