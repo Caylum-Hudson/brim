@@ -4,8 +4,8 @@
 <p align="center"><a href="https://github.com/Caylum-Hudson/brim/releases/latest/download/Brim.dmg"><strong>Download for Mac</strong></a>　·　<a href="https://caylum-hudson.github.io/brim/">Try it on the website</a>　·　<a href="FIRST-RUN.md">Setup guide</a></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/brim-mac-dark.jpg">
-  <img src="docs/screenshots/brim-mac-light.jpg" alt="A MacBook with Brim open under the notch: music, sound, focus timer, weather, mirror, Dark Mode, battery, File Shelf and Clipboard">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/brim-notch-dark.jpg">
+  <img src="docs/screenshots/brim-notch-light.jpg" alt="A MacBook with Brim open under the notch: music, your next event, a focus timer, weather, Dark Mode, mirror, File Shelf, Keep Awake and Clipboard">
 </picture>
 
 <p align="center"><strong>Free and open source · macOS 13 or later · v0.26.0</strong></p>
@@ -13,7 +13,8 @@
 ## What it does
 
 - **Holds your files.** Drag a file up to the notch and **File Shelf** keeps it until you need it. It can also shrink images, merge PDFs, zip files and copy the text in a picture.
-- **Plays your music.** See the song from Spotify or Apple Music, skip it, and change the volume.
+- **Plays your music.** See what’s on in Spotify or Apple Music, and pause or skip it without opening the app.
+- **Keeps you on time.** See your next event, and start a focus timer with one click.
 - **Remembers what you copied.** **Clipboard** finds your last 100 copies. Pin the ones you use often.
 - **Sets up your work.** One click on **Study Mode** or **Work Mode** opens the apps and websites you chose.
 - **Gets out of the way.** A closed notch shows nothing and uses 0% CPU.
@@ -37,7 +38,7 @@ brew tap caylum-hudson/tap && brew install --cask brim
 ## Your first minute
 
 1. Choose **Mac with a notch**, then pick a look. Your real notch shows each one.
-2. Move your pointer up into the notch, or press <kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd>. You start with the **Everyday** widgets shown above.
+2. Move your pointer up into the notch, or press <kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd>. You start with the **Everyday** widgets. Swap them for any you like, such as the ones pictured above.
 3. Click **Weather** to set your city and **Music** to connect your player. Open **Clipboard** once to start saving what you copy.
 
 No notch? Brim can drop down from the top of your screen or float above the Dock.
