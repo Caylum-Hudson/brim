@@ -789,7 +789,7 @@ enum StudioControlChecks {
         }
         func types(_ items: [[String: Any]]) -> String { items.map { $0["type"] as! String }.joined(separator: ",") }
         let everyday = types(StartingLayout.everyday!), builtIn = types(StartingLayout.builtIn)
-        precondition(everyday == "pomodoro,weather,notchMirror,darkMode,battery,music,volume,notchFileShelf,notchClipboard", everyday)
+        precondition(everyday == "pomodoro,weather,notchMirror,darkMode,battery,music,notchFileShelf,notchClipboard", everyday)
         func shows(_ mac: FirstLookMac, _ expected: String) -> Bool {
             mac.run("""
                 return await until(() => (JSON.parse(localStorage.getItem('touchbar-studio-profiles'))?.default?.items ?? [])
@@ -1972,7 +1972,7 @@ enum StudioControlChecks {
             StartingLayout.hasTouchBar = touchBar
             for _ in 0..<2 {
                 let items = store("none-\(state.rawValue)").selectedItems(bundle: nil)!
-                precondition(everyday ? items.count == 9 && types(items).contains("notchMirror") : types(items) == builtIn,
+                precondition(everyday ? items.count == 8 && types(items).contains("notchMirror") : types(items) == builtIn,
                              "\(state.rawValue), Touch Bar \(touchBar): \(types(items))")
                 precondition((AppSchemeHandler.startingItems(store: store("none")) != nil) == (state != .updating))
             }
@@ -1999,7 +1999,7 @@ enum StudioControlChecks {
         precondition(fresh.weatherCity(slot: "weather:default:0") == "" && !FileManager.default.fileExists(atPath: fresh.file.path))
         try! fresh.setWeatherCity("Nelson", slot: "weather:default:0")
         let reopened = store("city")
-        precondition(reopened.weatherCity(slot: "weather:default:0") == "Nelson" && reopened.selectedItems(bundle: nil)!.count == 9)
+        precondition(reopened.weatherCity(slot: "weather:default:0") == "Nelson" && reopened.selectedItems(bundle: nil)!.count == 8)
         defaults.set(StartingLayout.updating.rawValue, forKey: StartingLayout.key)
         precondition((try? store("old-city").setWeatherCity("Nelson", slot: "weather:default:0")) == nil)
 

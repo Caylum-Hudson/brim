@@ -61,7 +61,6 @@ const BUILDERS = {
         createElement('notchMirror', { notchZone: 'leftWing', width: 88 }),
         createElement('notchFileShelf', { notchZone: 'leftWing', width: 168 }),
         createElement('music', { align: 'left', width: 152 }),
-        createElement('volume', { align: 'center', width: 44 }),
         createElement('darkMode', { align: 'center' }),
         createElement('weather', { align: 'center' }),
         createElement('pomodoro', { align: 'center' }),

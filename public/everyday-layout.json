@@ -36,12 +36,6 @@
     "notchZone": "leftWing"
   },
   {
-    "type": "volume",
-    "width": 44,
-    "align": "center",
-    "notchZone": "leftWing"
-  },
-  {
     "type": "notchFileShelf",
     "width": 168,
     "notchZone": "rightWing",

@@ -135,7 +135,7 @@ describe('buildStarterPresetItems', () => {
     const places = items => items.map(item => `${item.notchZone ?? 'middle'}:${item.type}`);
     assert.deepEqual(places(buildStarterPresetItems('everyday')), [
       'middle:pomodoro', 'middle:weather', 'middle:notchMirror', 'middle:darkMode', 'middle:battery',
-      'leftWing:music', 'leftWing:volume', 'rightWing:notchFileShelf', 'rightWing:notchClipboard',
+      'leftWing:music', 'rightWing:notchFileShelf', 'rightWing:notchClipboard',
     ]);
     assert.deepEqual(places(buildStarterPresetItems('everyday', {deviceMode: 'touchbar'})).map(place => place.split(':')[1]),
       ['escape', 'music', 'volume', 'darkMode', 'weather', 'pomodoro', 'battery']);
