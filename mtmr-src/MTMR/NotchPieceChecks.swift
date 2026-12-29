@@ -179,6 +179,62 @@ enum NotchPieceChecks {
                 .image(id: UUID(), thumbnail: NSImage(data: graph)!, data: graph, pasteboardType: .png, displayName: "Graph.png")]
     }
 
+    /// The open shelf with one large pile and two files, then with ten places scrolled part way.
+    static func renderShelfPiles(_ panel: StudioSimulator, shot: (String) -> Void) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-picture-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let colors: [[NSColor]] = [[.systemTeal, .systemYellow], [.systemIndigo, .systemPink], [.systemGreen, .systemBlue], [.systemOrange, .systemRed]]
+        let pictures = colors.map { pair -> Data in
+            let image = NSImage(size: NSSize(width: 160, height: 120), flipped: false) { NSGradient(colors: pair)?.draw(in: $0, angle: 50); return true }
+            return NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+        }
+        func files(_ folder: String, _ names: [String]) -> [NotchShelfItem] {
+            let directory = root.appendingPathComponent(folder)
+            try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return names.enumerated().map { number, name in
+                let url = directory.appendingPathComponent(name)
+                try! (name.hasSuffix(".png") ? pictures[number % pictures.count] : Data("Made-up notes".utf8)).write(to: url)
+                return .file(id: UUID(), url: url, icon: NSWorkspace.shared.icon(forFile: url.path), displayName: name)
+            }
+        }
+        let shelf = panel.pieces.trayShelf
+        // A pointer resting on the open shelf keeps it from closing while the pictures are taken.
+        panel.pointerLocation = { NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 60) }
+        panel.removeAllMonitors()
+        NotchShelfStore.shared.setItems([], from: panel)
+        defer { NotchShelfStore.shared.setItems([], from: panel) }
+        /// Draws once to ask for the previews, then again when they have arrived.
+        func show(_ name: String) {
+            panel.pieces.layoutTray()
+            settle(panel)
+            shelf.needsDisplay = true
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            shelf.needsDisplay = true
+            settle(panel)
+            shot(name)
+        }
+        shelf.addItems(files("Photos", (1...412).map { "IMG_\($0).png" }))
+        shelf.addItems(files("Desktop", ["Poster.png"]))
+        shelf.addItems(files("Documents", ["Notes.txt"]))
+        panel.openShelfTray()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        show("pile")
+
+        shelf.clearAll()
+        for name in ["Map.png", "Tickets.txt"] { shelf.addItems(files("Desktop", [name])) }
+        shelf.addItems(files("Holiday 2026", (1...1234).map { "DSC_\($0).png" }))
+        shelf.addItems(files("Desktop", ["Budget.txt"]))
+        shelf.addItems(files("Receipts", ["a.txt", "b.txt"]))
+        for name in ["Poster.png", "Quarterly report final.txt", "Cover.png", "Notes.txt"] { shelf.addItems(files("Documents", [name])) }
+        shelf.addItems(files("Screens", (1...40).map { "Screen \($0).png" }))
+        show("scrolled-end")
+        let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 150, wheel2: 0, wheel3: 0)!
+        shelf.scrollWheel(with: NSEvent(cgEvent: event)!)
+        shelf.forgetHover()
+        show("scrolled")
+        panel.collapseNotch(animated: false)
+    }
+
     private static func settle(_ panel: StudioSimulator) {
         let content = panel.contentView!
         content.layoutSubtreeIfNeeded()
@@ -255,6 +311,7 @@ enum NotchPieceChecks {
         checkHeight()
         checkPlacement()
         checkShelfResizes()
+        checkShelfPiles()
         checkMusic()
         checkShelfStaysOpen()
         checkGlass()
@@ -1387,11 +1444,11 @@ enum NotchPieceChecks {
             func shelfWidth() -> CGFloat { pieces.coveredFrames[0].width }
             func screenPoint(_ point: NSPoint) -> NSPoint { panel.convertPoint(toScreen: pieces.convert(point, to: nil)) }
             /// Nothing overlaps, everything is as wide as the files need, and clicks land where things are drawn.
-            func check(_ count: Int, _ when: String) {
+            func check(_ count: Int, _ when: String, files: Int? = nil) {
                 settle(panel)
                 let frames = pieces.coveredFrames, parts = shelf.trayParts
-                let look = "\(NotchLook.current.rawValue), \(count) files, \(when)"
-                precondition(shelf.items.count == count && !pieces.trayTicker.isRunning, "Settled: \(look)")
+                let look = "\(NotchLook.current.rawValue), \(count) places, \(when)"
+                precondition(shelf.items.count == files ?? count && shelf.placeCount == count && !pieces.trayTicker.isRunning, "Settled: \(look)")
                 precondition(frames[0].width == width(count) && shelf.bounds.width == NotchFileShelfView.trayWidth(count: count),
                              "The shelf is as wide as its files need: \(look): \(frames[0].width) for \(width(count))")
                 precondition(frames[1].minX == frames[0].maxX + NotchPieceLayout.pieceGap && frames[1].width == 92, "AirDrop follows: \(look)")
@@ -1441,7 +1498,9 @@ enum NotchPieceChecks {
                             precondition(shelfWidth() == width(count) && !pieces.trayTicker.isRunning, "With Reduce Motion it is there at once")
                         } else {
                             precondition(pieces.trayTicker.isRunning && shelfWidth() != width(count), "It moves there: from \(before) to \(width(count))")
-                            wait(0.8)
+                            // Low Power Mode draws fewer frames, so the slide takes a little longer.
+                            let limit = Date().addingTimeInterval(1.6)
+                            repeat { wait(0.1) } while pieces.trayTicker.isRunning && Date() < limit
                         }
                         check(count, reduced ? "at once" : "moved")
                     }
@@ -1478,17 +1537,17 @@ enum NotchPieceChecks {
             precondition(shelf.draggingEntered(drag) == .copy && shelf.prepareForDragOperation(drag) && shelf.performDragOperation(drag))
             shelf.draggingEnded(drag)
             wait(0.1)
-            check(6, "three dropped at once")
+            check(4, "three dropped at once", files: 6)
 
-            // The x, on the file it is drawn on.
-            let last = shelf.trayParts.files[5]
+            // The x, on the pile it is drawn on.
+            let last = shelf.trayParts.files[3]
             func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
                 NSEvent.mouseEvent(with: type, location: shelf.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             }
             let cross = NSPoint(x: last.maxX - 9, y: last.maxY - 9)
             shelf.mouseMoved(with: mouse(.mouseMoved, cross))
             shelf.mouseDown(with: mouse(.leftMouseDown, cross))
-            check(5, "one removed with its x")
+            check(3, "a pile removed with its x")
 
             // Made narrower under the pointer, it does not close: where it was still counts.
             let room = NSPoint(x: pieces.coveredFrames[0].minX + 6, y: pieces.coveredFrames[0].midY)
@@ -1510,6 +1569,185 @@ enum NotchPieceChecks {
             panel.collapseNotch(animated: false)
             wait(0.1)
             precondition(!pieces.trayTicker.isRunning)
+        }
+    }
+
+    /// Hundreds of files dropped together stay one pile, which comes back out in one drag.
+    private static func checkShelfPiles() {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("shelf-pile-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        func make(_ folder: String, _ count: Int) -> [URL] {
+            let directory = root.appendingPathComponent(folder)
+            try! files.createDirectory(at: directory, withIntermediateDirectories: true)
+            return (1...count).map { number in
+                let url = directory.appendingPathComponent("\(folder) \(number).txt")
+                try! Data("made up".utf8).write(to: url)
+                return url
+            }
+        }
+        let photos = make("Photos", 500), scans = make("Scans", 3), gone = make("Gone", 2)
+
+        withPanel { _ in
+            AppSettings.notchLook = NotchLook.glass.rawValue
+            let suite = "mtmr.selftest.piles.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = NotchShelfStore(defaults: defaults)
+            let frame = NSRect(x: 0, y: 0, width: NotchFileShelfView.trayWidth(count: 6), height: NotchPieceLayout.trayHeight - 10)
+            let shelf = NotchFileShelfView(frame: frame, store: store)
+            shelf.presentation = .tray
+            let bar = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 220, height: 30), store: store)
+            var changes = 0
+            shelf.onItemsDidChange = { _ in changes += 1 }
+
+            @discardableResult
+            func drop(_ urls: [URL]) -> TimeInterval {
+                let drag = Drag()
+                drag.draggingPasteboard.clearContents()
+                drag.draggingPasteboard.writeObjects(urls.map { $0 as NSURL })
+                let start = CFAbsoluteTimeGetCurrent()
+                precondition(shelf.performDragOperation(drag))
+                shelf.layoutSubtreeIfNeeded()
+                return CFAbsoluteTimeGetCurrent() - start
+            }
+            func paths(_ dragging: [NSDraggingItem]) -> [String] { dragging.compactMap { ($0.item as? NSURL)?.path } }
+            func choose(_ title: String, in menu: NSMenu) {
+                let entry = menu.item(withTitle: title)!
+                precondition(NSApp.sendAction(entry.action!, to: entry.target, from: entry))
+                shelf.layoutSubtreeIfNeeded()
+            }
+
+            let took = drop(photos)
+            print(String(format: "Shelf: 500 files dropped in %.3f s", took))
+            precondition(took < 1, "500 files took \(took) s")
+            precondition(shelf.items.count == 500 && shelf.debugPlaceNames == ["Photos"] && shelf.debugPlaceTitles == ["500 files from Photos"],
+                         "One place, named after the folder: \(shelf.debugPlaceTitles)")
+            precondition(bar.items.count == 500 && bar.placeCount == 1, "Other shelf views see the pile")
+            precondition(shelf.notchReadout.detail == "Photos 498.txt, Photos 499.txt, Photos 500.txt")
+            drop(scans)
+            precondition(shelf.debugPlaceNames == ["Photos", "Scans"], "A second drop is a second place")
+
+            var dragging = shelf.draggingItems(forPlace: 0, at: .zero)
+            precondition(paths(dragging) == photos.map(\.path), "Its own files in order, and none of the other drop's")
+            func hasPicture(_ item: NSDraggingItem) -> Bool { item.imageComponents?.contains { $0.contents != nil } == true }
+            precondition(hasPicture(dragging[0]) && !dragging.dropFirst().contains(where: hasPicture), "Only the first has a picture")
+            try! files.removeItem(at: photos[7])
+            dragging = shelf.draggingItems(forPlace: 0, at: .zero)
+            precondition(paths(dragging) == photos.map(\.path).filter { $0 != photos[7].path } && shelf.debugStatus == "1 file has moved",
+                         "A file that has moved is left out")
+            try! Data("made up".utf8).write(to: photos[7])
+            drop(gone)
+            gone.forEach { try! files.removeItem(at: $0) }
+            precondition(shelf.draggingItems(forPlace: 2, at: .zero).isEmpty && shelf.debugStatus == "2 files have moved", "With none left there is no drag")
+            choose("Remove All", in: shelf.pileMenu(forPlace: 2))
+
+            drop(scans)
+            precondition(shelf.items.count == 503 && shelf.debugPlaceNames == ["Photos", "Scans"], "Dropped again, nothing is doubled")
+            drop(photos)
+            precondition(shelf.items.count == 503 && shelf.debugPlaceNames == ["Scans", "Photos"], "And it becomes the newest")
+
+            // The x takes a whole pile off the shelf, and nothing off the disk.
+            func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: shelf.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                   eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            let second = shelf.trayParts.files[1]
+            let cross = NSPoint(x: second.maxX - 9, y: second.maxY - 9)
+            shelf.mouseMoved(with: mouse(.mouseMoved, cross))
+            precondition(shelf.toolTip == "500 files from Photos\nDrag to take them all out. Click for more.")
+            shelf.mouseDown(with: mouse(.leftMouseDown, cross))
+            precondition(shelf.debugPlaceNames == ["Scans"] && shelf.items.count == 3 && photos.allSatisfy { files.fileExists(atPath: $0.path) })
+
+            drop(photos)
+            let small = shelf.pileMenu(forPlace: 0)
+            precondition(small.items.map(\.title) == ["3 files from Scans", "Show in Finder", "Copy All", "AirDrop All", "Show Separately", "", "Remove All"]
+                         && !small.items[0].isEnabled)
+            precondition(shelf.pileMenu(forPlace: 1).item(withTitle: "Show Separately") == nil, "Only a small pile can be spread out")
+            let tools = shelf.buildSmartActionsMenu(focusedPlace: nil)
+            precondition(tools.items.prefix(2).map(\.title) == ["3 files from Scans", "500 files from Photos"] && tools.items.prefix(2).allSatisfy { $0.submenu != nil },
+                         "Each pile is in the tools menu")
+            let before = changes
+            choose("Show Separately", in: small)
+            precondition(shelf.items.count == 503 && shelf.placeCount == 4 && bar.placeCount == 4 && changes > before,
+                         "Spread out, each takes a place, here and on every other shelf view")
+
+            store.clearAfterDragOut = true
+            drop(scans)
+            precondition(shelf.debugPlaceNames == ["Photos", "Scans"])
+            _ = shelf.draggingItems(forPlace: 1, at: .zero)
+            shelf.finishDrag([])
+            precondition(shelf.items.count == 503, "A drag that lands nowhere clears nothing")
+            _ = shelf.draggingItems(forPlace: 1, at: .zero)
+            shelf.finishDrag(.copy)
+            precondition(shelf.debugPlaceNames == ["Photos"] && shelf.items.count == 500, "Only the pile that was dragged is cleared")
+            store.clearAfterDragOut = false
+
+            // Ten places scroll, and only what shows can be pointed at.
+            shelf.clearAll()
+            shelf.addItems((1...10).map { .text(id: UUID(), value: "Note \($0)", displayName: "Note \($0)") })
+            shelf.layoutSubtreeIfNeeded()
+            let room = shelf.trayView.room
+            precondition(room == 4 * 61 && shelf.trayView.scroll == room, "The newest is in view")
+            func wheel(_ amount: Int32, _ units: CGScrollEventUnit = .pixel, sideways: Bool = false) {
+                let event = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2, wheel1: sideways ? 0 : amount, wheel2: sideways ? amount : 0, wheel3: 0)!
+                shelf.scrollWheel(with: NSEvent(cgEvent: event)!)
+            }
+            func checkHits() {
+                let parts = shelf.trayParts, window = shelf.trayView.window
+                precondition(window.maxX <= parts.drop.minX, "Files never show over the box to drop on")
+                for (index, rect) in parts.files.enumerated() {
+                    let middle = NSPoint(x: rect.midX, y: rect.midY), seen = rect.intersection(window)
+                    precondition(shelf.trayFile(at: middle) == (window.contains(middle) ? index : nil), "Only what shows is hit: \(index)")
+                    if !seen.isEmpty { precondition(shelf.trayFile(at: NSPoint(x: seen.midX, y: seen.midY)) == index) }
+                }
+                for x in stride(from: parts.drop.minX, to: parts.drop.maxX, by: 4) {
+                    precondition(shelf.trayFile(at: NSPoint(x: x, y: parts.drop.midY)) == nil)
+                }
+            }
+            checkHits()
+            wheel(5000)
+            precondition(shelf.trayView.scroll == 0, "It stops at the oldest")
+            checkHits()
+            wheel(-90)
+            precondition(shelf.trayView.scroll == 90)
+            checkHits()
+            wheel(-5000, sideways: true)
+            precondition(shelf.trayView.scroll == room, "And at the newest, sideways too")
+            wheel(1, .line)
+            precondition(shelf.trayView.scroll == room - 61, "A wheel with notches goes a file at a time: \(shelf.trayView.scroll)")
+            wheel(-1, .line)
+            precondition(shelf.trayView.scroll == room)
+            checkHits()
+            (0..<3).forEach { _ in shelf.removeItem(at: 0) }
+            shelf.layoutSubtreeIfNeeded()
+            precondition(shelf.trayView.room == 61 && shelf.trayView.scroll == 61, "Still in range after files leave")
+            checkHits()
+            shelf.removeItem(at: 0)
+            shelf.layoutSubtreeIfNeeded()
+            wheel(5000)
+            precondition(shelf.trayView.room == 0 && shelf.trayView.scroll == 0, "Six or fewer do not scroll")
+
+            // The classic bar has a chip for a pile, and keeps the newest in view.
+            shelf.clearAll()
+            shelf.addItems((1...9).map { .text(id: UUID(), value: "Note \($0)", displayName: "Note \($0)") })
+            drop(photos)
+            bar.layoutSubtreeIfNeeded()
+            precondition(bar.placeCount == 10 && bar.debugOverflowBadgeRect != nil && bar.debugDisplayedItemNames.last == "Photos",
+                         "\(bar.debugDisplayedItemNames)")
+            precondition(bar.intrinsicContentSize.width < 320, "It grows no wider than six chips: \(bar.intrinsicContentSize.width)")
+
+            // Screenshots Brim adds are never a pile, and pasted images stop at twenty.
+            shelf.clearAll()
+            shelf.addItems((1...8).map { .file(id: UUID(), url: photos[$0], icon: NSImage(), displayName: "Shot \($0)") }, autoAdded: true)
+            precondition(shelf.debugPlaceNames == (3...8).map { "Shot \($0)" }, "\(shelf.debugPlaceNames)")
+            shelf.clearAll()
+            func image(_ number: Int) -> NotchShelfItem {
+                .image(id: UUID(), thumbnail: NSImage(), data: Data("image \(number)".utf8), pasteboardType: .png, displayName: "Image \(number)")
+            }
+            precondition(!shelf.addItems((1...25).map(image)) && shelf.items.count == NotchFileShelfView.maxPastedImages
+                         && shelf.items.last?.displayName == "Image 20" && shelf.debugStatus == "Shelf is full")
+            precondition(shelf.addItems([image(1)]) && shelf.items.count == 20 && shelf.items.last?.displayName == "Image 1", "One already held can come again")
         }
     }
 
@@ -1741,6 +1979,18 @@ enum NotchPieceChecks {
             }
         }
         renderCarrying(to: folder)
+        withPanel { panel in
+            AppSettings.notchLook = NotchLook.dials.rawValue
+            let scene = Self.scene("everyday")
+            defer { withExtendedLifetime(scene.retained) {} }
+            panel.setWingItems(left: scene.left, right: scene.right)
+            panel.show(scene.row, keepStrip: false)
+            panel.expandNotch(animated: false)
+            renderShelfPiles(panel) { name in
+                try! picture(of: panel, light: false).representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("shelf-dials-\(name).png"))
+            }
+        }
+        renderGlassShelf(to: folder)
         print("PASS: rendered the notch in pieces to \(path)")
     }
 }

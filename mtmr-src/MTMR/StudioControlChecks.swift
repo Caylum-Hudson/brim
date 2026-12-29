@@ -4807,7 +4807,7 @@ enum StudioControlChecks {
         precondition(!musicItem.isBordered, "MusicBarItem must stay borderless on physical Touch Bar")
         precondition(musicItem.view.fittingSize.width >= 40, "MusicBarItem must not collapse when no explicit width is configured")
 
-        // Notch File Shelf add/dedup/max-6 cap & ItemType.notchFileShelf.isNotchWidget
+        // Notch File Shelf add/dedup/limits & ItemType.notchFileShelf.isNotchWidget
         precondition(ItemType.notchFileShelf.isNotchWidget, "ItemType.notchFileShelf must be marked as a notch widget")
         let shelf = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30))
         var shelfChangeCount = 0
@@ -4818,24 +4818,31 @@ enum StudioControlChecks {
         ])
         precondition(shelf.items.count == 1 && shelfChangeCount == 1, "NotchFileShelfView must deduplicate matching items")
         shelf.addItems((1...8).map { .text(id: UUID(), value: "item-\($0)", displayName: "item-\($0)") })
-        precondition(shelf.items.count == NotchFileShelfView.maxItems && shelf.items.count == 6,
-                     "NotchFileShelfView must cap stored items at 6")
-        precondition(shelf.items.first?.displayName == "dup" && shelf.items.last?.displayName == "item-5",
-                     "A full shelf must keep the user's items and refuse new ones")
+        precondition(shelf.items.count == 9 && shelf.placeCount == 9, "Text is never piled, and more than six items fit")
 
         // Only screenshots Brim added itself make room, and items outlive the view that showed them.
         do {
             let store = NotchShelfStore(defaults: UserDefaults(suiteName: "mtmr.selftest.shelf.\(UUID().uuidString)")!)
             let first = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30), store: store)
             func text(_ name: String) -> NotchShelfItem { .text(id: UUID(), value: name, displayName: name) }
+            func names() -> [String] { first.items.map(\.displayName) }
             first.addItems([text("mine-1")])
-            first.addItems([text("auto")], autoAdded: true)
-            first.addItems((2...5).map { text("mine-\($0)") })
-            first.addItems([text("mine-6")])
-            let expected = (1...6).map { "mine-\($0)" }
-            precondition(first.items.map(\.displayName) == expected, "An auto-added screenshot must make room first")
-            precondition(!first.addItems([text("late")], autoAdded: true) && first.items.map(\.displayName) == expected,
-                         "An auto-added screenshot must never push out the user's items")
+            first.addItems((1...6).map { text("auto-\($0)") }, autoAdded: true)
+            first.addItems([text("auto-7")], autoAdded: true)
+            precondition(names() == ["mine-1"] + (2...7).map { "auto-\($0)" }, "Only the newest six screenshots stay: \(names())")
+            let mine = first.items[0].id
+            precondition(first.addItems([text("mine-1")], autoAdded: true) && first.items[0].id == mine && first.items.count == 7,
+                         "An auto-added screenshot never replaces the user's own copy")
+            // Full to the last place, the oldest screenshot makes room, but never the user's own.
+            first.addItems((2...(NotchFileShelfView.maxItems - 6)).map { text("mine-\($0)") })
+            precondition(NotchFileShelfView.maxItems == 5000 && first.items.count == 5000)
+            precondition(first.addItems([text("new")]) && first.items.count == 5000 && !names().contains("auto-2") && names().contains("auto-3"),
+                         "An auto-added screenshot must make room first")
+            first.addItems((1...5).map { text("newer-\($0)") })
+            let expected = names()
+            precondition(!expected.contains { $0.hasPrefix("auto") } && expected.first == "mine-1")
+            precondition(!first.addItems([text("late")]) && !first.addItems([text("late")], autoAdded: true) && names() == expected,
+                         "A full shelf must keep the user's items and refuse new ones")
             let rebuilt = NotchFileShelfView(frame: NSRect(x: 0, y: 0, width: 136, height: 30), store: store)
             precondition(rebuilt.items.map(\.displayName) == expected, "Shelf items must survive a layout change")
         }

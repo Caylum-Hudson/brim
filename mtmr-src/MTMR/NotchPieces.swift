@@ -1101,7 +1101,7 @@ final class NotchPiecesView: NSView {
 
     private var piecesTop: CGFloat { bounds.height - metrics.menuHeight - NotchPieceLayout.topGap(attached: metrics.hasCamera) }
 
-    private var trayWidth: CGFloat { NotchFileShelfView.trayWidth(count: trayShelf.items.count) + NotchPieceLayout.padding * 2 }
+    private var trayWidth: CGFloat { NotchFileShelfView.trayWidth(count: trayShelf.placeCount) + NotchPieceLayout.padding * 2 }
 
     func layoutTray() {
         traySlide = nil

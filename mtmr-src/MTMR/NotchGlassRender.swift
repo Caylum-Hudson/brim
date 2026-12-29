@@ -542,6 +542,48 @@ extension NotchPieceChecks {
         print("Glass pictures are in \(folder.path)")
     }
 
+    /// The shelf with piles on real glass, in a window that is never on a screen.
+    static func renderGlassShelf(to folder: URL) {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        StudioSimulator.renderShift = 9000
+        HiddenTestWindows.picturesOffScreen = true
+        defer {
+            StudioSimulator.renderShift = 0
+            HiddenTestWindows.picturesOffScreen = false
+        }
+        withPanel { panel in
+            panel.collectionBehavior = [.ignoresCycle]
+            panel.hasShadow = false
+            panel.appearance = NSAppearance(named: .darkAqua)
+            panel.pointerLocation = { NSPoint(x: -99999, y: -99999) }
+            AppSettings.notchLook = NotchLook.glass.rawValue
+            let scene = glassScene("everyday")
+            defer { withExtendedLifetime(scene) {} }
+            panel.setWingItems(left: scene.left, right: scene.right)
+            let views = scene.middle.compactMap(\.view)
+            let frames = views.indices.map { CGRect(x: CGFloat($0) * 90, y: 0, width: 84, height: 30) }
+            panel.show(StudioPositionedView(views: views, frames: frames, frameProvider: { _ in frames }), keepStrip: false)
+            panel.expandNotch(animated: false)
+            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 20)
+            NotchGlassStage.hide(panel)
+            panel.alphaValue = 1
+            let surface = panel.contentView!
+            let stand = CALayer()
+            stand.frame = surface.bounds
+            stand.contents = NotchGlassStage.backdrop(.color, surface.bounds.size, menuHeight: panel.pieces.metrics.menuHeight)
+            surface.layer?.insertSublayer(stand, at: 0)
+            defer { stand.removeFromSuperlayer() }
+            renderShelfPiles(panel) { name in
+                NotchGlassStage.hide(panel)
+                panel.alphaValue = 1
+                let image = NotchGlassStage.capture(panel)
+                let tall = panel.pieces.metrics.menuHeight + NotchPieceLayout.trayHeight + 86
+                NotchGlassStage.save(image.cropping(to: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: min(CGFloat(image.height), tall * 2)))!,
+                                     folder, "shelf-glass-\(name)")
+            }
+        }
+    }
+
     /// Real pop-ups, but only while the screen is locked and with their windows off every display.
     private static var screenIsLocked: Bool {
         (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
