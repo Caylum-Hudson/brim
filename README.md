@@ -38,8 +38,8 @@ brew tap caylum-hudson/tap && brew install --cask brim
 ## Your first minute
 
 1. Choose **Mac with a notch**, then pick a look. Your real notch shows each one.
-2. Move your pointer up into the notch, or press <kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd>. You start with the **Everyday** widgets. Swap them for any you like, such as the ones pictured above.
-3. Click **Weather** to set your city and **Music** to connect your player. Open **Clipboard** once to start saving what you copy.
+2. Move your pointer up into the notch, or press <kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd>. You start with the **Everyday** widgets pictured above, and can swap them for any you like.
+3. Click **Weather** to set your city, **Music** to connect your player and **Up Next** to connect your calendar. Open **Clipboard** once to start saving what you copy.
 
 No notch? Brim can drop down from the top of your screen or float above the Dock.
 

@@ -51,8 +51,8 @@ To see the welcome screens again, choose **Replay Tutorial** in **Tips**.
 ## Use your notch
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/brim-mac-dark.jpg">
-  <img src="docs/screenshots/brim-mac-light.jpg" alt="Brim open under the notch with the Everyday widgets">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/brim-notch-dark.jpg">
+  <img src="docs/screenshots/brim-notch-light.jpg" alt="Brim open under the notch with the Everyday widgets">
 </picture>
 
 - **Open it.** Move your pointer up into the notch, or press `⌥⇧T`. Moving across it sideways won’t open it.
@@ -63,6 +63,7 @@ You start with the **Everyday** widgets. A few need one click first:
 
 - **Weather:** click **Set city**. After that, click it for today’s forecast.
 - **Music:** click it to connect Spotify or Apple Music.
+- **Up Next:** click it to connect your calendar.
 - **Clipboard:** open it once. It saves nothing you copy until then.
 - **Mirror:** click it to turn on the camera.
 

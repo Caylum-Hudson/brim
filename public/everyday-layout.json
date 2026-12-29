@@ -1,9 +1,27 @@
 [
   {
+    "type": "music",
+    "width": 152,
+    "refreshInterval": 5,
+    "disableMarquee": false,
+    "notchZone": "leftWing",
+    "align": "center"
+  },
+  {
+    "type": "upnext",
+    "width": 148,
+    "from": 0,
+    "to": 12,
+    "maxToShow": 3,
+    "autoResize": false,
+    "notchZone": "leftWing",
+    "align": "center"
+  },
+  {
     "type": "pomodoro",
     "workTime": 1500,
     "restTime": 300,
-    "align": "left"
+    "align": "center"
   },
   {
     "type": "weather",
@@ -14,30 +32,24 @@
     "align": "center"
   },
   {
+    "type": "darkMode",
+    "width": 38,
+    "align": "center"
+  },
+  {
     "type": "notchMirror",
     "width": 88,
     "align": "center"
   },
   {
-    "type": "darkMode",
-    "width": 38,
-    "align": "right"
-  },
-  {
-    "type": "battery",
-    "align": "right"
-  },
-  {
-    "type": "music",
-    "width": 152,
-    "refreshInterval": 5,
-    "disableMarquee": false,
-    "align": "left",
-    "notchZone": "leftWing"
-  },
-  {
     "type": "notchFileShelf",
     "width": 168,
+    "notchZone": "rightWing",
+    "align": "center"
+  },
+  {
+    "type": "notchKeepAwake",
+    "width": 86,
     "notchZone": "rightWing",
     "align": "center"
   },

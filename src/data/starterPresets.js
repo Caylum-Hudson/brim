@@ -57,14 +57,16 @@ export const STARTER_PRESETS = [
 const BUILDERS = {
   everyday(includeNotch) {
     if (includeNotch) {
+      // The website opens with this one too.
       return [
-        createElement('notchMirror', { notchZone: 'leftWing', width: 88 }),
-        createElement('notchFileShelf', { notchZone: 'leftWing', width: 168 }),
-        createElement('music', { align: 'left', width: 152 }),
-        createElement('darkMode', { align: 'center' }),
-        createElement('weather', { align: 'center' }),
+        createElement('music', { notchZone: 'leftWing', width: 152 }),
+        createElement('upnext', { notchZone: 'leftWing', width: 148 }),
         createElement('pomodoro', { align: 'center' }),
-        createElement('battery', { notchZone: 'rightWing' }),
+        createElement('weather', { align: 'center' }),
+        createElement('darkMode', { align: 'center' }),
+        createElement('notchMirror', { align: 'center', width: 88 }),
+        createElement('notchFileShelf', { notchZone: 'rightWing', width: 168 }),
+        createElement('notchKeepAwake', { notchZone: 'rightWing', width: 86 }),
         createElement('notchClipboard', { notchZone: 'rightWing', width: 88 }),
       ];
     }
@@ -193,8 +195,8 @@ export function buildStarterPresetItems(
   const includeNotch = deviceMode === 'notch' && showNotchFeatures;
   const builder = BUILDERS[presetId] || BUILDERS.minimalist;
   const items = builder(includeNotch);
-  // The same sections a widget snaps into when it is dragged to the notch.
-  return includeNotch ? sortByType(items) : items;
+  // The same sections a widget snaps into when it is dragged to the notch. Everyday is arranged by hand.
+  return includeNotch && builder !== BUILDERS.everyday ? sortByType(items) : items;
 }
 
 function previewEntryForItem(item) {

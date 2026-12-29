@@ -131,11 +131,12 @@ describe('buildStarterPresetItems', () => {
     });
   }
 
-  it('Everyday has the widgets asked for, in the sections sorting gives them', () => {
+  it('Everyday has the widgets asked for, where the website shows them', () => {
     const places = items => items.map(item => `${item.notchZone ?? 'middle'}:${item.type}`);
     assert.deepEqual(places(buildStarterPresetItems('everyday')), [
-      'middle:pomodoro', 'middle:weather', 'middle:notchMirror', 'middle:darkMode', 'middle:battery',
-      'leftWing:music', 'rightWing:notchFileShelf', 'rightWing:notchClipboard',
+      'leftWing:music', 'leftWing:upnext',
+      'middle:pomodoro', 'middle:weather', 'middle:darkMode', 'middle:notchMirror',
+      'rightWing:notchFileShelf', 'rightWing:notchKeepAwake', 'rightWing:notchClipboard',
     ]);
     assert.deepEqual(places(buildStarterPresetItems('everyday', {deviceMode: 'touchbar'})).map(place => place.split(':')[1]),
       ['escape', 'music', 'volume', 'darkMode', 'weather', 'pomodoro', 'battery']);

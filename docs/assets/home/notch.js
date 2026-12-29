@@ -2,7 +2,7 @@
    and NotchPieces.swift). One unit is one point on the Mac's screen, 1352 x 878. It draws any layout
    in any look, runs the widgets, and answers Brim's editor in docs/try as the Mac would. */
 (() => {
-const {flat, glass: glyphs, names, setups: starters, palettes} = window.BRIM, FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",system-ui,sans-serif';
+const {flat, glass: glyphs, names, setups, palettes} = window.BRIM, FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",system-ui,sans-serif';
 const WIDE = 1352, MID = 676, CAMERA = 165.4, ROOM = 1300;
 const LOOKS = {glass: 'Glass', dials: 'Dials', blocks: 'Color Blocks', classic: 'Classic'};
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), copy = value => JSON.parse(JSON.stringify(value));
@@ -285,14 +285,7 @@ function classic(list) {
 const host = {isOpen: false, tray: false, editing: false, selected: null, carrying: false, look: 'glass'};
 const stored = read('brim-try', null);
 const withIds = items => items.map((item, i) => ({...item, studioId: item.studioId || `w${i}-${item.type}`}));
-// The notch this page opens with. It leaves out what a Mac already has a key or a menu bar icon for, such as volume and battery.
-const from = (id, type, place) => { const {notchZone, ...item} = starters.find(s => s.id === id).items.find(i => i.type === type); return {...item, align: 'center', ...place}; };
-const LEFT = {notchZone: 'leftWing'}, RIGHT = {notchZone: 'rightWing'};
-const setups = [{id: 'favorites', name: 'Favorites', items: [
-  from('everyday', 'music', LEFT), from('calls', 'upnext', LEFT),
-  from('everyday', 'pomodoro'), from('everyday', 'weather'), from('everyday', 'darkMode'), from('everyday', 'notchMirror'),
-  from('everyday', 'notchFileShelf', RIGHT), from('student', 'notchKeepAwake', RIGHT), from('everyday', 'notchClipboard', RIGHT),
-]}, ...starters.filter(s => s.id !== 'everyday')];
+// The page opens with Everyday, the notch the app starts everyone on.
 const starting = () => copy(setups[0].items);
 let workspace = stored?.workspace || null, layout = withIds(workspace?.profiles?.default?.items || starting()), draft = null, draftRow = false, group = null, carry = null, plan = null, pop = null, pointer = [0, 0], changed = !!workspace, settle = 0;
 host.look = LOOKS[stored?.look] ? stored.look : 'glass';
