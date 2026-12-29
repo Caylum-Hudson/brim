@@ -2,7 +2,8 @@ import Cocoa
 import Darwin
 
 #if STUDIO_SELF_TEST
-/// Checks open real windows. Nobody should see them flash up while Brim is being built.
+/// Checks open real windows. Nobody should see them flash up while Brim is being built, nor hear
+/// them, feel them on the trackpad or lose the keyboard to them.
 enum HiddenTestWindows {
     /// Real glass is only composited in a window that can be seen, so while glass pictures are
     /// taken, a window that is on no screen at all keeps the opacity it asks for.
@@ -18,7 +19,40 @@ enum HiddenTestWindows {
         ] {
             method_exchangeImplementations(class_getInstanceMethod(NSWindow.self, original)!, class_getInstanceMethod(NSWindow.self, replacement)!)
         }
+        keepToThemselves()
     }
+
+    private static func keepToThemselves() {
+        func replace(_ type: AnyClass, _ selector: Selector, with block: Any) {
+            guard let method = class_getInstanceMethod(type, selector) else { return }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        }
+        // The keyboard stays with whatever is really in front.
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let stay: @convention(block) (NSApplication, Int) -> Bool = { _, _ in true }
+        replace(NSApplication.self, #selector(NSApplication.setActivationPolicy(_:)), with: stay)
+        let ignoreFlag: @convention(block) (NSApplication, Bool) -> Void = { _, _ in }
+        replace(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:)), with: ignoreFlag)
+        let ignore: @convention(block) (AnyObject) -> Void = { _ in }
+        replace(NSApplication.self, NSSelectorFromString("activate"), with: ignore)
+        replace(NSWindow.self, #selector(NSWindow.makeKey), with: ignore)
+        // AppKit's own alert sound, for a key nothing takes.
+        let ignoreKey: @convention(block) (NSResponder, Selector) -> Void = { _, _ in }
+        replace(NSResponder.self, #selector(NSResponder.noResponder(for:)), with: ignoreKey)
+        // Taps on the trackpad.
+        let performer = NoHaptics()
+        let silent: @convention(block) (AnyObject) -> AnyObject = { _ in performer }
+        replace(object_getClass(NSHapticFeedbackManager.self)!, #selector(getter: NSHapticFeedbackManager.defaultPerformer), with: silent)
+    }
+}
+
+/// Every beep in Brim comes here instead of to the speakers.
+extension NSSound {
+    static func beep() {}
+}
+
+private final class NoHaptics: NSObject, NSHapticFeedbackPerformer {
+    func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern, performanceTime: NSHapticFeedbackManager.PerformanceTime) {}
 }
 
 private extension NSWindow {
@@ -29,7 +63,7 @@ private extension NSWindow {
     @objc func checks_order(_ place: OrderingMode, relativeTo other: Int) { alphaValue = 0; checks_order(place, relativeTo: other) }
     @objc func checks_orderFront(_ sender: Any?) { alphaValue = 0; checks_orderFront(sender) }
     @objc func checks_orderFrontRegardless() { alphaValue = 0; checks_orderFrontRegardless() }
-    @objc func checks_makeKeyAndOrderFront(_ sender: Any?) { alphaValue = 0; checks_makeKeyAndOrderFront(sender) }
+    @objc func checks_makeKeyAndOrderFront(_ sender: Any?) { alphaValue = 0; orderFront(sender) }
 }
 #endif
 

@@ -68,6 +68,10 @@ class HapticFeedback {
     // MARK: - Tap action
 
     private func getActuatorIfPosible() -> CFTypeRef? {
+#if STUDIO_SELF_TEST
+        // Checks never tap the real trackpad.
+        return nil
+#else
         guard AppSettings.hapticFeedbackState else { return nil }
         guard let actuatorRef = self.actuatorRef else {
             print("guard actuatorRef == nil (no haptic device found?)")
@@ -81,6 +85,7 @@ class HapticFeedback {
         }
 
         return actuatorRef
+#endif
     }
 
     func tap(type: HapticType) {
