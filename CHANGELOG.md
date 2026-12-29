@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.27.0 — Piles on File Shelf · 30 December 2026
+
+- **Drop in as many files as you like.** File Shelf used to hold six files. Now it holds up to 5,000, and the open shelf scrolls sideways when it fills up.
+- **Files you drop together stay together.** They make one pile on the shelf, so you can drag them all back out in one go.
+- **Open a pile to take out just a few.** Click it to see every file, then drag out one or select several. Right-click a pile to show it in Finder, or to copy or AirDrop everything in it.
+- **Spotify and Music stay closed when you quit them.** Brim could open Spotify again right after you quit it. That's fixed, and Music gets the same fix.
+- **A simpler starting notch.** **Everyday** no longer has a volume slider, since your keyboard already has volume keys. You can still add **Volume** from Studio. The Touch Bar version keeps it.
+
+Layouts you've saved carry over. If you've never changed the notch Brim started you with, the volume slider goes away when you update.
+
+**Known limits:**
+- Brim isn't notarized by Apple yet, so macOS asks you to allow it the first time you open it, and asks for permissions again after an update.
+- If you jump to another part of a song in Spotify or Music itself, Brim can take up to 15 seconds to catch up.
+- On macOS 13, a minimized Brim window can still use a little CPU.
+- On macOS 13 to 15, the Glass look uses a simpler frosted panel. That version hasn't been tested on a real Mac.
+- This version hasn't been tested on an Intel Mac, on a real Touch Bar Mac, or with a second display.
+
 ## 0.26.0 — Bring your website notch · 28 December 2026
 
 - **Make your notch on the website, then use it in Brim.** Try Brim [in your browser](https://caylum-hudson.github.io/brim/), set up the notch you want and choose **Put this on my Mac**. Your real notch shows it, and Brim asks before it changes anything. New here? Choose **Use my website notch** on Brim's first screen.

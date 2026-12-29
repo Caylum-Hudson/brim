@@ -57,7 +57,7 @@ To see the welcome screens again, choose **Replay Tutorial** in **Tips**.
 
 - **Open it.** Move your pointer up into the notch, or press `⌥⇧T`. Moving across it sideways won’t open it.
 - **Close it.** Move away, or press `Esc`. The first press closes a pop-up and the next closes the notch.
-- **Hold a file.** Drag it up to the notch and drop it on **File Shelf**.
+- **Hold files.** Drag one or many up to the notch and drop them on **File Shelf**. Files you drop together make a pile. Drag the pile to take them all out, or click it to pick just a few.
 
 You start with the **Everyday** widgets. A few need one click first:
 

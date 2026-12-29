@@ -8,11 +8,11 @@
   <img src="docs/screenshots/brim-notch-light.jpg" alt="A MacBook with Brim open under the notch: music, your next event, a focus timer, weather, Dark Mode, mirror, File Shelf, Keep Awake and Clipboard">
 </picture>
 
-<p align="center"><strong>Free and open source · macOS 13 or later · v0.26.0</strong></p>
+<p align="center"><strong>Free and open source · macOS 13 or later · v0.27.0</strong></p>
 
 ## What it does
 
-- **Holds your files.** Drag a file up to the notch and **File Shelf** keeps it until you need it. It can also shrink images, merge PDFs, zip files and copy the text in a picture.
+- **Holds your files.** Drag a file up to the notch and **File Shelf** keeps it until you need it. Files you drop together stay in one pile, so they come back out in one drag. It can also shrink images, merge PDFs, zip files and copy the text in a picture.
 - **Plays your music.** See what’s on in Spotify or Apple Music, and pause or skip it without opening the app.
 - **Keeps you on time.** See your next event, and start a focus timer with one click.
 - **Remembers what you copied.** **Clipboard** finds your last 100 copies. Pin the ones you use often.
