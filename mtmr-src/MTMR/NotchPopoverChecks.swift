@@ -646,7 +646,7 @@ enum NotchPopoverChecks {
     }
 
     /// Lays the pop-up out at its real size in a window that is never put on screen.
-    private static func draw(_ controller: NSViewController) -> (NSBitmapImageRep, NSSize) {
+    static func draw(_ controller: NSViewController) -> (NSBitmapImageRep, NSSize) {
         _ = controller.view
         let size = contentSize(controller)
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)

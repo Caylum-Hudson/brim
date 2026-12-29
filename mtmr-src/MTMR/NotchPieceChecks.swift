@@ -180,7 +180,7 @@ enum NotchPieceChecks {
     }
 
     /// The open shelf with one large pile and two files, then with ten places scrolled part way.
-    static func renderShelfPiles(_ panel: StudioSimulator, shot: (String) -> Void) {
+    static func renderShelfPiles(_ panel: StudioSimulator, pop: (NSViewController, String) -> Void, shot: (String) -> Void) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-picture-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let colors: [[NSColor]] = [[.systemTeal, .systemYellow], [.systemIndigo, .systemPink], [.systemGreen, .systemBlue], [.systemOrange, .systemRed]]
@@ -213,12 +213,28 @@ enum NotchPieceChecks {
             settle(panel)
             shot(name)
         }
-        shelf.addItems(files("Photos", (1...412).map { "IMG_\($0).png" }))
+        /// The pile's grid, with some files selected once their pictures have had time to arrive.
+        func open(_ name: String, selected: [Int]) {
+            guard let pile = shelf.items.first.flatMap({ NotchShelfStore.shared.piles[$0.id] }) else { return }
+            let grid = shelf.makePileGrid(pile)
+            let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: grid.view.frame.size), styleMask: [.borderless],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView!.addSubview(grid.view)
+            window.contentView!.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            grid.checkGrid.selectionIndexPaths = Set(selected.map { IndexPath(item: $0, section: 0) })
+            grid.view.removeFromSuperview()
+            pop(grid, name)
+        }
+        let long = [2: "Sunrise over the harbour from the ridge.png", 7: "Group photo at the field station, final edit.png", 9: "Screenshot 2026-12-24 at 10.24.51 am.png"]
+        shelf.addItems(files("Photos", (1...412).map { long[$0] ?? "IMG_\($0).png" }))
         shelf.addItems(files("Desktop", ["Poster.png"]))
         shelf.addItems(files("Documents", ["Notes.txt"]))
         panel.openShelfTray()
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         show("pile")
+        open("grid", selected: [1, 2, 7])
 
         shelf.clearAll()
         for name in ["Map.png", "Tickets.txt"] { shelf.addItems(files("Desktop", [name])) }
@@ -232,6 +248,9 @@ enum NotchPieceChecks {
         shelf.scrollWheel(with: NSEvent(cgEvent: event)!)
         shelf.forgetHover()
         show("scrolled")
+        shelf.clearAll()
+        shelf.addItems(files("Scans", ["Scan 1.png", "Scan 2.png", "Lab results, page three.txt"]))
+        open("grid-small", selected: [])
         panel.collapseNotch(animated: false)
     }
 
@@ -312,6 +331,7 @@ enum NotchPieceChecks {
         checkPlacement()
         checkShelfResizes()
         checkShelfPiles()
+        checkShelfPileGrid()
         checkMusic()
         checkShelfStaysOpen()
         checkGlass()
@@ -1655,13 +1675,13 @@ enum NotchPieceChecks {
             let second = shelf.trayParts.files[1]
             let cross = NSPoint(x: second.maxX - 9, y: second.maxY - 9)
             shelf.mouseMoved(with: mouse(.mouseMoved, cross))
-            precondition(shelf.toolTip == "500 files from Photos\nDrag to take them all out. Click for more.")
+            precondition(shelf.toolTip == "500 files from Photos\nDrag to take them all out. Click to open.")
             shelf.mouseDown(with: mouse(.leftMouseDown, cross))
             precondition(shelf.debugPlaceNames == ["Scans"] && shelf.items.count == 3 && photos.allSatisfy { files.fileExists(atPath: $0.path) })
 
             drop(photos)
             let small = shelf.pileMenu(forPlace: 0)
-            precondition(small.items.map(\.title) == ["3 files from Scans", "Show in Finder", "Copy All", "AirDrop All", "Show Separately", "", "Remove All"]
+            precondition(small.items.map(\.title) == ["3 files from Scans", "Open", "Show in Finder", "Copy All", "AirDrop All", "Show Separately", "", "Remove All"]
                          && !small.items[0].isEnabled)
             precondition(shelf.pileMenu(forPlace: 1).item(withTitle: "Show Separately") == nil, "Only a small pile can be spread out")
             let tools = shelf.buildSmartActionsMenu(focusedPlace: nil)
@@ -1748,6 +1768,165 @@ enum NotchPieceChecks {
             precondition(!shelf.addItems((1...25).map(image)) && shelf.items.count == NotchFileShelfView.maxPastedImages
                          && shelf.items.last?.displayName == "Image 20" && shelf.debugStatus == "Shelf is full")
             precondition(shelf.addItems([image(1)]) && shelf.items.count == 20 && shelf.items.last?.displayName == "Image 1", "One already held can come again")
+        }
+    }
+
+    /// A pile opens as a grid, to take single files out of. No pop-up is shown and nothing is really dragged.
+    private static func checkShelfPileGrid() {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("shelf-grid-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        func make(_ folder: String, _ count: Int) -> [URL] {
+            let directory = root.appendingPathComponent(folder)
+            try! files.createDirectory(at: directory, withIntermediateDirectories: true)
+            return (1...count).map { number in
+                let url = directory.appendingPathComponent("\(folder) \(number).txt")
+                try! Data("made up".utf8).write(to: url)
+                return url
+            }
+        }
+        let photos = make("Photos", 500), scans = make("Scans", 3)
+
+        withPanel { _ in
+            AppSettings.notchLook = NotchLook.glass.rawValue
+            let suite = "mtmr.selftest.grid.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = NotchShelfStore(defaults: defaults)
+            let frame = NSRect(x: 0, y: 0, width: NotchFileShelfView.trayWidth(count: 6), height: NotchPieceLayout.trayHeight - 10)
+            let shelf = NotchFileShelfView(frame: frame, store: store)
+            shelf.presentation = .tray
+            func drop(_ urls: [URL]) -> UUID {
+                shelf.addItems(urls.map { .file(id: UUID(), url: $0, icon: NSImage(), displayName: $0.lastPathComponent) })
+                return store.piles[shelf.items.last!.id]!
+            }
+            func path(_ item: Int) -> IndexPath { IndexPath(item: item, section: 0) }
+
+            let pile = drop(photos)
+            shelf.layoutSubtreeIfNeeded()
+            let start = CFAbsoluteTimeGetCurrent()
+            let grid = shelf.makePileGrid(pile)
+            let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: grid.view.frame.size), styleMask: [.borderless],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView!.addSubview(grid.view)
+            window.contentView!.layoutSubtreeIfNeeded()
+            let took = CFAbsoluteTimeGetCurrent() - start
+            let view = grid.checkGrid, scroll = view.enclosingScrollView!
+            print(String(format: "Shelf: a 500-file pile opened in %.3f s with %d cells", took, view.visibleItems().count))
+            precondition(took < 0.5, "It took \(took) s")
+            precondition(view.numberOfItems(inSection: 0) == 500 && (15...30).contains(view.visibleItems().count) && view.subviews.count <= 40,
+                         "Only the cells on screen are made: \(view.visibleItems().count), \(view.subviews.count)")
+            func labels(_ root: NSView) -> [String] { ((root as? NSTextField).map { [$0.stringValue] } ?? []) + root.subviews.flatMap(labels) }
+            func titled(_ title: String) -> Bool { labels(grid.view).contains(title) }
+            precondition(titled("500 files from Photos") && grid.view.frame.width == NotchPopoverStyle.listWidth, "\(labels(grid.view).prefix(1))")
+            let columns = Set(view.visibleItems().map { $0.view.frame.minX })
+            precondition(columns.count == 4 && scroll.frame.height < 3.8 * 84, "Four to a row, three and a half rows: \(columns.count) \(scroll.frame.height)")
+            // With a mouse, macOS can give the scroll bar room of its own.
+            scroll.scrollerStyle = .legacy
+            window.contentView!.layoutSubtreeIfNeeded()
+            let narrower = Set(view.visibleItems().map { $0.view.frame.minX })
+            precondition(scroll.contentSize.width < scroll.frame.width && narrower.count == 4, "Still four beside a scroll bar: \(narrower.sorted()) in \(scroll.contentSize.width)")
+            scroll.scrollerStyle = .overlay
+            window.contentView!.layoutSubtreeIfNeeded()
+            precondition(view.acceptsFirstMouse(for: nil) && view.visibleItems().allSatisfy { $0.view.acceptsFirstMouse(for: nil) })
+
+            func written(_ paths: [IndexPath]) -> [String] {
+                paths.compactMap { (grid.collectionView(view, pasteboardWriterForItemAt: $0) as? NSURL)?.path }
+            }
+            func paths(_ urls: [URL]) -> [String] { urls.map(\.path) }
+            precondition(written([path(3)]) == paths([photos[3]]), "A cell carries its own file")
+            view.selectionIndexPaths = [path(3), path(8)]
+            precondition(written(view.selectionIndexPaths.sorted()) == paths([photos[3], photos[8]]), "Two selected carry those two")
+
+            // Scrolled part way, one file is dragged out to be cleared.
+            store.clearAfterDragOut = true
+            view.selectionIndexPaths = []
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 840))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            window.contentView!.layoutSubtreeIfNeeded()
+            grid.startDrag([path(52)])
+            grid.endDrag([])
+            precondition(shelf.items.count == 500, "A drag that lands nowhere clears nothing")
+            grid.startDrag([path(52)])
+            grid.endDrag(.copy)
+            window.contentView!.layoutSubtreeIfNeeded()
+            precondition(shelf.items.count == 499 && shelf.items.allSatisfy { store.piles[$0.id] == pile } && !grid.files.contains { $0.fileURL == photos[52] },
+                         "Only the file that was dragged leaves, and the rest stay one pile")
+            precondition(view.numberOfItems(inSection: 0) == 499 && titled("499 files from Photos") && scroll.contentView.bounds.minY == 840,
+                         "The grid keeps up and stays where it was: \(scroll.contentView.bounds.minY)")
+            store.clearAfterDragOut = false
+
+            // A file that has moved is left behind.
+            try! files.removeItem(at: photos[10])
+            precondition(written([path(9), path(10), path(11)]) == paths([photos[9], photos[11]]))
+            let press = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            precondition(grid.collectionView(view, canDragItemsAt: [path(9), path(10)], with: press) && shelf.debugStatus == "1 file has moved")
+            store.clearAfterDragOut = true
+            grid.startDrag([path(9), path(10)])
+            grid.endDrag(.copy)
+            precondition(shelf.items.count == 498 && grid.files.contains { $0.fileURL == photos[10] }, "The one that moved is not cleared as dragged")
+            store.clearAfterDragOut = false
+
+            // A right click acts on the selection if it is in it.
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            window.contentView!.layoutSubtreeIfNeeded()
+            func rightClick(_ item: Int) -> [String] {
+                let cell = view.layoutAttributesForItem(at: path(item))!.frame
+                let event = NSEvent.mouseEvent(with: .rightMouseDown, location: view.convert(NSPoint(x: cell.midX, y: cell.midY), to: nil), modifierFlags: [],
+                                               timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                return view.menu(for: event)?.items.map(\.title) ?? []
+            }
+            view.selectionIndexPaths = [path(0), path(1)]
+            precondition(rightClick(1) == ["Show in Finder", "Copy", "", "Remove from Shelf"] && view.selectionIndexPaths == [path(0), path(1)])
+            precondition(rightClick(2) == ["Open Preview", "Show in Finder", "Copy", "", "Remove from Shelf"] && view.selectionIndexPaths == [path(2)])
+
+            // Removing the selection, by the Delete key, never touches the disk.
+            view.selectionIndexPaths = [path(0), path(1)]
+            let gone = [grid.files[0], grid.files[1]].compactMap(\.fileURL)
+            view.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}", isARepeat: false, keyCode: 51)!)
+            precondition(shelf.items.count == 496 && gone.count == 2 && !grid.files.contains { gone.contains($0.fileURL!) }
+                         && gone.allSatisfy { files.fileExists(atPath: $0.path) } && view.selectionIndexPaths.isEmpty)
+            view.selectionIndexPaths = [path(5)]
+            let kept = grid.files[5].id
+            shelf.removeItems([grid.files[0].id])
+            precondition(view.selectionIndexPaths == [path(4)] && grid.files[4].id == kept, "What is selected stays selected")
+
+            // Scrolled through quickly, the cells on screen still get their pictures.
+            let end = view.collectionViewLayout!.collectionViewContentSize.height - scroll.contentView.bounds.height
+            for y in stride(from: 0, through: end, by: 170) + [end] {
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                window.contentView!.layoutSubtreeIfNeeded()
+                wait(0.002)
+            }
+            func pictured() -> Bool { view.visibleItems().allSatisfy { ($0 as! NotchShelfPileCell).hasPicture } }
+            let deadline = Date().addingTimeInterval(20)
+            while !pictured(), Date() < deadline { wait(0.1) }
+            precondition(pictured(), "Cells were left without their pictures")
+            precondition(view.subviews.count <= 60, "Cells are used again: \(view.subviews.count)")
+
+            var closed = false
+            grid.close = { closed = true }
+            view.selectAll(nil)
+            grid.removeSelected()
+            precondition(shelf.items.isEmpty && closed, "With none left it closes")
+
+            // A small pile is shorter, and its grid may stay with one file.
+            let small = drop(scans)
+            let menu = shelf.pileMenu(forPlace: 0).items.map(\.title)
+            precondition(menu.prefix(2) == ["3 files from Scans", "Open"] && shelf.openPileMenu(small).items.map(\.title) == menu.filter { $0 != "Open" })
+            let three = shelf.makePileGrid(small)
+            closed = false
+            three.close = { closed = true }
+            precondition(three.view.frame.height <= 140, "One row is short: \(three.view.frame.height)")
+            shelf.removeItems(Set(shelf.items.prefix(2).map(\.id)))
+            precondition(!closed && three.files.count == 1 && labels(three.view).contains("1 file from Scans"))
+            shelf.removeItem(at: 0)
+            precondition(closed)
         }
     }
 
@@ -1986,8 +2165,11 @@ enum NotchPieceChecks {
             panel.setWingItems(left: scene.left, right: scene.right)
             panel.show(scene.row, keepStrip: false)
             panel.expandNotch(animated: false)
-            renderShelfPiles(panel) { name in
-                try! picture(of: panel, light: false).representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("shelf-dials-\(name).png"))
+            func write(_ image: NSBitmapImageRep, _ name: String) {
+                try! image.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("shelf-dials-\(name).png"))
+            }
+            renderShelfPiles(panel, pop: { controller, name in write(NotchPopoverChecks.draw(controller).0, name) }) { name in
+                write(picture(of: panel, light: false), name)
             }
         }
         renderGlassShelf(to: folder)

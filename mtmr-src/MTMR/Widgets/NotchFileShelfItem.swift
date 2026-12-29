@@ -1168,7 +1168,15 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         /// The folder all of a pile's files are in, if it is one folder.
         var folder: String?
         var isPile: Bool { indices.count > 1 }
-        var title: String { "\(indices.count) files" + (folder.map { " from \($0)" } ?? "") }
+        var title: String { NotchFileShelfView.pileTitle(indices.count, folder) }
+    }
+    private static func pileTitle(_ count: Int, _ folder: String?) -> String {
+        (count == 1 ? "1 file" : "\(count) files") + (folder.map { " from \($0)" } ?? "")
+    }
+    /// The folder all of these files are in, if it is one folder.
+    private static func folder(of files: [NotchShelfItem]) -> String? {
+        let parents = Set(files.map { $0.fileURL?.deletingLastPathComponent().path ?? "" })
+        return parents.count == 1 ? parents.first.map { ($0 as NSString).lastPathComponent } : nil
     }
     private var places: [Place] = []
     var placeCount: Int { places.count }
@@ -1187,8 +1195,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         }
         places = groups.map { indices in
             guard indices.count > 1 else { return Place(indices: indices, name: items[indices[0]].displayName) }
-            let parents = Set(indices.map { items[$0].fileURL?.deletingLastPathComponent().path ?? "" })
-            let folder = parents.count == 1 ? parents.first.map { ($0 as NSString).lastPathComponent } : nil
+            let folder = Self.folder(of: indices.map { items[$0] })
             return Place(indices: indices, name: folder ?? "\(indices.count) files", folder: folder)
         }
     }
@@ -1211,6 +1218,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             needsLayout = true
             needsDisplay = true
             if !isMirroringStore { store.setItems(items, from: self) }
+            updatePileGrid()
             onItemsDidChange?(items.count)
         }
     }
@@ -1280,6 +1288,11 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private var recentPopover: NSPopover?
     private var quickLookPopover: NSPopover?
     private var quickLookItemID: UUID?
+    private var pilePopover: NSPopover?
+    private weak var pileGrid: NotchShelfPilePopoverVC?
+    /// The press that closed a pile's pop-up, which must not open it again.
+    private var pileClosed: (pile: UUID, at: TimeInterval)?
+    private var pressedOpenPile = false
     private let recentScanQueue = DispatchQueue(label: "nz.caylum.brim.shelfRecent", qos: .userInitiated)
     private var recentScanGeneration: UInt = 0
     private var statusBadgeText: String?
@@ -1389,6 +1402,11 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             pop.close()
         }
         if let pop = quickLookPopover {
+            NotchPopoverRegistry.shared.unregister(pop)
+            pop.delegate = nil
+            pop.close()
+        }
+        if let pop = pilePopover {
             NotchPopoverRegistry.shared.unregister(pop)
             pop.delegate = nil
             pop.close()
@@ -1817,7 +1835,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             return
         }
         toolTip = places[place].isPile
-            ? "\(places[place].title)\nDrag to take them all out. Click for more."
+            ? "\(places[place].title)\nDrag to take them all out. Click to open."
             : items[places[place].indices[0]].tooltipText
     }
 
@@ -2195,7 +2213,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         removeItems(Set(places[place].indices.map { items[$0].id }))
     }
 
-    private func removeItems(_ ids: Set<UUID>) {
+    func removeItems(_ ids: Set<UUID>) {
         for id in ids { store.removeTimestamp(for: id) }
         if let shown = quickLookItemID, ids.contains(shown) {
             quickLookPopover?.performClose(nil)
@@ -2216,6 +2234,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     @objc func clearAll() {
         quickLookPopover?.performClose(nil)
         quickLookItemID = nil
+        pilePopover?.performClose(nil)
         store.clearTimestamps()
         items = []
         hoveredPlace = nil
@@ -2296,6 +2315,11 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         }
         pendingPlace = place
         pendingDragStart = point
+        // The pop-up is transient, so this press may have closed it already.
+        let pile = places[place].isPile ? store.piles[items[places[place].indices[0]].id] : nil
+        pressedOpenPile = pile.map { pile in
+            pilePopover?.isShown == true && pileGrid?.pile == pile || pileClosed?.pile == pile && pileClosed?.at == event.timestamp
+        } ?? false
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -2347,7 +2371,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
 
     /// The files that are still where they were, saying how many are not.
-    private func filesStillThere(_ held: [NotchShelfItem]) -> [URL] {
+    func filesStillThere(_ held: [NotchShelfItem]) -> [URL] {
         let urls = held.compactMap(\.fileURL).filter { FileManager.default.fileExists(atPath: $0.path) }
         let moved = held.count - urls.count
         if moved > 0 { showStatus(moved == 1 ? "1 file has moved" : "\(moved) files have moved") }
@@ -2371,7 +2395,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         let point = convert(event.locationInWindow, from: nil)
         guard rect.insetBy(dx: -4, dy: -4).contains(point) else { return }
         if places[place].isPile {
-            NSMenu.popUpContextMenu(pileMenu(forPlace: place), with: event, for: self)
+            guard let pile = store.piles[items[places[place].indices[0]].id] else { return }
+            if pressedOpenPile { pilePopover?.performClose(nil) } else { openPile(pile) }
         } else {
             openQuickLookPopover(forItemAt: places[place].indices[0])
         }
@@ -2389,17 +2414,31 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private func addPileEntries(_ place: Int, to menu: NSMenu) {
         guard places.indices.contains(place), places[place].isPile,
               let pile = store.piles[items[places[place].indices[0]].id] else { return }
-        menu.addItem(withTitle: places[place].title, action: nil, keyEquivalent: "").isEnabled = false
+        addEntries(for: pile, to: menu, opens: true)
+    }
+
+    /// The same entries for the menu in a pile's grid, which is open already.
+    func openPileMenu(_ pile: UUID) -> NSMenu {
+        let menu = NSMenu()
+        addEntries(for: pile, to: menu, opens: false)
+        return menu
+    }
+
+    private func addEntries(for pile: UUID, to menu: NSMenu, opens: Bool) {
+        let files = pileFiles(pile)
+        guard !files.isEmpty else { return }
+        menu.addItem(withTitle: Self.pileTitle(files.count, Self.folder(of: files)), action: nil, keyEquivalent: "").isEnabled = false
         func add(_ title: String, _ action: Selector, _ symbol: String) {
             let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             entry.target = self
             entry.representedObject = pile
             entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
+        if opens { add("Open", #selector(openPileAction(_:)), "arrow.up.forward.square") }
         add("Show in Finder", #selector(showPileInFinderAction(_:)), "folder")
         add("Copy All", #selector(copyPileAction(_:)), "doc.on.doc")
         add("AirDrop All", #selector(airDropPileAction(_:)), "antenna.radiowaves.left.and.right")
-        if places[place].indices.count <= 20 {
+        if files.count <= 20 {
             add("Show Separately", #selector(showPileSeparatelyAction(_:)), "square.grid.2x2")
         }
         menu.addItem(.separator())
@@ -2413,24 +2452,94 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         return entry
     }
 
-    private func pileItems(_ sender: NSMenuItem) -> [NotchShelfItem] {
-        guard let pile = sender.representedObject as? UUID else { return [] }
-        return items.filter { store.piles[$0.id] == pile }
+    private func pileFiles(_ pile: UUID) -> [NotchShelfItem] {
+        items.filter { store.piles[$0.id] == pile }
     }
 
-    @objc private func showPileInFinderAction(_ sender: NSMenuItem) {
-        let urls = filesStillThere(pileItems(sender))
+    private func pileItems(_ sender: NSMenuItem) -> [NotchShelfItem] {
+        (sender.representedObject as? UUID).map(pileFiles) ?? []
+    }
+
+    /// Opens a pile as a grid, to take single files out of it.
+    func openPile(_ pile: UUID) {
+        pruneExpiredItemsIfNeeded()
+        guard window != nil, let index = items.firstIndex(where: { store.piles[$0.id] == pile }),
+              let anchorRect = popoverAnchor(forItemAt: index) else { return }
+        recentPopover?.performClose(nil)
+        quickLookPopover?.performClose(nil)
+        pilePopover?.performClose(nil)
+
+        let grid = makePileGrid(pile)
+        let pop = NSPopover()
+        NotchPopoverStyle.dress(pop)
+        pop.behavior = .transient
+        pop.delegate = self
+        pop.appearance = NSAppearance(named: .darkAqua)
+        pop.contentViewController = grid
+        grid.hostPopover = pop
+        pilePopover = pop
+        pop.show(relativeTo: anchorRect, of: self, preferredEdge: .minY)
+        NotchPopoverRegistry.shared.register(pop, activity: .clipboardAndFiles)
+    }
+
+    func makePileGrid(_ pile: UUID) -> NotchShelfPilePopoverVC {
+        let files = pileFiles(pile)
+        let grid = NotchShelfPilePopoverVC(shelf: self, pile: pile, files: files, title: Self.pileTitle(files.count, Self.folder(of: files)))
+        grid.close = { [weak self] in self?.pilePopover?.performClose(nil) }
+        pileGrid = grid
+        return grid
+    }
+
+    /// Files can leave an open pile from anywhere. With none left, its grid closes.
+    private func updatePileGrid() {
+        guard let grid = pileGrid else { return }
+        let files = pileFiles(grid.pile)
+        if files.isEmpty {
+            pileGrid = nil
+            grid.close()
+        } else {
+            grid.show(files, title: Self.pileTitle(files.count, Self.folder(of: files)))
+        }
+    }
+
+    /// A drag out of a pile's grid, noted like one from the shelf so that it can be cleared afterwards.
+    func startDrag(of ids: Set<UUID>) {
+        draggedIDs = ids
+        NotchPopoverRegistry.shared.recordFileActivity()
+    }
+
+    func openPreview(of id: UUID) {
+        pruneExpiredItemsIfNeeded()
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        openQuickLookPopover(forItemAt: index)
+    }
+
+    func showInFinder(_ held: [NotchShelfItem]) {
+        let urls = filesStillThere(held)
         guard !urls.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
-    @objc private func copyPileAction(_ sender: NSMenuItem) {
-        let urls = filesStillThere(pileItems(sender))
+    func copyFiles(_ held: [NotchShelfItem]) {
+        let urls = filesStillThere(held)
         guard !urls.isEmpty else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects(urls.map { $0 as NSURL })
         flashMintConfirmation()
+    }
+
+    @objc private func openPileAction(_ sender: NSMenuItem) {
+        guard let pile = sender.representedObject as? UUID else { return }
+        openPile(pile)
+    }
+
+    @objc private func showPileInFinderAction(_ sender: NSMenuItem) {
+        showInFinder(pileItems(sender))
+    }
+
+    @objc private func copyPileAction(_ sender: NSMenuItem) {
+        copyFiles(pileItems(sender))
     }
 
     @objc private func airDropPileAction(_ sender: NSMenuItem) {
@@ -2452,19 +2561,23 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         removeItems(Set(pileItems(sender).map(\.id)))
     }
 
+    /// Its chip, or the chip of its pile. A file that is scrolled out of sight opens by the buttons.
+    private func popoverAnchor(forItemAt index: Int) -> NSRect? {
+        var anchor = places.firstIndex { $0.indices.contains(index) }.flatMap { chipRect(forPlace: $0) }
+        if presentation == .tray {
+            let seen = anchor?.intersection(trayWindow) ?? .zero
+            anchor = seen.isEmpty ? toolsButton.frame : seen
+        }
+        return anchor ?? overflowBadgeRect
+    }
+
     private func openQuickLookPopover(
         forItemAt index: Int,
         initialMode: NotchShelfQuickLookPopoverVC.Mode = .preview
     ) {
         pruneExpiredItemsIfNeeded()
         guard items.indices.contains(index), window != nil else { return }
-        // Its chip, or the chip of its pile. A file that is scrolled out of sight opens by the buttons.
-        var anchor = places.firstIndex { $0.indices.contains(index) }.flatMap { chipRect(forPlace: $0) }
-        if presentation == .tray {
-            let seen = anchor?.intersection(trayWindow) ?? .zero
-            anchor = seen.isEmpty ? toolsButton.frame : seen
-        }
-        guard let anchorRect = anchor ?? overflowBadgeRect else { return }
+        guard let anchorRect = popoverAnchor(forItemAt: index) else { return }
         let item = items[index]
         if initialMode == .preview, let existing = quickLookPopover, existing.isShown, quickLookItemID == item.id {
             existing.performClose(nil)
@@ -2472,6 +2585,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         }
         recentPopover?.performClose(nil)
         quickLookPopover?.performClose(nil)
+        pilePopover?.performClose(nil)
 
         let vc = NotchShelfQuickLookPopoverVC(
             item: item,
@@ -2697,6 +2811,12 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         }
     }
 
+    func popoverWillClose(_ notification: Notification) {
+        guard let grid = (notification.object as? NSPopover)?.contentViewController as? NotchShelfPilePopoverVC,
+              let event = NSApp.currentEvent else { return }
+        pileClosed = (grid.pile, event.timestamp)
+    }
+
     func popoverDidClose(_ notification: Notification) {
         if let closed = notification.object as? NSPopover {
             NotchPopoverRegistry.shared.unregister(closed)
@@ -2705,11 +2825,16 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             } else if closed === quickLookPopover {
                 quickLookPopover = nil
                 quickLookItemID = nil
+            } else if closed === pilePopover {
+                pilePopover = nil
+                pileGrid = nil
             }
         } else {
             if let recentPopover { NotchPopoverRegistry.shared.unregister(recentPopover) }
             if let quickLookPopover { NotchPopoverRegistry.shared.unregister(quickLookPopover) }
+            if let pilePopover { NotchPopoverRegistry.shared.unregister(pilePopover) }
             recentPopover = nil
+            pilePopover = nil
             quickLookPopover = nil
             quickLookItemID = nil
         }
@@ -3486,28 +3611,47 @@ final class NotchShelfThumbnails {
     static let didLoad = Notification.Name("BrimShelfThumbnailDidLoad")
     private let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 64
+        // Room for the shelf's own and a screenful of a pile's grid, with some to scroll back to.
+        cache.countLimit = 128
         return cache
     }()
-    private var requested = Set<String>()
+    /// Previews being made. The grid drops those it alone asked for once they scroll away.
+    private var making: [String: (request: QLThumbnailGenerator.Request, droppable: Bool)] = [:]
+    /// Files found to have no picture, not asked about again for a while.
+    private var without = Set<String>()
 
     /// Call on the main thread. Returns nil until the preview is ready.
-    func image(for url: URL) -> NSImage? {
+    func image(for url: URL, droppable: Bool = false) -> NSImage? {
         let key = url.path
         if let image = cache.object(forKey: key as NSString) { return image }
-        guard requested.insert(key).inserted else { return nil }
-        if requested.count > 200 { requested = [key] }
+        if making[key] != nil {
+            if !droppable { making[key]?.droppable = false }
+            return nil
+        }
+        guard !without.contains(key) else { return nil }
         let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 80, height: 80), scale: 2, representationTypes: .thumbnail)
+        making[key] = (request, droppable)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] result, _ in
-            guard let result else { return }
             DispatchQueue.main.async {
-                self?.cache.setObject(result.nsImage, forKey: key as NSString)
-                // Made again if the cache lets it go. A file with no picture stays listed.
-                self?.requested.remove(key)
+                guard let self, self.making[key]?.request === request else { return }
+                self.making[key] = nil
+                guard let result else {
+                    if self.without.count >= 200 { self.without = [] }
+                    self.without.insert(key)
+                    return
+                }
+                // Made again if the cache lets it go.
+                self.cache.setObject(result.nsImage, forKey: key as NSString)
                 NotificationCenter.default.post(name: Self.didLoad, object: nil)
             }
         }
         return nil
+    }
+
+    func drop(_ url: URL) {
+        guard let made = making[url.path], made.droppable else { return }
+        making[url.path] = nil
+        QLThumbnailGenerator.shared.cancel(made.request)
     }
 }
 

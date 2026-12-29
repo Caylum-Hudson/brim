@@ -573,7 +573,9 @@ extension NotchPieceChecks {
             stand.contents = NotchGlassStage.backdrop(.color, surface.bounds.size, menuHeight: panel.pieces.metrics.menuHeight)
             surface.layer?.insertSublayer(stand, at: 0)
             defer { stand.removeFromSuperlayer() }
-            renderShelfPiles(panel) { name in
+            renderShelfPiles(panel, pop: { controller, name in
+                NotchGlassStage.save(picture(of: controller, over: .color), folder, "shelf-glass-\(name)")
+            }) { name in
                 NotchGlassStage.hide(panel)
                 panel.alphaValue = 1
                 let image = NotchGlassStage.capture(panel)
@@ -658,7 +660,7 @@ extension NotchPieceChecks {
         sheet(all, to: folder)
     }
 
-    private static func picture(of controller: NSViewController, over kind: NotchGlassStage.Backdrop) -> CGImage {
+    static func picture(of controller: NSViewController, over kind: NotchGlassStage.Backdrop) -> CGImage {
         _ = controller.view
         for case let label as NSTextField in NotchPopoverChecks.descendants(controller.view) where label.toolTip?.hasPrefix("Active output device:") == true {
             label.stringValue = "MacBook Pro Speakers"
