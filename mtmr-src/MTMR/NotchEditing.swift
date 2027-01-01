@@ -39,7 +39,7 @@ final class NotchTicker: NSObject {
         let now = CACurrentMediaTime()
         let step = min(1 / 20, max(1 / 500, now - last))
         last = now
-        onTick(step)
+        onTick(step / NotchMotion.slowness)
     }
 }
 
