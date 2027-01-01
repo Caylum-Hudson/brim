@@ -8,7 +8,7 @@
   <img src="docs/screenshots/brim-notch-light.jpg" alt="A MacBook with Brim open under the notch: music, your next event, a focus timer, weather, Dark Mode, mirror, File Shelf, Keep Awake and Clipboard">
 </picture>
 
-<p align="center"><strong>Free and open source · macOS 13 or later · v0.27.0</strong></p>
+<p align="center"><strong>Free and open source · macOS 13 or later · v0.27.1</strong></p>
 
 ## What it does
 

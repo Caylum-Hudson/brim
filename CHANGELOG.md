@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.27.1 — The website's notch · 1 January 2027
+
+- **Start with the notch from the website.** **Everyday**, the notch Brim starts you with, now has the same widgets in the same places as the one on [Brim's website](https://caylum-hudson.github.io/brim/).
+- **Up Next and Keep Awake are in.** Up Next shows your next calendar event once you click it and allow calendar access. Keep Awake stops your Mac from going to sleep.
+- **Battery is out.** Your menu bar can already show it. You can still add **Battery** from Studio.
+
+**If you've never changed the notch Brim started you with,** it changes when you update: Battery goes, Up Next and Keep Awake appear, and some widgets move. Layouts you've saved stay as they are, and so does the Touch Bar version.
+
+**Known limits:**
+- Brim isn't notarized by Apple yet, so macOS asks you to allow it the first time you open it, and asks for permissions again after an update.
+- If you jump to another part of a song in Spotify or Music itself, Brim can take up to 15 seconds to catch up.
+- On macOS 13, a minimized Brim window can still use a little CPU.
+- On macOS 13 to 15, the Glass look uses a simpler frosted panel. That version hasn't been tested on a real Mac.
+- This version hasn't been tested on an Intel Mac, on a real Touch Bar Mac, or with a second display.
+
 ## 0.27.0 — Piles on File Shelf · 30 December 2026
 
 - **Drop in as many files as you like.** File Shelf used to hold six files. Now it holds up to 5,000, and the open shelf scrolls sideways when it fills up.
