@@ -295,6 +295,11 @@ const keep = () => { write('brim-try', {workspace, look: host.look}); changed = 
 const bar = $('bar'), nodes = new Map(), pieceNodes = [0, 1, 2].map(i => { const p = el('div', 'piece'); p.dataset.zone = i; bar.append(p); return p; });
 bar.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[['#fa9e59', '#cc4080', '#3d2678'], ['#0f4c81', '#3aa6b9', '#c1ecE4'], ['#f7b267', '#f25c54', '#6d2e46']].map((c, i) => `<linearGradient id="art${i}" x1=".3" y1="0" x2=".7" y2="1">${c.map((s, j) => `<stop offset="${j / 2}" stop-color="${s}"/>`).join('')}</linearGradient>`).join('')}<linearGradient id="mediaBlock"><stop stop-color="#c24a82"/><stop offset="1" stop-color="#6b3ba1"/></linearGradient></defs></svg>`);
 const scrolled = [0, 0, 0];
+// What is put away waits, small, where it comes from: the row at the camera, and the open shelf at its own widget.
+// While the shelf is open the row only draws back a little toward it.
+const source = () => { const t = plan.tiles.find(t => t.item.type === 'notchFileShelf') || plan.tiles.find(t => t.item.type === 'notchAirDrop'); return host.isOpen && t ? {x: t.x + t.w / 2, y: t.y + t.h / 2, w: t.w} : {x: MID, y: host.look === 'classic' ? 0 : 33, w: CAMERA}; };
+const startSize = (from, wide) => clamp(from.w / Math.max(1, wide), .2, .6);
+const putAway = (box, about, s) => `--dx:${(about.x - box.x - box.w / 2) * (1 - s)}px;--dy:${(about.y - box.y - box.h / 2) * (1 - s)}px;--s:${s}`;
 const current = () => { if (draft) return draft; if (group) { const g = layout.find(i => i.studioId === group); if (g?.items?.length) return [{type: 'leave', studioId: 'leave', align: 'left', readout: {type: 'leave', symbol: 'chevron', name: 'Back', tint: 'accent', kind: 'action', spoken: ''}}, ...withIds(g.items).map((x, i) => ({...x, studioId: 'g' + i, notchZone: undefined, align: 'center', studioPosition: undefined}))]; group = null; } return layout; };
 function zonesNow() {
   const zones = rows(current(), !!(draft && draftRow) || !!group);
@@ -306,13 +311,14 @@ function zonesNow() {
 function paint() {
   const open = host.isOpen && !host.tray, look = host.look;
   plan = arrange(zonesNow(), look, !!carry);
-  bar.dataset.look = look; bar.classList.toggle('open', open); bar.classList.toggle('editing', host.editing);
+  bar.dataset.look = look; bar.classList.toggle('open', open); bar.classList.toggle('aside', host.isOpen && host.tray); bar.classList.toggle('editing', host.editing);
+  const from = source(), about = host.isOpen && host.tray ? from : {x: MID, y: look === 'classic' ? 0 : 33, w: CAMERA}, s = host.isOpen && host.tray ? .94 : startSize(about, Math.max(0, ...plan.tiles.map(t => t.x + t.w)) - Math.min(WIDE, ...plan.tiles.map(t => t.x)));
   bar.style.setProperty('--rim', palette.rim); bar.style.setProperty('--accent', look === 'glass' ? '#fff' : palette.rim);
   const paints = [palette.pieceLeft, palette.pieceMiddle, palette.pieceRight], rims = [palette.rim, '#ffffff', palette.pieceRightRim];
   pieceNodes.forEach((node, i) => {
     const p = look === 'classic' ? (i === 1 ? plan.pieces[0] : null) : plan.pieces[i], shown = p && open && (look !== 'glass' || p.empty);
     node.className = 'piece' + (shown ? ' on' : '') + (p?.empty ? ' empty' : ''); if (!p) return;
-    Object.assign(node.style, {left: p.x + 'px', top: p.y + 'px', width: p.w + 'px', height: p.h + 'px'});
+    node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;${putAway(p, about, s)}`;
     node.style.background = look === 'classic' ? `linear-gradient(90deg,${palette.nativeWing},#000 38%,#000 62%,${palette.nativeWingEnd})` : look === 'glass' ? '' : `linear-gradient(108deg,${paints[i].join(',')})`;
     node.style.borderColor = look === 'glass' ? '' : rims[i] + (i === 1 ? '42' : '6b');
   });
@@ -325,7 +331,7 @@ function paint() {
     const piece = look === 'classic' ? null : plan.pieces[t.zone], shift = piece?.extra ? clamp(scrolled[t.zone], 0, piece.extra) : 0, x = t.x - shift, out = piece?.extra && (x < piece.x - 1 || x + t.w > piece.x + piece.w + 1);
     node.tile = t;
     node.className = 't' + (node.classList.contains('fresh') ? ' fresh' : '') + (look === 'glass' ? ' glass' : '') + (open ? '' : ' away') + (out ? ' out' : '') + (t.spot ? ' spot' : '') + (host.editing && host.selected === t.id ? ' picked' : '') + (look === 'glass' && t.r.kind === 'toggle' && t.r.on ? ' lit' : '') + (carry?.target?.groupId === t.id ? ' into' : '') + (pop?.id === t.id ? ' showing' : '');
-    node.style.cssText = `left:${x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--r:${look === 'glass' ? (slider ? 24 : 32) : look === 'classic' ? 8 : t.half || t.h < 44 ? 10 : 15}px;--dx:${MID - x - t.w / 2}px`;
+    node.style.cssText = `left:${x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--r:${look === 'glass' ? (slider ? 24 : 32) : look === 'classic' ? 8 : t.half || t.h < 44 ? 10 : 15}px;${putAway({x, y: t.y, w: t.w, h: t.h}, about, s)}`;
     node.inert = !open || !!out;
     const face = node.firstChild, key = [look, t.w, t.h, palette.id].join(), body = look === 'glass' ? drawGlass(t.r, t.w) : look === 'classic' ? drawClassic(t.r, t.w, t.h) : drawPieces(t.r, t.w, t.h, look, t.half || t.mini && t.h < 44);
     if (node.key !== key) { node.key = key; face.setAttribute('viewBox', `0 0 ${t.w} ${t.h}`); }
@@ -348,7 +354,9 @@ const trays = [0, 1].map(i => { const t = el(i ? 'button' : 'div', 'tray' + (i ?
 trays[1].innerHTML = svgIcon('notchAirDrop', 40, true) + '<span>AirDrop</span>'; trays[1].onclick = () => host.say(world.files.length ? 'On your Mac, this sends what is on the shelf to a device nearby.' : 'Drop a file here to send it to a device nearby.');
 function paintTray() {
   const open = host.isOpen && host.tray, n = world.files.length, w = n === 0 ? 209 : n === 1 ? 316 : 377, x = MID - (w + 12 + 92) / 2, t = trays[0];
-  Object.assign(t.style, {left: x + 'px', width: w + 'px'}); Object.assign(trays[1].style, {left: x + w + 12 + 'px', width: '92px'});
+  const from = source(), s = startSize(from, w + 104);
+  // Both halves go as one, its middle to the middle of the widget.
+  [[t, x, w], [trays[1], x + w + 12, 92]].forEach(([node, left, wide]) => { const mid = left + wide / 2; node.style.cssText = `left:${left}px;width:${wide}px;--dx:${from.x + (mid - MID) * s - mid}px;--dy:${from.y - 91}px;--s:${s}`; });
   trays.forEach(node => { node.classList.toggle('on', open); node.inert = !open; });
   const key = world.files.join(); if (t.key === key) return; t.key = key; t.replaceChildren();
   for (const name of world.files) { const b = el('button', 'kept'); b.innerHTML = `<i style="background-image:url(assets/home/${name}.webp)"></i><span>${name}.jpg</span>`; b.setAttribute('aria-label', `Put ${name}.jpg back on the desktop`); b.onclick = () => { world.files = world.files.filter(f => f !== name); paint(); host.onFiles?.(name); }; t.append(b); }
@@ -433,9 +441,11 @@ const pic = (name, size) => h('span', {class: 'i', html: svgIcon(name, size)});
 const range = (value, label, oninput, max = 100) => { const r = h('input', {type: 'range', max, step: 'any', 'aria-label': label}); r.value = value; const mark = () => r.style.setProperty('--v', r.value / max); mark(); r.oninput = () => { mark(); oninput(+r.value); }; r.set = v => { if (document.activeElement !== r || !r.matches(':active')) { r.value = v; mark(); } }; return r; };
 const again = () => { if (pop) { const at = card.querySelector('[data-stay]')?.scrollTop, focus = [...card.querySelectorAll('button,input,textarea')].indexOf(document.activeElement); fill(); if (at) { const s = card.querySelector('[data-stay]'); if (s) s.scrollTop = at; } if (focus >= 0) card.querySelectorAll('button,input,textarea')[focus]?.focus({preventScroll: true}); } };
 function fill() { const p = VIEWS[pop.type](pop.tile.item); card.replaceChildren(...p.body.flat(3).filter(Boolean)); card.style.width = p.w + 'px'; pop.update = p.update; card.setAttribute('aria-label', called(pop.tile.item, pop.tile.r)); place(); }
-function place() { const t = plan.tiles.find(t => t.id === pop.id); if (!t || !host.isOpen) return shut(); const w = card.offsetWidth, mid = t.x + t.w / 2, x = clamp(mid - w / 2, 10, WIDE - w - 10); card.style.left = x + 'px'; card.style.top = plan.bottom + 9 + 'px'; card.style.setProperty('--tip', clamp(mid - x, 22, w - 22) + 'px'); }
-function show(tile, type) { const same = pop?.id === tile.id; shut(); if (same) return; pop = {id: tile.id, tile, type}; fill(); card.className = 'pop on' + (host.look === 'glass' ? ' glassy' : ''); card.style.setProperty('--accent', host.look === 'glass' ? '#fff' : palette.rim); paint(); host.onPop?.(true); }
-function shut() { if (!pop) return false; const type = pop.type; pop = null; card.className = 'pop'; card.replaceChildren(); if (type === 'notchMirror') stopCamera(); paint(); return true; }
+function place() { const t = plan.tiles.find(t => t.id === pop.id); if (!t || !host.isOpen) return shut(); const w = card.offsetWidth, mid = t.x + t.w / 2, x = clamp(mid - w / 2, 10, WIDE - w - 10); card.style.left = x + 'px'; card.style.top = plan.bottom + 9 + 'px'; card.style.setProperty('--tip', clamp(mid - x, 22, w - 22) + 'px'); card.style.setProperty('--up', t.y - plan.bottom - 9 + 'px'); card.style.setProperty('--s', clamp(t.w / w, .2, .8)); }
+function show(tile, type) { const same = pop?.id === tile.id; shut(); if (same) return; pop = {id: tile.id, tile, type}; fill(); clearTimeout(empties); card.className = 'pop from'; void card.offsetWidth; card.inert = false; card.className = 'pop on' + (host.look === 'glass' ? ' glassy' : ''); card.style.setProperty('--accent', host.look === 'glass' ? '#fff' : palette.rim); paint(); host.onPop?.(true); }
+// It goes back into its widget with its writing still on it.
+let empties = 0;
+function shut() { if (!pop) return false; const type = pop.type; pop = null; card.classList.remove('on'); card.inert = true; clearTimeout(empties); empties = setTimeout(() => card.replaceChildren(), 300); if (type === 'notchMirror') stopCamera(); paint(); return true; }
 host.shut = shut;
 
 const music = () => {
@@ -476,7 +486,7 @@ document.addEventListener('visibilitychange', run);
 
 // ---- For the page
 host.world = world; host.LOOKS = LOOKS; host.setups = setups; host.say = () => {}; host.plan = () => plan;
-host.set = (open, tray = false) => { if (!open || tray) { shut(); group = null; } host.isOpen = open; host.tray = open && tray; paint(); run(); };
+host.set = (open, tray = false) => { if (!open || tray) { shut(); group = null; } bar.classList.toggle('back', open && host.tray && !tray); host.isOpen = open; host.tray = open && tray; paint(); run(); };
 host.open = (open, tray) => host.set(open, tray);
 host.paint = refresh; host.busy = () => !!pop || !!carry || world.pin || host.editing;
 host.setLook = look => { shut(); host.look = look; keep(); paint(); if (host.editing) host.resync(); };
