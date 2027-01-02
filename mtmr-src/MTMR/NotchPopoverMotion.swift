@@ -7,6 +7,9 @@ import QuartzCore
 /// moves and sizes from there: glass is never scaled. What is written on it comes into focus
 /// once there is room for it. In the other looks the whole pop-up grows from the widget.
 ///
+/// macOS closes one on a press anywhere else, without calling `close()`. It asks the delegate
+/// first, so `NotchPopoverGate` stands in there and has it folded up the same way.
+///
 /// Closing counts at once. `isShown` is false from the click on, the pop-up takes no clicks and
 /// gives back the keyboard, and it is only on its way out of sight.
 final class NotchPopover: NSPopover {
@@ -38,6 +41,22 @@ final class NotchPopover: NSPopover {
     var isMoving: Bool { ticker.isRunning }
 
     static var anyMoving: Bool { !leaving.isEmpty }
+
+    private let gate = NotchPopoverGate()
+    private weak var owner: NSPopoverDelegate?
+
+    override init() {
+        super.init()
+        gate.popover = self
+        super.delegate = gate
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var delegate: NSPopoverDelegate? {
+        get { owner }
+        set { owner = newValue }
+    }
 
     private var root: NSView? { contentViewController?.isViewLoaded == true ? contentViewController?.view : nil }
     private var window: NSWindow? { root?.window }
@@ -75,6 +94,26 @@ final class NotchPopover: NSPopover {
         if delegate?.popoverShouldClose?(self) == false { return }
         close()
     }
+
+    /// macOS is about to take it away: a press outside it, or its window going.
+    fileprivate func closeForSystem() {
+        if !isPressedOnItsWidget { performClose(nil) }
+    }
+
+    /// A press on the widget it came from is left to that widget, whose click folds it up. Gone
+    /// by then, the click would open it again.
+    private var isPressedOnItsWidget: Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseDown, let anchor, event.window === anchor.window,
+              let hit = anchor.window?.contentView?.hitTest(event.locationInWindow) else { return false }
+        return hit is NSButton && hit.isDescendant(of: anchor)
+    }
+
+    /// Said when it set off, and not again once it is gone.
+    fileprivate func willClose(_ notification: Notification) {
+        if !isFinishing { owner?.popoverWillClose?(notification) }
+    }
+
+    fileprivate func didClose(_ notification: Notification) { owner?.popoverDidClose?(notification) }
 
     override func close() {
         if isFinishing { return super.close() }
@@ -360,6 +399,19 @@ final class NotchPopover: NSPopover {
         placed = nil
         CATransaction.commit()
     }
+}
+
+/// Hears from macOS in the widget's place, and passes on what widgets listen for.
+private final class NotchPopoverGate: NSObject, NSPopoverDelegate {
+    weak var popover: NotchPopover?
+
+    func popoverShouldClose(_: NSPopover) -> Bool {
+        popover?.closeForSystem()
+        return false
+    }
+
+    func popoverWillClose(_ notification: Notification) { popover?.willClose(notification) }
+    func popoverDidClose(_ notification: Notification) { popover?.didClose(notification) }
 }
 
 /// What is left for a moment of a row that has gone.

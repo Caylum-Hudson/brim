@@ -326,6 +326,7 @@ enum NotchPieceChecks {
         precondition(packed.widths[0] == 90 && packed.widths[2] == 90 && packed.widths.reduce(0, +) + 46 <= 800, "Only the longest piece scrolls: \(packed)")
 
         checkRowMotion()
+        checkPopUpFoldsAway()
         checkColumns()
         checkCarrying()
         checkHeight()
@@ -427,6 +428,86 @@ enum NotchPieceChecks {
         print("PASS: notch pieces share room, keep tiles apart and below the menu bar, pass clicks through and hand widgets back to Classic.")
     }
 
+    /// A second click on a widget folds its pop-up back up. The pop-up is the kind widgets use,
+    /// which closes by itself on a press anywhere else, and the clicks go the way real ones do.
+    private static func checkPopUpFoldsAway() {
+        withPanel { panel in
+            let item = SampleItem("mixer", readout(.darkMode, .action, name: "Mixer"))
+            let other = SampleItem("other", readout(.darkMode, .action, name: "Other"))
+            // A real click by whoever is at this Mac closes the pop-up as well. That round is done again.
+            var realClicks = 0
+            let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in realClicks += 1 }
+            defer { monitor.map(NSEvent.removeMonitor) }
+            func round(_ look: NotchLook) -> String? {
+                AppSettings.notchLook = look.rawValue
+                panel.applyConfiguration()
+                var shown: NotchPopover?
+                var opened = 0
+                item.actions = [ItemAction(trigger: .singleTap) { [weak item] in
+                    if let shown, shown.isShown { return shown.performClose(nil) }
+                    guard let view = item?.view else { return }
+                    let popover = NotchPopover()
+                    NotchPopoverStyle.dress(popover)
+                    popover.behavior = .transient
+                    popover.contentViewController = NotchPopoverChecks.samples().first { $0.name == "keep-awake-active" }!.make()
+                    popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+                    NotchPopoverRegistry.shared.register(popover, activity: .quickPopover)
+                    shown = popover
+                    opened += 1
+                }]
+                panel.setWingItems(left: [item], right: [other])
+                panel.show(NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 30)), keepStrip: false)
+                panel.expandNotch(animated: false)
+                settle(panel)
+                panel.removeAllMonitors()
+                func send(_ type: NSEvent.EventType, on view: NSView) {
+                    let at = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+                    NSApp.postEvent(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                       windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+                    guard let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date().addingTimeInterval(1), inMode: .default, dequeue: true) else {
+                        preconditionFailure("The click never came")
+                    }
+                    NSApp.sendEvent(event)
+                }
+                func click(_ view: NSView) { send(.leftMouseDown, on: view); wait(0.05); send(.leftMouseUp, on: view) }
+                let widget = item.view
+                guard panel.contentView!.hitTest(widget.convert(NSPoint(x: widget.bounds.midX, y: widget.bounds.midY), to: nil)) === widget else { return "nothing lies over the widget" }
+                click(widget)
+                guard shown?.isShown == true && opened == 1 else { return "a click opens the pop-up, \(opened) opened, notch open: \(panel.isNotchOpen)" }
+                wait(0.6)
+                click(widget)
+                guard shown?.isShown == false && opened == 1 else { return "a second click must fold the pop-up up, and not open it again" }
+                wait(0.6)
+                guard !NotchPopover.anyMoving && !NotchPopoverRegistry.shared.hasShownPopover && panel.isNotchOpen else { return "only the pop-up goes" }
+                click(widget)
+                guard shown?.isShown == true && opened == 2 else { return "a third click opens it again" }
+                // While it is still on its way in, as an impatient hand would.
+                wait(0.08)
+                click(widget)
+                guard shown?.isShown == false && opened == 2 else { return "a quick second click counts as well" }
+                wait(0.5)
+                click(widget)
+                wait(0.5)
+                click(other.view)
+                guard shown?.isShown == false && opened == 3 else { return "a click on another widget still closes it" }
+                guard NotchPopover.anyMoving else { return "one closed by macOS folds up too" }
+                wait(0.5)
+                return nil
+            }
+            for look in [NotchLook.glass, .dials, .classic] {
+                for turn in 1...4 {
+                    let before = realClicks
+                    let problem = round(look)
+                    panel.collapseNotch(animated: false)
+                    wait(0.4)
+                    guard let problem else { break }
+                    precondition(realClicks != before && turn < 4, "\(look): \(problem)")
+                }
+            }
+        }
+        print("PASS: Clicking a widget again folds its pop-up up.")
+    }
+
     /// Compare the actual model frames on either side of a turn, without waiting on the display.
     private static func checkRowMotion() {
         let before = NotchMotion.forcesReduced
@@ -497,12 +578,22 @@ enum NotchPieceChecks {
                 precondition(modules(in: pieces).allSatisfy { $0.zoomed == nil && $0.isFullSize }, "Glass is its own size once it is open")
                 if look.isPieces {
                     panel.openShelfTray()
-                    tick(0.10)
+                    let widget = pieces.trayOrigin
+                    precondition(widget.minX >= final.map(\.minX).min()! && widget.maxX <= final.map(\.maxX).max()!, "\(look): the tray comes out of a widget")
+                    tick(0.02)
+                    let start = pieces.trayMotionBody, goal = pieces.trayFrame
+                    precondition(abs(start.midX - widget.midX) < abs(goal.midX - widget.midX) * 0.3 + 1 && start.width < goal.width * 0.7,
+                                 "\(look): the tray starts at its widget, \(start) from \(widget) to \(goal)")
+                    for _ in 0..<8 { tick(0.01); checkCeiling() }
                     let tray = frames()
                     pieces.setMode(.open, animated: true)
                     precondition(frames() == tray, "\(look): returning from the tray jumped")
-                    tick(0.5)
+                    for _ in 0..<80 { tick(0.01); checkCeiling() }
                     precondition(frames() == final, "\(look): returning from the tray missed the row")
+                    panel.openShelfTray()
+                    for _ in 0..<80 { tick(0.01); checkCeiling() }
+                    precondition(pieces.trayMotionBody == goal && !pieces.isMovingRow, "\(look): the tray missed its place")
+                    precondition(modules(in: pieces).allSatisfy { $0.zoomed == nil && $0.isFullSize }, "Glass is its own size once the tray is open")
                 }
                 panel.collapseNotch(animated: true)
                 for _ in 0..<80 { tick(0.01); checkCeiling() }

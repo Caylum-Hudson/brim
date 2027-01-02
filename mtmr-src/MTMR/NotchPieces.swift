@@ -68,19 +68,38 @@ struct NotchRowSpring {
 /// others, so the widgets spread down and out together and never cross.
 struct NotchRowZoom {
     var scale: CGFloat
-    /// The middle of the camera's lower edge.
-    var center: NSPoint
+    private var shift: NSPoint
 
-    /// At 0 the row is as wide as the camera, and at 1 it is its own size.
+    /// At 0 the row is as wide as the camera, and at 1 it is its own size. `center` stays put.
     init(_ progress: CGFloat, width: CGFloat, camera: CGFloat, center: NSPoint) {
         let start = min(0.6, max(0.12, camera / max(1, width)))
+        self.init(scale: max(start * 0.9, NotchSpring.mix(start, 1, progress)), about: center)
+    }
+
+    init(scale: CGFloat, about center: NSPoint) {
+        self.scale = scale
+        shift = NSPoint(x: center.x * (1 - scale), y: center.y * (1 - scale))
+    }
+
+    /// Out of a widget: in its place and about as wide at 0, and at 1 where it belongs.
+    init(_ progress: CGFloat, from widget: NSRect, to place: NSRect) {
+        let start = min(0.6, max(0.2, widget.width / max(1, place.width)))
         scale = max(start * 0.9, NotchSpring.mix(start, 1, progress))
-        self.center = center
+        shift = NSPoint(x: NotchSpring.mix(widget.midX, place.midX, progress) - place.midX * scale,
+                        y: NotchSpring.mix(widget.midY, place.midY, progress) - place.midY * scale)
+    }
+
+    /// This one, and then the other.
+    func then(_ other: NotchRowZoom?) -> NotchRowZoom {
+        guard let other else { return self }
+        var both = self
+        both.scale = scale * other.scale
+        both.shift = NSPoint(x: shift.x * other.scale + other.shift.x, y: shift.y * other.scale + other.shift.y)
+        return both
     }
 
     func callAsFunction(_ rect: NSRect) -> NSRect {
-        NSRect(x: center.x + (rect.minX - center.x) * scale, y: center.y + (rect.minY - center.y) * scale,
-               width: rect.width * scale, height: rect.height * scale)
+        NSRect(x: rect.minX * scale + shift.x, y: rect.minY * scale + shift.y, width: rect.width * scale, height: rect.height * scale)
     }
 
     /// For a layer with this frame whose anchor is its corner, as a view's is.
@@ -1396,7 +1415,10 @@ final class NotchPiecesView: NSView {
             if !closing {
                 let tray: CGFloat = next == .tray ? 1 : 0
                 if previous == .closed && opening.value == 0 { trayness.finish(at: tray) }
-                else { trayness.aim(at: tray, spring: NotchMotion.change, duration: fadesMode ? NotchMotion.fade : 0.34) }
+                else {
+                    let spring = next == .tray ? NotchMotion.open : NotchMotion.close
+                    trayness.aim(at: tray, spring: spring, duration: fadesMode ? NotchMotion.fade : spring.settled)
+                }
             }
         }
 
@@ -1442,51 +1464,66 @@ final class NotchPiecesView: NSView {
         CATransaction.commit()
     }
 
+    /// The widget the tray comes out of and goes back into: the File Shelf, or AirDrop in a
+    /// layout without one. A file carried to a row with neither has it come from the camera.
+    private(set) var trayOrigin = NSRect.zero
+
+    private func findTrayOrigin() -> NSRect {
+        let all = tiles.joined()
+        if let widget = all.first(where: { $0 is NotchFileShelfView }) ?? all.first(where: { $0 is NotchAirDropView }),
+           let piece = [left, middle, right].first(where: { widget.isDescendant(of: $0) }) {
+            // One scrolled out of sight is behind the edge it went past.
+            let frame = convert(widget.bounds, from: widget)
+            let x = min(piece.frame.maxX, max(piece.frame.minX, frame.minX))
+            return NSRect(x: x, y: frame.minY, width: max(0, min(piece.frame.maxX, frame.maxX) - x), height: frame.height)
+        }
+        let camera = metrics.cameraWidth > 0 ? metrics.cameraWidth : 148
+        return NSRect(x: bounds.midX - camera / 2, y: bounds.height - metrics.menuHeight - NotchPieceLayout.height, width: camera, height: NotchPieceLayout.height)
+    }
+
+    /// The row opens out of the camera, and the tray out of its widget while the row makes way.
     private func drawMode() {
         let row = shown(in: .open)
         let tray = shown(in: .tray)
         let r = row.map(\.frame).reduce(NSRect.null) { $0.union($1) }
         let t = tray.map(\.frame).reduce(NSRect.null) { $0.union($1) }
-        let blend = min(1, max(0, trayness.value))
+        let grown = trayness.value
+        let blend = min(1, max(0, grown))
         let whole = r.isNull ? t : NotchRowPath.mix(r, t, blend)
         let aperture = opening.value
         let zoom = fadesMode || opening.value == 1 ? nil
             : NotchRowZoom(aperture, width: whole.width, camera: metrics.cameraWidth > 0 ? metrics.cameraWidth : 148,
                            center: NSPoint(x: bounds.midX, y: bounds.height - metrics.menuHeight))
+        var rowZoom = zoom, trayZoom = zoom
+        let rowShare = 1 - NotchRowPath.phase(blend, from: 0.05, to: 0.45)
+        if !fadesMode, trayness.isMoving, !r.isNull {
+            trayOrigin = findTrayOrigin()
+            trayZoom = NotchRowZoom(grown, from: trayOrigin, to: t).then(zoom)
+            // The rest draws back a little toward it.
+            rowZoom = NotchRowZoom(scale: 1 - 0.06 * (1 - rowShare), about: NSPoint(x: trayOrigin.midX, y: trayOrigin.maxY)).then(zoom)
+        }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        var bodies: [NSRect] = []
         for (index, piece) in pieces.enumerated() {
             let isTray = index >= 3
-            let group = isTray ? t : r
-            let share = isTray ? blend : 1 - blend
-            let final = piece.frame
-            let available = (isTray || row.contains(piece)) && (share > 0 || shown(in: mode).contains(piece))
+            let share = isTray ? blend : fadesMode ? 1 - blend : rowShare
             // An invisible destination can still receive clicks on its final tiles.
+            let available = (isTray || row.contains(piece)) && (share > 0 || shown(in: mode).contains(piece))
             piece.isHidden = !available
-            guard available, !group.isNull, final.width > 0 else { continue }
-
-            var body = final
-            if !fadesMode, blend > 0, blend < 1 {
-                let left = (final.minX - group.minX) / group.width
-                let part = final.width / group.width
-                body = NSRect(x: whole.minX + whole.width * left, y: whole.minY, width: whole.width * part, height: whole.height)
-            }
-            let content = NotchRowPath.content(aperture) * NotchRowPath.phase(share, from: 0.35, to: 0.95)
-            let padding = NotchPieceLayout.padding
-            let clipped = max(0, body.minX - final.minX - padding, final.maxX - body.maxX - padding)
-            let room = 1 - NotchRowPath.phase(clipped, from: 1, to: 12)
+            guard available, piece.frame.width > 0 else { continue }
             if fadesMode {
                 piece.showBody(nil)
                 piece.layer?.opacity = Float(share * NotchRowPath.phase(aperture, from: 0, to: 0.88))
             } else {
-                piece.showBody(body, material: share * NotchRowPath.material(aperture), ink: piece.isGlass ? content : content * room, zoom: zoom)
+                let material = isTray ? NotchRowPath.material(blend) : share
+                let ink = isTray ? NotchRowPath.content(blend) : 1 - NotchRowPath.phase(blend, from: 0, to: 0.3)
+                piece.showBody(piece.frame, material: material * NotchRowPath.material(aperture), ink: ink * NotchRowPath.content(aperture),
+                               zoom: isTray ? trayZoom : rowZoom)
                 piece.layer?.opacity = 1
             }
-            if share > 0 { bodies.append(body) }
         }
-        showBlur(over: bodies, trayness: blend, zoom: zoom)
+        showBlur(over: [whole], trayness: blend, zoom: zoom)
         blur?.layer?.opacity = Float(fadesMode ? aperture : NotchRowPath.material(aperture))
         CATransaction.commit()
     }
@@ -1496,6 +1533,8 @@ final class NotchPiecesView: NSView {
     var tileLabelFrame: NSRect? { label.isHidden ? nil : label.frame }
     var isLabelPutAway: Bool { label.isHidden && label.subviews.isEmpty && labelBlur == nil && !labelTicker.isRunning }
     var isMovingRow: Bool { isMovingMode || modeTicker.isRunning || modeDeadline != nil }
+    var trayMotionBody: NSRect { [trayPiece, airDropPiece].filter { !$0.isHidden }.map(\.motionBody).reduce(NSRect.null) { $0.union($1) } }
+    var trayFrame: NSRect { shown(in: .tray).map(\.frame).reduce(NSRect.null) { $0.union($1) } }
     var motionBodies: [NSRect] { pieces.filter { !$0.isHidden }.map(\.motionBody) }
     var plannedRowFrames: [NSRect] { plan.pieces.filter { $0.width > 0 } }
 

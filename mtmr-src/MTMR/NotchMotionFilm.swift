@@ -294,7 +294,7 @@ private final class NotchFilmStage {
             if let open = self.popovers[key], open.isShown { return open.performClose(nil) }
             let popover = NotchPopover()
             NotchPopoverStyle.dress(popover)
-            popover.behavior = .applicationDefined
+            popover.behavior = .transient
             popover.appearance = NSAppearance(named: .darkAqua)
             popover.contentViewController = make()
             // So that it grows as the app's own would.
