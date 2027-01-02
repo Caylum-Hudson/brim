@@ -688,10 +688,11 @@ final class NotchPiecesView: NSView {
         (row as? StudioPositionedView)?.subviews.forEach(prepare)
     }
 
-    /// Hands every widget back, for the looks that lay them out themselves.
-    func unmount() {
+    /// Hands back every widget that is still on the notch, for the looks that lay them out
+    /// themselves. One that has been replaced since stays off.
+    func unmount(keeping current: [NSTouchBarItem]) {
         for (items, container) in [(leftItems, leftContainer), (rightItems, rightContainer)] {
-            for item in items {
+            for item in items where current.contains(where: { $0 === item }) {
                 if let view = item.view, let container { container.addSubview(view) }
             }
         }

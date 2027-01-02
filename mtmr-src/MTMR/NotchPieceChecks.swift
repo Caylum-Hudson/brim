@@ -327,6 +327,7 @@ enum NotchPieceChecks {
 
         checkRowMotion()
         checkPopUpFoldsAway()
+        checkClassicTakesOnlyItsOwn()
         checkColumns()
         checkCarrying()
         checkHeight()
@@ -426,6 +427,42 @@ enum NotchPieceChecks {
             withExtendedLifetime(scene.retained) {}
         }
         print("PASS: notch pieces share room, keep tiles apart and below the menu bar, pass clicks through and hand widgets back to Classic.")
+    }
+
+    /// Going to Classic with other widgets leaves only those on the sides.
+    private static func checkClassicTakesOnlyItsOwn() {
+        withPanel { panel in
+            func items(_ name: String) -> [SampleItem] { ["left", "right"].map { SampleItem("\(name).\($0)", readout(.darkMode, .action, name: name)) } }
+            let old = items("Old"), new = items("New")
+            func show(_ look: NotchLook, _ items: [SampleItem]) {
+                AppSettings.notchLook = look.rawValue
+                panel.applyConfiguration()
+                panel.setWingItems(left: [items[0]], right: [items[1]])
+                panel.show(NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 30)), keepStrip: false)
+                panel.expandNotch(animated: false)
+                panel.removeAllMonitors()
+                settle(panel)
+            }
+            for look in [NotchLook.glass, .dials, .blocks] {
+                // The widgets change while the notch is closed, and the look with them.
+                show(look, old)
+                panel.collapseNotch(animated: false)
+                AppSettings.notchLook = NotchLook.classic.rawValue
+                panel.setWingItems(left: [new[0]], right: [new[1]])
+                show(.classic, new)
+                precondition(old.allSatisfy { $0.view.window == nil }, "\(look): an old widget is still on the notch in Classic")
+                for item in new {
+                    let middle = item.view.convert(NSPoint(x: item.view.bounds.midX, y: item.view.bounds.midY), to: nil)
+                    precondition(panel.contentView!.hitTest(middle) === item.view, "\(look): a click in Classic reaches the widget that is there")
+                }
+                // With the same widgets, Classic takes them all back.
+                show(look, new)
+                show(.classic, new)
+                precondition(new.allSatisfy { $0.view.window === panel && !$0.view.isHiddenOrHasHiddenAncestor }, "\(look): Classic keeps its widgets")
+                panel.collapseNotch(animated: false)
+            }
+        }
+        print("PASS: Classic shows only the widgets it has now.")
     }
 
     /// A second click on a widget folds its pop-up back up. The pop-up is the kind widgets use,

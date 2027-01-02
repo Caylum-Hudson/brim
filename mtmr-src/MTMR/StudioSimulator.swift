@@ -3113,7 +3113,7 @@ final class StudioSimulator: NSPanel {
         guard isShowingPieces else { return }
         isShowingPieces = false
         pieces.setMode(.closed, animated: false)
-        pieces.unmount()
+        pieces.unmount(keeping: leftWingItems + rightWingItems)
         pieces.isHidden = true
         (row as? StudioPositionedView)?.tileFrames = nil
         for container in [leftWingContainer, rightWingContainer] { contentContainer.addSubview(container) }
