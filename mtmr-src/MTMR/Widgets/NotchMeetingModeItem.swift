@@ -1347,7 +1347,7 @@ final class NotchMeetingModeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             }
         )
 
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self

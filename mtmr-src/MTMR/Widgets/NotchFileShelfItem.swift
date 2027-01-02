@@ -797,8 +797,14 @@ private func tintedShelfSymbol(_ image: NSImage, color: NSColor, pointSize: CGFl
 private final class ShelfActionButton: NSButton {
     /// A plainer symbol for Liquid Glass, where the usual one reads as a solid shape.
     var glassImage: NSImage?
-    var isHovered = false
+    var isHovered = false { didSet { lights.set(0, isHovered) } }
+    private lazy var lights = NotchLights(self)
     private var trackingAreaRef: NSTrackingArea?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { lights.rest() }
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -837,8 +843,9 @@ private final class ShelfActionButton: NSButton {
         let r = glass ? pillRect.height / 2 : NotchPopoverStyle.microRadius
         let path = NSBezierPath(roundedRect: pillRect, xRadius: r, yRadius: r)
         let accent = NotchPalette.current.rim
+        let lit = lights[0]
         if glass {
-            NSColor(white: 1.0, alpha: isHighlighted ? 0.34 : isHovered ? 0.26 : 0.14).setFill()
+            NSColor(white: 1.0, alpha: isHighlighted ? 0.34 : 0.14 + 0.12 * lit).setFill()
             path.fill()
         } else if isHighlighted {
             accent.withAlphaComponent(0.30).setFill()
@@ -846,17 +853,11 @@ private final class ShelfActionButton: NSButton {
             accent.withAlphaComponent(0.65).setStroke()
             path.lineWidth = 0.8
             path.stroke()
-        } else if isHovered {
-            NSColor(white: 1.0, alpha: 0.16).setFill()
-            path.fill()
-            NSColor(white: 1.0, alpha: 0.24).setStroke()
-            path.lineWidth = 0.75
-            path.stroke()
         } else {
-            NSColor(white: 1.0, alpha: 0.08).setFill()
+            NSColor(white: 1.0, alpha: 0.08 + 0.08 * lit).setFill()
             path.fill()
-            NSColor(white: 1.0, alpha: 0.14).setStroke()
-            path.lineWidth = 0.7
+            NSColor(white: 1.0, alpha: 0.14 + 0.10 * lit).setStroke()
+            path.lineWidth = 0.7 + 0.05 * lit
             path.stroke()
         }
 
@@ -865,7 +866,7 @@ private final class ShelfActionButton: NSButton {
             var iconSize: CGFloat = glass ? 14 : 13
             let color: NSColor = isHighlighted && !glass
                 ? accent
-                : NSColor(white: 1.0, alpha: isHovered || glass ? 0.98 : 0.78)
+                : NSColor(white: 1.0, alpha: glass ? 0.98 : 0.78 + 0.2 * lit)
             var rect = NSRect(x: (bounds.width - iconSize) / 2, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
             let weight: NSFont.Weight = glass ? .semibold : .medium
             var tinted = tintedShelfSymbol(img, color: color, pointSize: iconSize, weight: weight)
@@ -946,7 +947,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     }
     /// Clicking the tile asks the notch to open the tray.
     var onOpenTray: (() -> Void)?
-    private var isTileHovered = false { didSet { if isTileHovered != oldValue { needsDisplay = true } } }
+    private var isTileHovered = false { didSet { if isTileHovered != oldValue { needsDisplay = true; lights.set(-2, isTileHovered) } } }
+    /// By place, and -1 for the badge of those that don't fit and -2 for the whole tile.
+    private lazy var lights = NotchLights(self)
     var isGlassHovered: Bool { isTileHovered }
     var isGlassTargeted: Bool { isDragOver || isFlashingAccent }
 
@@ -1062,7 +1065,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private func drawTile() {
         NotchTile.flipped(in: bounds) {
             var state = NotchTile.State()
-            state.hovered = isTileHovered || isDragOver || isFlashingAccent
+            state.hover = isDragOver || isFlashingAccent ? 1 : lights[-2]
             NotchTile.draw(notchReadout, in: bounds, look: NotchLook.current, state: state)
         }
         // On glass, the module's own outline shows that files can be dropped.
@@ -1079,9 +1082,9 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         let window = trayWindow
         window.clip()
         for (place, cell) in chipRects.enumerated() where places.indices.contains(place) && cell.intersects(window) {
-            let isHovered = hoveredPlace == place
-            if isHovered {
-                NSColor(white: 1, alpha: 0.10).setFill()
+            let lit = lights[place]
+            if lit > 0 {
+                NSColor(white: 1, alpha: 0.10 * lit).setFill()
                 NSBezierPath(roundedRect: cell, xRadius: 10, yRadius: 10).fill()
             }
             NotchTile.flipped(in: bounds) {
@@ -1091,12 +1094,12 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                 if places[place].isPile {
                     drawPile(places[place], in: sheet)
                 } else {
-                    NotchTile.drawSheet(Self.thumbnail(for: items[places[place].indices[0]]), in: sheet, degrees: isHovered ? 0 : [-4, 2, -1][place % 3])
+                    NotchTile.drawSheet(Self.thumbnail(for: items[places[place].indices[0]]), in: sheet, degrees: [-4, 2, -1][place % 3] * Double(1 - lit))
                 }
                 NotchTile.text(places[place].name, .systemFont(ofSize: 10.5, weight: .medium), NotchPieceColors.text,
                                in: NSRect(x: cell.minX + 1, y: top + cell.height - 16, width: cell.width - 2, height: 14), align: .center)
-                if isHovered {
-                    NotchTile.logo("xmark.circle.fill", in: NSRect(x: cell.maxX - 16, y: top + 1, width: 15, height: 15), color: .white)
+                if lit > 0 {
+                    NotchTile.logo("xmark.circle.fill", in: NSRect(x: cell.maxX - 16, y: top + 1, width: 15, height: 15), color: NSColor(white: 1, alpha: lit))
                 }
             }
         }
@@ -1251,6 +1254,8 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         didSet {
             if hoveredPlace != oldValue {
                 needsDisplay = true
+                if let oldValue { lights.set(oldValue, false) }
+                if let hoveredPlace { lights.set(hoveredPlace, true) }
             }
         }
     }
@@ -1263,6 +1268,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         didSet {
             if isOverflowHovered != oldValue {
                 needsDisplay = true
+                lights.set(-1, isOverflowHovered)
             }
         }
     }
@@ -1855,6 +1861,11 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         return chipRects[slot]
     }
 
+#if STUDIO_SELF_TEST
+    /// Where the first pile is drawn, so that filming can click it.
+    var pileRect: NSRect? { places.indices.first { places[$0].isPile }.flatMap(chipRect(forPlace:)) }
+#endif
+
     private func closeBadgeRect(for chipRect: NSRect) -> NSRect {
         if presentation == .tray { return NSRect(x: chipRect.maxX - 18, y: chipRect.maxY - 18, width: 18, height: 18) }
         return barCloseBadgeRect(for: chipRect)
@@ -1918,7 +1929,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             }
             for (slot, place) in shownPlaces.enumerated()
             where slot < chipRects.count && places.indices.contains(place) {
-                drawChip(places[place], in: chipRects[slot], isHovered: hoveredPlace == place)
+                drawChip(places[place], in: chipRects[slot], isHovered: hoveredPlace == place, lit: lights[place])
             }
         }
 
@@ -1967,11 +1978,11 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
     private func drawOverflowBadge(count: Int, in rect: NSRect, isHovered: Bool) {
         let path = NSBezierPath(roundedRect: rect, xRadius: NotchPopoverStyle.microRadius, yRadius: NotchPopoverStyle.microRadius)
         let accent = NotchPalette.current.rim
-        let fill = isHovered ? accent.withAlphaComponent(0.28) : NSColor(white: 1.0, alpha: 0.14)
-        fill.setFill()
+        let lit = lights[-1]
+        func mixed(_ rest: NSColor, _ under: NSColor) -> NSColor { rest.blended(withFraction: lit, of: under) ?? (isHovered ? under : rest) }
+        mixed(NSColor(white: 1.0, alpha: 0.14), accent.withAlphaComponent(0.28)).setFill()
         path.fill()
-        let stroke = isHovered ? accent.withAlphaComponent(0.75) : NSColor(white: 1.0, alpha: 0.22)
-        stroke.setStroke()
+        mixed(NSColor(white: 1.0, alpha: 0.22), accent.withAlphaComponent(0.75)).setStroke()
         path.lineWidth = 0.75
         path.stroke()
 
@@ -2023,16 +2034,16 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         attributed.draw(in: textRect)
     }
 
-    private func drawChip(_ place: Place, in rect: NSRect, isHovered: Bool) {
+    private func drawChip(_ place: Place, in rect: NSRect, isHovered: Bool, lit: CGFloat) {
         let item = items[place.indices[0]]
         let chipPath = NSBezierPath(roundedRect: rect, xRadius: NotchPopoverStyle.microRadius, yRadius: NotchPopoverStyle.microRadius)
-        let topAlpha: CGFloat = isHovered ? 0.24 : 0.14
-        let bottomAlpha: CGFloat = isHovered ? 0.15 : 0.08
+        let topAlpha = 0.14 + 0.10 * lit
+        let bottomAlpha = 0.08 + 0.07 * lit
         NSGradient(
             starting: NSColor(white: 1.0, alpha: topAlpha),
             ending: NSColor(white: 1.0, alpha: bottomAlpha)
         )?.draw(in: chipPath, angle: 90)
-        NSColor(white: 1.0, alpha: isHovered ? 0.34 : 0.16).setStroke()
+        NSColor(white: 1.0, alpha: 0.16 + 0.18 * lit).setStroke()
         chipPath.lineWidth = 0.75
         chipPath.stroke()
 
@@ -2470,7 +2481,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
         pilePopover?.performClose(nil)
 
         let grid = makePileGrid(pile)
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self
@@ -2621,7 +2632,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
             }
         )
 
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self
@@ -2797,7 +2808,7 @@ final class NotchFileShelfView: NSView, NSDraggingSource, NSPopoverDelegate {
                         self?.recentPopover?.performClose(nil)
                     }
                 )
-                let pop = NSPopover()
+                let pop = NotchPopover()
                 NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
                 pop.delegate = self
@@ -3691,9 +3702,10 @@ final class NotchAirDropView: NSView {
     private var trackingAreaRef: NSTrackingArea?
     private var isHovered = false {
         didSet {
-            if isHovered != oldValue { needsDisplay = true }
+            if isHovered != oldValue { needsDisplay = true; lights.set(0, isHovered) }
         }
     }
+    private lazy var lights = NotchLights(self)
     private var isDragOver = false {
         didSet {
             if isDragOver != oldValue { needsDisplay = true }
@@ -3701,7 +3713,10 @@ final class NotchAirDropView: NSView {
     }
     private var isPressed = false {
         didSet {
-            if isPressed != oldValue { needsDisplay = true }
+            guard isPressed != oldValue else { return }
+            needsDisplay = true
+            // Glass is never scaled.
+            if !NotchGlass.isOn { NotchPopoverMotion.press(self, isPressed) }
         }
     }
     private(set) var hasDragOver = false {
@@ -3730,7 +3745,7 @@ final class NotchAirDropView: NSView {
         NotchTile.flipped(in: bounds) {
             if presentation == .tile {
                 NotchTile.draw(notchReadout, in: bounds, look: NotchLook.current,
-                               state: .init(hovered: isHovered || isDragOver, pressed: isPressed, selected: isDragOver))
+                               state: .init(hover: isDragOver ? 1 : lights[0], press: isPressed ? 1 : 0, selected: isDragOver))
                 return
             }
             let rim = NotchGlass.isOn ? NSColor.white : NotchPalette.current.rim
@@ -3829,11 +3844,12 @@ final class NotchAirDropView: NSView {
             path.lineWidth = 1.05
             path.stroke()
         } else {
-            let fill = isHovered ? NotchPalette.current.rim.withAlphaComponent(0.20) : NSColor.black.withAlphaComponent(0.32)
-            fill.setFill()
+            let lit = lights[0]
+            let rest = NSColor.black.withAlphaComponent(0.32), under = NotchPalette.current.rim.withAlphaComponent(0.20)
+            (rest.blended(withFraction: lit, of: under) ?? (isHovered ? under : rest)).setFill()
             path.fill()
-            if isHovered {
-                NotchPalette.current.rim.withAlphaComponent(0.94).setStroke()
+            if lit > 0 {
+                NotchPalette.current.rim.withAlphaComponent(0.94 * lit).setStroke()
                 path.lineWidth = 1.25
                 path.stroke()
             }

@@ -11,9 +11,28 @@ enum NotchTile {
     static let dialSize: CGFloat = 50
 
     struct State {
-        var hovered = false
-        var pressed = false
+        /// How much of the light under the pointer and of the press there is, 0 to 1.
+        var hover: CGFloat = 0
+        var press: CGFloat = 0
         var selected = false
+        var hovered: Bool {
+            get { hover > 0 }
+            set { hover = newValue ? 1 : 0 }
+        }
+
+        init(hover: CGFloat, press: CGFloat, selected: Bool = false) {
+            (self.hover, self.press, self.selected) = (hover, press, selected)
+        }
+
+        init(hovered: Bool = false, pressed: Bool = false, selected: Bool = false) {
+            self.init(hover: hovered ? 1 : 0, press: pressed ? 1 : 0, selected: selected)
+        }
+
+        /// The strength of the light over a tile, from what it is under the pointer and held.
+        func light(_ under: CGFloat, _ held: CGFloat) -> CGFloat {
+            let lit = under * hover
+            return lit + (held - lit) * press
+        }
     }
 
     /// `ideal` shows everything; `minimum` is the least that still reads well.
@@ -146,8 +165,8 @@ enum NotchTile {
                 shape.fill()
                 ink = .dark
             }
-            if state.pressed || state.hovered {
-                (ink.isDark ? NSColor.black : NSColor.white).withAlphaComponent(state.pressed ? 0.20 : 0.11).setFill()
+            if state.light(0.11, 0.20) > 0 {
+                (ink.isDark ? NSColor.black : NSColor.white).withAlphaComponent(state.light(0.11, 0.20)).setFill()
                 shape.fill()
             }
         }
@@ -211,8 +230,8 @@ enum NotchTile {
                 shape.fill()
             }
         }
-        if state.pressed || state.hovered {
-            NSColor.white.withAlphaComponent(state.pressed ? 0.30 : 0.16).setFill()
+        if state.light(0.16, 0.30) > 0 {
+            NSColor.white.withAlphaComponent(state.light(0.16, 0.30)).setFill()
             shape.fill()
         }
     }

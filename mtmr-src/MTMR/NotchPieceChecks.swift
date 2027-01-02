@@ -325,6 +325,7 @@ enum NotchPieceChecks {
         let packed = NotchPieceLayout.fit([[full], Array(repeating: full, count: 20), [full]], available: 800)
         precondition(packed.widths[0] == 90 && packed.widths[2] == 90 && packed.widths.reduce(0, +) + 46 <= 800, "Only the longest piece scrolls: \(packed)")
 
+        checkRowMotion()
         checkColumns()
         checkCarrying()
         checkHeight()
@@ -426,6 +427,118 @@ enum NotchPieceChecks {
         print("PASS: notch pieces share room, keep tiles apart and below the menu bar, pass clicks through and hand widgets back to Classic.")
     }
 
+    /// Compare the actual model frames on either side of a turn, without waiting on the display.
+    private static func checkRowMotion() {
+        let before = NotchMotion.forcesReduced
+        defer { NotchMotion.forcesReduced = before }
+        NotchMotion.forcesReduced = false
+
+        func layerCount(_ layer: CALayer) -> Int {
+            1 + (layer.mask.map(layerCount) ?? 0) + (layer.sublayers ?? []).map(layerCount).reduce(0, +)
+        }
+
+        withPanel { panel in
+            let scene = Self.scene("classic")
+            defer { withExtendedLifetime(scene.retained) {} }
+            for look in NotchLook.allCases {
+                AppSettings.notchLook = look.rawValue
+                panel.applyConfiguration()
+                panel.setWingItems(left: scene.left, right: scene.right)
+                panel.show(scene.row, keepStrip: false)
+                panel.removeAllMonitors()
+                panel.expandNotch(animated: false)
+                let pieces = panel.pieces
+                func frames() -> [NSRect] { look.isPieces ? pieces.motionBodies : [panel.classicMotionBody!].filter { !$0.isEmpty } }
+                func tick(_ time: CFTimeInterval) {
+                    if look.isPieces { pieces.tickRow(time) }
+                    else { panel.tickClassic(time) }
+                }
+                func checkCeiling() {
+                    let screen = NotchGeometry.activeScreen()!
+                    let geometry = NotchGeometry.current(for: screen)
+                    let top = panel.contentView!.bounds.height - geometry.notchHeight
+                    let center = panel.contentView!.bounds.midX
+                    for frame in frames() where frame.maxY > top + 0.5 {
+                        precondition(frame.minX >= center - geometry.notchWidth / 2 - 1 &&
+                                     frame.maxX <= center + geometry.notchWidth / 2 + 1, "\(look): \(frame) covers the menu bar")
+                    }
+                }
+                let final = frames()
+                if look.isPieces { precondition(pieces.coveredFrames == pieces.plannedRowFrames) }
+                panel.collapseNotch(animated: false)
+                let closed = layerCount(panel.contentView!.layer!)
+                panel.expandNotch(animated: true)
+                for _ in 0..<16 { tick(0.01); checkCeiling() }
+                let turning = frames()
+                panel.collapseNotch(animated: true)
+                precondition(frames() == turning, "\(look): closing jumped at the turn")
+                tick(0.001)
+                precondition(zip(frames(), turning).allSatisfy {
+                    abs($0.minX - $1.minX) < 5 && abs($0.maxX - $1.maxX) < 5 && abs($0.minY - $1.minY) < 5
+                }, "\(look): the first tick after the turn jumped")
+                for _ in 0..<10 { tick(0.01); checkCeiling() }
+                let reopening = frames()
+                panel.expandNotch(animated: true)
+                precondition(frames() == reopening, "\(look): opening jumped at the turn")
+                for _ in 0..<45 { tick(0.01); checkCeiling() }
+                precondition(frames() == final && !pieces.isMovingRow && !panel.isMovingClassic, "\(look): the pieces missed their destinations")
+                if look.isPieces {
+                    panel.openShelfTray()
+                    tick(0.10)
+                    let tray = frames()
+                    pieces.setMode(.open, animated: true)
+                    precondition(frames() == tray, "\(look): returning from the tray jumped")
+                    tick(0.5)
+                    precondition(frames() == final, "\(look): returning from the tray missed the row")
+                }
+                panel.collapseNotch(animated: true)
+                for _ in 0..<40 { tick(0.01); checkCeiling() }
+                precondition(!pieces.isMovingRow && !pieces.trayTicker.isRunning && !panel.isMovingClassic && frames().isEmpty)
+                precondition(layerCount(panel.contentView!.layer!) == closed, "\(look): closing left extra layers")
+
+                NotchMotion.forcesReduced = true
+                panel.expandNotch(animated: true)
+                tick(0.04)
+                precondition(frames() == final, "\(look): Reduce Motion moved the notch")
+                tick(0.2)
+                panel.collapseNotch(animated: true)
+                tick(0.04)
+                precondition(frames() == final, "\(look): Reduce Motion moved the notch while closing")
+                tick(0.2)
+                precondition(frames().isEmpty && layerCount(panel.contentView!.layer!) == closed)
+                NotchMotion.forcesReduced = false
+                if look == .glass {
+                    panel.expandNotch(animated: false)
+                    panel.removeAllMonitors()
+                    let left = scene.left.first!.view!
+                    let right = scene.right.last!.view!
+                    pieces.showLabel(for: readout(.darkMode, .action, name: "Left"), under: left)
+                    wait(0.55)
+                    let before = pieces.tileLabelFrame!.midX
+                    pieces.hideLabel()
+                    pieces.showLabel(for: readout(.darkMode, .action, name: "Right"), under: right)
+                    pieces.hideLabel(for: left)
+                    precondition(abs(pieces.tileLabelFrame!.midX - before) < 1, "A label keeps its place when the pointer changes tiles")
+                    wait(0.08)
+                    let between = pieces.tileLabelFrame!.midX
+                    wait(0.25)
+                    let after = pieces.tileLabelFrame!.midX
+                    precondition(before < between && between < after, "The label slides from the left tile to the right tile")
+                    pieces.hideLabel()
+                    precondition(pieces.tileLabelFrame != nil, "The label stays to fade out")
+                    wait(0.25)
+                    precondition(pieces.isLabelPutAway, "The faded label and its layer are removed")
+                    pieces.showLabel(for: readout(.darkMode, .action, name: "Left"), under: left)
+                    wait(0.5)
+                    precondition(pieces.tileLabelFrame != nil)
+                    panel.collapseNotch(animated: false)
+                    precondition(pieces.isLabelPutAway, "Closing takes the label and its layers down at once")
+                }
+            }
+        }
+        print("PASS: All four looks reverse smoothly, settle in place, clear their layers and keep the menu bar free. Reduce Motion only fades.")
+    }
+
     /// Liquid Glass: Control Center's widths, what gives way first, nothing half height, the marks
     /// of the other looks left alone, carrying and adding, no glass while closed, and its slider.
     private static func checkGlass() {
@@ -442,7 +555,7 @@ enum NotchPieceChecks {
         withStudio(layout, look: .glass) { controller, panel in checkGlass(controller, panel, layout: layout, grid: grid) }
     }
 
-    /// A glass pop-up opens and closes at once, and its own glass is gone before anything is drawn.
+    /// Dressing a glass pop-up disables AppKit's scaling and hides its old glass before drawing.
     private static func checkGlassPopover() {
         let saved = AppSettings.notchLook
         defer { AppSettings.notchLook = saved }
@@ -450,7 +563,7 @@ enum NotchPieceChecks {
             AppSettings.notchLook = look.rawValue
             let popover = NSPopover()
             NotchPopoverStyle.dress(popover)
-            precondition(popover.animates == (look != .glass), "Only a glass pop-up opens at once: its animation would turn it white")
+            precondition(popover.animates == (look != .glass), "Dressing a glass pop-up disables AppKit's scaling")
         }
         guard #available(macOS 26.0, *), !NotchGlass.forcesFallback, let type = NSClassFromString("NSPopoverFrame") as? NSView.Type else { return }
         // The frame a pop-up is drawn in, in a window that is never put on the screen.
@@ -738,6 +851,7 @@ enum NotchPieceChecks {
                         let middle = (span.lowerBound + span.upperBound) / 2
                         button.mouseMoved(with: mouse(.mouseMoved, point(button, middle)))
                         precondition(button.litControl == control)
+                        wait(0.3)
                         let now = drawn()
                         let wide = Int(button.bounds.width * scale)
                         let changed = zip(atRest, now).flatMap { before, after in before.indices.filter { before[$0] != after[$0] }.map { CGFloat($0 % wide) / scale } }
@@ -745,6 +859,7 @@ enum NotchPieceChecks {
                                      "Only \(control) lights, \(playing ? "playing" : "paused"): \(changed.min() ?? -1)...\(changed.max() ?? -1) around \(middle)")
                     }
                     button.mouseExited(with: crossing(.mouseExited, point(button, 2)))
+                    wait(0.3)
                     precondition(button.litControl == nil && drawn() == atRest, "Nothing stays lit behind")
                     button.mouseEntered(with: crossing(.mouseEntered, point(button, button.bounds.width - 26)))
                     precondition(button.litControl == .next)
@@ -1494,9 +1609,8 @@ enum NotchPieceChecks {
                 }
                 precondition(!pieces.contains(NSPoint(x: frames[0].minX - 3, y: frames[0].midY))
                     && !pieces.contains(NSPoint(x: frames[1].maxX + 3, y: frames[1].midY)), "Beside it is not the notch: \(look)")
-                // Just after opening the blur still covers the row that is leaving.
-                if NotchGlass.isOn, when != "opened" {
-                    // Up to 120 points past them at the sides. One on its way out stays for a moment, under the new one.
+                // Up to 120 points past the edges. The same blur follows the shelf as it moves.
+                if NotchGlass.isOn {
                     let blur = pieces.subviews.last { $0 is NotchGlassBlur }!.frame
                     let past = [frames[0].minX - blur.minX, blur.maxX - frames[1].maxX]
                     precondition(past == blurPast ?? past && past.allSatisfy { abs($0) <= 120 }, "The blur follows: \(look): \(past), before \(blurPast ?? [])")

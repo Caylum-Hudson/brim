@@ -364,7 +364,7 @@ final class NotchShelfPileCell: NSCollectionViewItem {
     /// Lit while selected, also while a rubber band is on its way over it.
     private func restyle() {
         let lit = highlightState == .forSelection || isSelected && highlightState != .forDeselection
-        view.layer?.backgroundColor = (lit ? NotchPopoverStyle.selectedFill : .clear).cgColor
+        NotchPopoverMotion.ease(view, "backgroundColor", to: (lit ? NotchPopoverStyle.selectedFill : .clear).cgColor, NotchMotion.hover)
         view.layer?.borderWidth = lit ? 1 : 0
         view.layer?.borderColor = NotchPopoverStyle.selectedStroke.cgColor
     }

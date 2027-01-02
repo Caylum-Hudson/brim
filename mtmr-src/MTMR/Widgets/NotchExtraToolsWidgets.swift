@@ -358,7 +358,7 @@ final class NotchColorPickerBarItem: CustomButtonTouchBarItem, NSPopoverDelegate
             }
         )
 
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self
@@ -2011,7 +2011,7 @@ final class NotchConvertBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NS
         }
 
         let vc = QuickConvertPopoverViewController()
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self

@@ -74,12 +74,17 @@ class FirstMouseButton: NSButton {
         updateInteractionAppearance()
     }
 
+    /// A switch and a wide row light up under a press and stay their size.
+    fileprivate var shrinksWhenPressed: Bool { true }
+
     override func mouseDown(with event: NSEvent) {
         isPressed = true
         updateInteractionAppearance()
+        if isEnabled, shrinksWhenPressed { NotchPopoverMotion.press(self, true) }
         super.mouseDown(with: event)
         isPressed = false
         updateInteractionAppearance()
+        if shrinksWhenPressed { NotchPopoverMotion.press(self, false) }
     }
 
     override func viewDidHide() {
@@ -98,17 +103,22 @@ class FirstMouseButton: NSButton {
         wantsLayer = true
         needsDisplay = true
         if isPressed, let pressed = pressedBackgroundColor {
-            layer?.backgroundColor = pressed.cgColor
+            light("backgroundColor", pressed, NotchMotion.press)
         } else if isHovered, let hover = hoverBackgroundColor {
-            layer?.backgroundColor = hover.cgColor
+            light("backgroundColor", hover, NotchMotion.hover)
         } else if let resting = restingBackgroundColor {
-            layer?.backgroundColor = resting.cgColor
+            light("backgroundColor", resting, NotchMotion.hover)
         }
         if isHovered, let hoverBorder = hoverBorderColor {
-            layer?.borderColor = hoverBorder.cgColor
+            light("borderColor", hoverBorder, NotchMotion.hover)
         } else if let restingBorder = restingBorderColor {
-            layer?.borderColor = restingBorder.cgColor
+            light("borderColor", restingBorder, NotchMotion.hover)
         }
+    }
+
+    /// The light under the pointer fades in and out.
+    private func light(_ keyPath: String, _ color: NSColor, _ spring: NotchMotion.Spring) {
+        NotchPopoverMotion.ease(self, keyPath, to: color.cgColor, spring)
     }
 }
 
@@ -170,14 +180,25 @@ private final class NotchSegments: NSView {
             chosen.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -2),
         ]
         NSLayoutConstraint.activate(pins)
-        let slides = !chosen.isHidden && window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let slides = !chosen.isHidden && window?.isVisible == true
         chosen.isHidden = false
         guard slides else { return needsLayout = true }
-        NSAnimationContext.runAnimationGroup {
-            $0.duration = 0.2
-            $0.allowsImplicitAnimation = true
-            layoutSubtreeIfNeeded()
+        let before = (chosen.layer?.presentation() ?? chosen.layer)?.frame
+        layoutSubtreeIfNeeded()
+        guard let layer = chosen.layer, let before else { return }
+        // Reduce Motion: it fades in where it now belongs.
+        if NotchMotion.reduces {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.duration = NotchMotion.fade
+            return layer.add(fade, forKey: "moved")
         }
+        let slide = NotchMotion.change.animation("position")
+        slide.fromValue = NSValue(point: before.origin)
+        layer.add(slide, forKey: "position")
+        let grow = NotchMotion.change.animation("bounds.size")
+        grow.fromValue = NSValue(size: before.size)
+        layer.add(grow, forKey: "bounds.size")
     }
 
     override func layout() {
@@ -220,6 +241,37 @@ private final class NotchSelectionLayout: NSLayoutManager {
 /// An on/off setting in a glass pop-up: its words, and a small switch at the row's right end.
 /// Drawn here, as macOS grays its own switch in a window that is not key.
 final class NotchSwitchButton: FirstMouseButton {
+    /// Where the knob is on its way from off, 0, to on, 1. Only for the moment after a click.
+    private var knob = NotchRowSpring()
+    private lazy var ticker = NotchTicker { [weak self] in self?.step($0) }
+    override var shrinksWhenPressed: Bool { false }
+    var isAnimating: Bool { ticker.isRunning }
+
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
+        slide()
+        return super.sendAction(action, to: target)
+    }
+
+    private func slide() {
+        let on: CGFloat = state == .on ? 1 : 0
+        guard window?.isVisible == true, !NotchMotion.reduces else { return ticker.stop() }
+        if !ticker.isRunning { knob.finish(at: 1 - on) }
+        knob.aim(at: on, spring: NotchMotion.change, duration: NotchMotion.change.settled)
+        ticker.start(for: self)
+        needsDisplay = true
+    }
+
+    private func step(_ time: CFTimeInterval) {
+        knob.step(time)
+        needsDisplay = true
+        if !knob.isMoving { ticker.stop() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { ticker.stop() }
+    }
+
     override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 36, height: 24) }
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
@@ -231,10 +283,13 @@ final class NotchSwitchButton: FirstMouseButton {
         let height = ceil(words.size().height)
         words.draw(with: NSRect(x: 0, y: (bounds.height - height) / 2, width: max(0, bounds.width - 34), height: height), options: [.usesLineFragmentOrigin])
         let track = NSRect(x: bounds.maxX - 26, y: (bounds.height - 15) / 2, width: 26, height: 15)
-        (state == .on ? NotchGlass.accent : NSColor(white: 1, alpha: 0.25)).withAlphaComponent(state == .on ? (isEnabled ? 1 : 0.5) : 0.25).setFill()
+        let on = ticker.isRunning ? knob.value : state == .on ? 1 : 0
+        let off = NSColor(white: 1, alpha: 0.25)
+        let lit = NotchGlass.accent.withAlphaComponent(isEnabled ? 1 : 0.5)
+        (off.blended(withFraction: min(1, max(0, on)), of: lit) ?? lit).setFill()
         NSBezierPath(roundedRect: track, xRadius: 7.5, yRadius: 7.5).fill()
         NSColor.white.setFill()
-        NSBezierPath(ovalIn: NSRect(x: state == .on ? track.maxX - 14 : track.minX + 1, y: track.minY + 1, width: 13, height: 13)).fill()
+        NSBezierPath(ovalIn: NSRect(x: track.minX + 1 + (track.width - 15) * on, y: track.minY + 1, width: 13, height: 13)).fill()
     }
 }
 
@@ -501,11 +556,19 @@ class NotchQuietRow: NSView {
         guard !quiet.isEmpty else { return }
         let on = isPointedAt || hasFocus
         // Clear, not hidden: the keyboard and VoiceOver go on finding them.
-        quiet.forEach { $0.alphaValue = on ? 1 : 0 }
-        covered.forEach { $0.alphaValue = on ? 0 : 1 }
+        for (views, alpha) in [(quiet, CGFloat(on ? 1 : 0)), (covered, on ? 0 : 1)] {
+            for view in views where view.alphaValue != alpha {
+                let from = view.layer?.presentation()?.opacity ?? Float(view.alphaValue)
+                view.alphaValue = alpha
+                guard window?.isVisible == true, let layer = view.layer else { continue }
+                let fade = NotchMotion.hover.animation("opacity")
+                fade.fromValue = from
+                layer.add(fade, forKey: "quiet")
+            }
+        }
         NSLayoutConstraint.deactivate(on ? resting : shown)
         NSLayoutConstraint.activate(on ? shown : resting)
-        layer?.backgroundColor = NSColor(white: 1, alpha: on ? 0.1 : 0).cgColor
+        NotchPopoverMotion.ease(self, "backgroundColor", to: NSColor(white: 1, alpha: on ? 0.1 : 0).cgColor, NotchMotion.hover)
     }
 
     override func viewDidMoveToWindow() {
@@ -648,7 +711,7 @@ enum NotchPopoverStyle {
     // MARK: Colors
     static var accent: NSColor { NotchPalette.current.rim }
     /// The corner macOS gives a pop-up.
-    private static let glassRadius: CGFloat = 20
+    static let glassRadius: CGFloat = 20
     /// Behind a whole pop-up. With Liquid Glass it is a module of its own: the same glass, rim
     /// and dark as on the bar, following the same slider.
     static func surface(_ root: NSView) {
@@ -758,9 +821,9 @@ enum NotchPopoverStyle {
     }
     /// Fills the one button that is the thing to do.
     static var prominent: NSColor { NotchGlass.isOn ? NotchGlass.accent : accent }
-    /// A pop-up from the menu bar has no arrow. On glass it also opens and closes at once: its
-    /// own animation scales it, and under a transform the shade over the glass turns solid white.
-    /// Nothing may turn `animates` back on; see `resize` for the one exception.
+    /// A pop-up from the menu bar has no arrow. On glass AppKit's own animation stays off: it
+    /// scales the pop-up, and under a transform the shade over the glass turns solid white.
+    /// `NotchPopover` moves it instead, by its frame.
     static func dress(_ popover: NSPopover) {
         guard NotchGlass.isOn else { return }
         popover.animates = false
@@ -1445,15 +1508,12 @@ enum NotchPopoverStyle {
         resize(viewController, popover: popover, to: NSSize(width: width, height: clamped))
     }
 
-    /// Resizes an open pop-up, without movement when Reduce Motion is on.
+    /// Resizes a pop-up. An open one goes there smoothly, without movement when Reduce Motion is
+    /// on. That moves its frame and scales nothing.
     static func resize(_ viewController: NSViewController, popover: NSPopover?, to size: NSSize) {
-        let animates = popover?.animates ?? false
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { popover?.animates = false }
-        // One that is open on glass still grows smoothly: that moves its frame and scales nothing.
-        else if NotchGlass.isOn, popover?.isShown == true { popover?.animates = true }
+        if let popover = popover as? NotchPopover, popover.isShown { return popover.resize(to: size, of: viewController) }
         if viewController.preferredContentSize != size { viewController.preferredContentSize = size }
         if let popover, popover.contentSize != size { popover.contentSize = size }
-        popover?.animates = animates
     }
 }
 
@@ -1461,6 +1521,7 @@ enum NotchPopoverStyle {
 
 /// The one row at the bottom of a pop-up that hides what most people rarely need.
 final class NotchShowMoreButton: FirstMouseButton {
+    override var shrinksWhenPressed: Bool { false }
     override var acceptsFirstResponder: Bool { isEnabled }
     override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 
@@ -1618,6 +1679,15 @@ final class NotchShowMore: NSStackView {
     @objc private func toggle() {
         isExpanded.toggle()
         Self.choices[key] = isExpanded
+        // The words and the arrow change in place, and what it opens fades in as there is room.
+        if window?.isVisible == true {
+            for view in [titleLabel.superview, isExpanded ? content : nil].compactMap({ $0 }) {
+                view.wantsLayer = true
+                let fade = CATransition()
+                fade.duration = NotchMotion.fade
+                view.layer?.add(fade, forKey: "toggled")
+            }
+        }
         refresh()
         onToggle()
         NSAccessibility.post(element: button, notification: .layoutChanged)

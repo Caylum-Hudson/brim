@@ -70,7 +70,7 @@ struct WeatherEnvironment {
     }
     var present: (NSPopover, NSView) -> Void = { $0.show(relativeTo: $1.bounds, of: $1, preferredEdge: .minY) }
     var dismiss: (NSPopover) -> Void = { $0.performClose(nil) }
-    var makePopover: () -> NSPopover = { NSPopover() }
+    var makePopover: () -> NSPopover = { NotchPopover() }
     /// Runs something after a pause. Returns how to cancel it.
     var after: (TimeInterval, @escaping () -> Void) -> (() -> Void) = { delay, work in
         let pending = DispatchWorkItem(block: work)

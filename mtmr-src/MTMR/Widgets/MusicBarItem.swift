@@ -478,7 +478,7 @@ class MusicBarItem: CustomButtonTouchBarItem, NSPopoverDelegate, NotchTransport 
         }
         guard view.window != nil else { return }
         let vc = NotchNowPlayingPopoverViewController()
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self

@@ -273,6 +273,60 @@ class CustomHeightButton: NSButton {
     fileprivate(set) var isSimulatorHovered = false
     /// The control of a glass song module under the pointer.
     private(set) var litControl: NotchGlassModule.Control?
+    /// The light under the pointer and how far the button is pushed in, on their way. Glass
+    /// does its own in `NotchGlassView`.
+    private var light = NotchRowSpring()
+    private var pushed = NotchRowSpring()
+    private lazy var ticker = NotchTicker { [weak self] in self?.step($0) }
+
+    var hoverLight: CGFloat { min(1, max(0, light.value)) }
+    var pressLight: CGFloat { min(1, max(0, pushed.value)) }
+    var isAnimating: Bool { ticker.isRunning }
+
+    override func highlight(_ flag: Bool) {
+        super.highlight(flag)
+        move()
+    }
+
+    /// Sends the light and the press on their way to what the pointer now asks. A click counts
+    /// at once: this is only how it looks.
+    private func move() {
+        guard window is StudioSimulator else { return rest() }
+        light.aim(at: isSimulatorHovered ? 1 : 0, spring: NotchMotion.hover, duration: NotchMotion.hover.settled)
+        // Down at once under the finger, and back up with a small bounce.
+        let spring = isHighlighted ? NotchMotion.press : NotchMotion.release
+        pushed.aim(at: isHighlighted ? 1 : 0, spring: spring, duration: spring.settled)
+        guard light.isMoving || pushed.isMoving else { return }
+        ticker.start(for: self)
+    }
+
+    private func step(_ time: CFTimeInterval) {
+        light.step(time)
+        pushed.step(time)
+        push()
+        needsDisplay = true
+        if !light.isMoving && !pushed.isMoving { ticker.stop() }
+    }
+
+    /// Where the pointer has it, without moving there: for a notch that is going away.
+    private func rest() {
+        ticker.stop()
+        light.finish(at: isSimulatorHovered ? 1 : 0)
+        pushed.finish(at: isHighlighted ? 1 : 0)
+        push()
+    }
+
+    /// Smaller about its middle while held. The view itself stays, and so does what a click hits.
+    /// Glass is never scaled, and Reduce Motion only has the light.
+    private func push() {
+        let size = NotchGlass.isOn || NotchMotion.reduces ? 1 : 1 - 0.04 * pushed.value
+        guard size != 1 || layer.map({ !CATransform3DIsIdentity($0.transform) }) == true else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let middle = CATransform3DMakeTranslation(bounds.width / 2 * (1 - size), bounds.height / 2 * (1 - size), 0)
+        layer?.transform = size == 1 ? CATransform3DIdentity : CATransform3DScale(middle, size, size, 1)
+        CATransaction.commit()
+    }
 
     deinit {
         pendingClick?.cancel()
@@ -286,6 +340,7 @@ class CustomHeightButton: NSButton {
         isSimulatorHovered = false
         litControl = nil
         highlight(false)
+        rest()
         needsDisplay = true
     }
 
@@ -340,6 +395,7 @@ class CustomHeightButton: NSButton {
         guard let simulator = window as? StudioSimulator else { return }
         isSimulatorHovered = true
         lightControl(at: event)
+        move()
         needsDisplay = true
         if let item = tileItem { simulator.tileHoverChanged(item, on: self) }
     }
@@ -370,6 +426,7 @@ class CustomHeightButton: NSButton {
             litControl = nil
             needsDisplay = true
         }
+        rest()
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -377,6 +434,7 @@ class CustomHeightButton: NSButton {
         guard let simulator = window as? StudioSimulator else { return }
         isSimulatorHovered = false
         litControl = nil
+        move()
         needsDisplay = true
         simulator.tileHoverChanged(nil, on: self)
     }
@@ -510,15 +568,16 @@ class CustomButtonCell: NSButtonCell {
         // Buttons that share one glass module show their glyphs in it.
         if NotchGlass.isOn, NotchGlass.isGrouped(button) {
             let bounds = controlView.bounds
-            if button.isSimulatorHovered || isHighlighted {
-                NSColor(white: 1, alpha: isHighlighted ? 0.25 : 0.15).setFill()
+            let alpha = NotchTile.State(hover: button.hoverLight, press: button.pressLight).light(0.15, 0.25)
+            if alpha > 0 {
+                NSColor(white: 1, alpha: alpha).setFill()
                 NSBezierPath(ovalIn: NSRect(x: bounds.midX - 15, y: bounds.midY - 15, width: 30, height: 30)).fill()
             }
             NotchTile.drawLogo(item.notchReadout, in: NSRect(x: bounds.midX - 8, y: bounds.midY - 8, width: 16, height: 16), color: .white)
             return
         }
         NotchTile.draw(item.notchReadout, in: controlView.bounds, look: NotchLook.current,
-                       state: .init(hovered: button.isSimulatorHovered, pressed: isHighlighted, selected: item.isNotchSelected))
+                       state: .init(hover: button.hoverLight, press: button.pressLight, selected: item.isNotchSelected))
     }
 
     override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
@@ -667,106 +726,80 @@ class CustomButtonCell: NSButtonCell {
             super.drawBezel(withFrame: frame, in: controlView)
             return
         }
-        let hovered = (controlView as? CustomHeightButton)?.isSimulatorHovered == true
         let pillRect = frame.insetBy(dx: 0.5, dy: 0.5)
         let radius = min(NotchPopoverStyle.controlRadius, pillRect.height / 2)
         let path = NSBezierPath(roundedRect: pillRect, xRadius: radius, yRadius: radius)
-
-        if let customBg = parentItem?.backgroundColor {
-            let base = isHighlighted
-                ? (customBg.highlight(withLevel: 0.24) ?? customBg)
-                : hovered
-                    ? (customBg.highlight(withLevel: 0.12) ?? customBg)
-                    : customBg
-            let top = base.highlight(withLevel: 0.10) ?? base
-            let bottom = base.shadow(withLevel: 0.10) ?? base
-            NSGradient(starting: top, ending: bottom)?.draw(in: path, angle: 90)
-            NSColor(white: 1.0, alpha: hovered ? 0.26 : 0.16).setStroke()
-            path.lineWidth = 0.5
+        let button = controlView as? CustomHeightButton
+        // At rest, under the pointer and held down, and on the way between them.
+        let states = bezel(in: controlView, accent: simulator.notchAccent)
+        let chrome = states.rest.toward(states.hover, button?.hoverLight ?? 0).toward(states.press, button?.pressLight ?? 0)
+        if chrome.top == chrome.bottom {
+            chrome.top.setFill()
+            path.fill()
+        } else {
+            NSGradient(starting: chrome.top, ending: chrome.bottom)?.draw(in: path, angle: 90)
+        }
+        if chrome.width > 0, chrome.stroke.alphaComponent > 0 {
+            chrome.stroke.setStroke()
+            path.lineWidth = chrome.width
             path.stroke()
-            return
+        }
+    }
+
+    private struct Bezel {
+        var top: NSColor
+        var bottom: NSColor
+        var stroke: NSColor
+        var width: CGFloat
+
+        init(_ top: NSColor, _ bottom: NSColor? = nil, stroke: NSColor = .clear, width: CGFloat = 0.5) {
+            (self.top, self.bottom, self.stroke, self.width) = (top, bottom ?? top, stroke, width)
         }
 
-        let role = resolvedNotchVisualRole(in: controlView)
-        if let accent = simulator.notchAccent {
-            switch role {
-            case .selectedAction:
-                let fillAlpha: CGFloat = isHighlighted ? 0.28 : (hovered ? 0.25 : 0.22)
-                accent.withAlphaComponent(fillAlpha).setFill()
-                path.fill()
-                accent.withAlphaComponent(0.90).setStroke()
-                path.lineWidth = 1.0
-                path.stroke()
-
-            case .statusDisplay:
-                // Passive telemetry stays visually quiet; only softly tint on direct hover/press.
-                if isHighlighted || hovered {
-                    NSColor(white: 1.0, alpha: isHighlighted ? 0.12 : 0.08).setFill()
-                    path.fill()
-                    NSColor(white: 1.0, alpha: 0.12).setStroke()
-                    path.lineWidth = 0.5
-                    path.stroke()
-                } else {
-                    NSColor(white: 1.0, alpha: 0.03).setFill()
-                    path.fill()
-                }
-
-            case .wingAction:
-                if isHighlighted {
-                    accent.withAlphaComponent(0.24).setFill()
-                    path.fill()
-                    accent.withAlphaComponent(0.85).setStroke()
-                    path.lineWidth = 1.0
-                    path.stroke()
-                } else if hovered {
-                    NSColor(white: 1.0, alpha: 0.13).setFill()
-                    path.fill()
-                    NSColor(white: 1.0, alpha: 0.16).setStroke()
-                    path.lineWidth = 0.5
-                    path.stroke()
-                } else {
-                    NotchPopoverStyle.wingRestingFill.setFill()
-                    path.fill()
-                    NSColor(white: 1.0, alpha: 0.09).setStroke()
-                    path.lineWidth = 0.5
-                    path.stroke()
-                }
-
-            case .mainRowAction:
-                if isHighlighted {
-                    accent.withAlphaComponent(0.24).setFill()
-                    path.fill()
-                    accent.withAlphaComponent(0.88).setStroke()
-                    path.lineWidth = 1.0
-                    path.stroke()
-                } else if hovered {
-                    NSColor(white: 1.0, alpha: 0.13).setFill()
-                    path.fill()
-                    accent.withAlphaComponent(0.32).setStroke()
-                    path.lineWidth = 0.5
-                    path.stroke()
-                } else {
-                    NotchPopoverStyle.mainRowRestingFill.setFill()
-                    path.fill()
-                    NSColor(white: 1.0, alpha: 0.08).setStroke()
-                    path.lineWidth = 0.5
-                    path.stroke()
-                }
+        func toward(_ next: Bezel, _ share: CGFloat) -> Bezel {
+            if share <= 0 { return self }
+            if share >= 1 { return next }
+            func mix(_ from: NSColor, _ to: NSColor) -> NSColor {
+                // Nothing at all has no hue of its own, so it takes the other's.
+                let start = from.alphaComponent == 0 ? to.withAlphaComponent(0) : from
+                let end = to.alphaComponent == 0 ? from.withAlphaComponent(0) : to
+                return start.blended(withFraction: share, of: end) ?? to
             }
-        } else if isHighlighted {
-            let mintTop = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.30)
-            let mintBottom = NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.18)
-            NSGradient(starting: mintTop, ending: mintBottom)?.draw(in: path, angle: 90)
-            NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: 0.60).setStroke()
-            path.lineWidth = 1.0
-            path.stroke()
-        } else {
-            let fillAlpha: CGFloat = hovered ? 0.13 : 0.08
-            NSColor(white: 1.0, alpha: fillAlpha).setFill()
-            path.fill()
-            NSColor(white: 1.0, alpha: hovered ? 0.20 : 0.10).setStroke()
-            path.lineWidth = 0.5
-            path.stroke()
+            return Bezel(mix(top, next.top), mix(bottom, next.bottom), stroke: mix(stroke, next.stroke),
+                         width: width + (next.width - width) * share)
+        }
+    }
+
+    private func bezel(in controlView: NSView, accent: NSColor?) -> (rest: Bezel, hover: Bezel, press: Bezel) {
+        func white(_ alpha: CGFloat) -> NSColor { NSColor(white: 1.0, alpha: alpha) }
+
+        if let custom = parentItem?.backgroundColor {
+            func shaded(_ base: NSColor, _ edge: CGFloat) -> Bezel {
+                Bezel(base.highlight(withLevel: 0.10) ?? base, base.shadow(withLevel: 0.10) ?? base, stroke: white(edge))
+            }
+            return (shaded(custom, 0.16), shaded(custom.highlight(withLevel: 0.12) ?? custom, 0.26),
+                    shaded(custom.highlight(withLevel: 0.24) ?? custom, 0.26))
+        }
+
+        guard let accent else {
+            let mint = { (alpha: CGFloat) in NSColor(red: 0.58, green: 0.92, blue: 0.83, alpha: alpha) }
+            return (Bezel(white(0.08), stroke: white(0.10)), Bezel(white(0.13), stroke: white(0.20)),
+                    Bezel(mint(0.30), mint(0.18), stroke: mint(0.60), width: 1.0))
+        }
+
+        switch resolvedNotchVisualRole(in: controlView) {
+        case .selectedAction:
+            let filled = { (alpha: CGFloat) in Bezel(accent.withAlphaComponent(alpha), stroke: accent.withAlphaComponent(0.90), width: 1.0) }
+            return (filled(0.22), filled(0.25), filled(0.28))
+        case .statusDisplay:
+            // Passive telemetry stays visually quiet; only softly tint on direct hover/press.
+            return (Bezel(white(0.03)), Bezel(white(0.08), stroke: white(0.12)), Bezel(white(0.12), stroke: white(0.12)))
+        case .wingAction:
+            return (Bezel(NotchPopoverStyle.wingRestingFill, stroke: white(0.09)), Bezel(white(0.13), stroke: white(0.16)),
+                    Bezel(accent.withAlphaComponent(0.24), stroke: accent.withAlphaComponent(0.85), width: 1.0))
+        case .mainRowAction:
+            return (Bezel(NotchPopoverStyle.mainRowRestingFill, stroke: white(0.08)), Bezel(white(0.13), stroke: accent.withAlphaComponent(0.32)),
+                    Bezel(accent.withAlphaComponent(0.24), stroke: accent.withAlphaComponent(0.88), width: 1.0))
         }
     }
 

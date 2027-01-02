@@ -70,7 +70,7 @@ class BatteryBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             self.refresh()
             return BatteryInspectorReader.readSnapshot(from: self.batteryInfo)
         }
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self

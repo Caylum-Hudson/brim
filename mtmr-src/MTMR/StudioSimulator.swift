@@ -153,9 +153,7 @@ final class StudioHotKeyManager {
     }
 }
 
-/// GPU-composited Dynamic Island / Notch morphing backdrop.
-/// Animates `CAShapeLayer.path` at 120fps inside a fixed transparent canvas
-/// so macOS never jitters or re-allocates window backing stores.
+/// Composites the notch inside a fixed transparent canvas. The window itself stays still.
 final class NotchBackdropView: NSView {
     enum VisualStyle {
         case bottomBar
@@ -229,16 +227,14 @@ final class NotchBackdropView: NSView {
         _ targetRect: CGRect,
         style: VisualStyle,
         expanded: Bool,
-        animated: Bool
+        path: CGPath? = nil,
+        detail: CGFloat = 1
     ) {
-        let styleChanged = (visualStyle != style)
         visualStyle = style
         isNotchExpanded = expanded
         currentShapeRect = targetRect
         guard targetRect.width > 1, targetRect.height > 1 else { return }
-        let shouldAnimateMorph = animated && !styleChanged
-
-        let targetPath = Self.makePath(for: targetRect, style: style, expanded: expanded)
+        let targetPath = path ?? Self.makePath(for: targetRect, style: style, expanded: expanded)
         let targetStrokeAlpha: CGFloat
         let targetShadowOpacity: Float
         let targetShadowRadius: CGFloat
@@ -290,109 +286,48 @@ final class NotchBackdropView: NSView {
         strokeLayer.frame = currentBounds
         glowLayer.frame = currentBounds
         glowMaskLayer.frame = currentBounds
+        fillLayer.path = targetPath
+        strokeLayer.path = targetPath
+        glowMaskLayer.path = targetPath
+        fillLayer.fillColor = targetFillColor
+        strokeLayer.strokeColor = stroke.withAlphaComponent(targetStrokeAlpha * detail).cgColor
+        fillLayer.shadowOpacity = targetShadowOpacity * Float(detail)
+        fillLayer.shadowRadius = targetShadowRadius
+        glowLayer.opacity = targetGlowOpacity * Float(detail)
         CATransaction.commit()
-
-        if shouldAnimateMorph, let fromPath = fillLayer.presentation()?.path ?? fillLayer.path {
-            fillLayer.removeAnimation(forKey: "morphPath")
-            strokeLayer.removeAnimation(forKey: "morphPath")
-            glowMaskLayer.removeAnimation(forKey: "morphPath")
-
-            if expanded {
-                let stiffness: CGFloat = 320
-                let damping: CGFloat = 24
-                let mass: CGFloat = 0.85
-
-                func makeSpring(_ keyPath: String, from: Any, to: Any) -> CASpringAnimation {
-                    let anim = CASpringAnimation(keyPath: keyPath)
-                    anim.fromValue = from
-                    anim.toValue = to
-                    anim.stiffness = stiffness
-                    anim.damping = damping
-                    anim.mass = mass
-                    anim.initialVelocity = 2.2
-                    anim.duration = anim.settlingDuration
-                    return anim
-                }
-
-                fillLayer.add(makeSpring("path", from: fromPath, to: targetPath), forKey: "morphPath")
-                strokeLayer.add(makeSpring("path", from: fromPath, to: targetPath), forKey: "morphPath")
-                glowMaskLayer.add(makeSpring("path", from: fromPath, to: targetPath), forKey: "morphPath")
-
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                fillLayer.path = targetPath
-                strokeLayer.path = targetPath
-                glowMaskLayer.path = targetPath
-                CATransaction.commit()
-
-                CATransaction.begin()
-                CATransaction.setAnimationDuration(0.22)
-                fillLayer.fillColor = targetFillColor
-                strokeLayer.strokeColor = stroke.withAlphaComponent(targetStrokeAlpha).cgColor
-                fillLayer.shadowOpacity = targetShadowOpacity
-                fillLayer.shadowRadius = targetShadowRadius
-                glowLayer.opacity = targetGlowOpacity
-                CATransaction.commit()
-            } else {
-                // Dynamic Island-style retract: a just-over-critically-damped spring. It leaves quickly,
-                // then glides into the camera housing with a long silky settle and never overshoots it.
-                let retractStiffness: CGFloat = 260
-                let retractMass: CGFloat = 1.0
-                let retractDamping: CGFloat = 2 * sqrt(retractStiffness * retractMass) + 2
-                let makeRetract: () -> CASpringAnimation = {
-                    let a = CASpringAnimation(keyPath: "path")
-                    a.fromValue = fromPath
-                    a.toValue = targetPath
-                    a.stiffness = retractStiffness
-                    a.damping = retractDamping
-                    a.mass = retractMass
-                    a.initialVelocity = 0
-                    a.duration = a.settlingDuration
-                    return a
-                }
-                fillLayer.add(makeRetract(), forKey: "morphPath")
-                strokeLayer.add(makeRetract(), forKey: "morphPath")
-                glowMaskLayer.add(makeRetract(), forKey: "morphPath")
-
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                fillLayer.path = targetPath
-                strokeLayer.path = targetPath
-                glowMaskLayer.path = targetPath
-                CATransaction.commit()
-
-                // Rim light, glow and drop shadow melt away early so the shape reads as pure black glass
-                CATransaction.begin()
-                CATransaction.setAnimationDuration(0.2)
-                CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-                fillLayer.fillColor = targetFillColor
-                strokeLayer.strokeColor = stroke.withAlphaComponent(targetStrokeAlpha).cgColor
-                fillLayer.shadowOpacity = targetShadowOpacity
-                fillLayer.shadowRadius = targetShadowRadius
-                glowLayer.opacity = targetGlowOpacity
-                CATransaction.commit()
-            }
-        } else {
-            fillLayer.removeAllAnimations()
-            strokeLayer.removeAllAnimations()
-            glowMaskLayer.removeAllAnimations()
-
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            fillLayer.path = targetPath
-            strokeLayer.path = targetPath
-            glowMaskLayer.path = targetPath
-            fillLayer.fillColor = targetFillColor
-            strokeLayer.strokeColor = stroke.withAlphaComponent(targetStrokeAlpha).cgColor
-            fillLayer.shadowOpacity = targetShadowOpacity
-            fillLayer.shadowRadius = targetShadowRadius
-            glowLayer.opacity = targetGlowOpacity
-            CATransaction.commit()
-        }
     }
 
-    /// Generates an exact 8-point / 4-curve closed path so `CASpringAnimation`
-    /// morphs smoothly between collapsed and expanded shapes with zero vertex glitches.
+    func setClassicOpacity(_ opacity: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        backdropGroupLayer.opacity = Float(opacity)
+        CATransaction.commit()
+    }
+
+    /// The camera stays fixed. The shoulders start at the menu bar's lower edge and widen below it.
+    static func classicPath(camera: NSRect, body: NSRect, menuBottom: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        let join = min(body.maxY, menuBottom)
+        let radius = min(20, body.width / 2, (join - body.minY) / 2)
+        guard radius > 0 else { return makePath(for: camera, style: .attachedNotch, expanded: false) }
+        let nearLeft = max(camera.minX, body.minX)
+        let nearRight = min(camera.maxX, body.maxX)
+        let shoulder = min(10, radius)
+        path.move(to: CGPoint(x: camera.minX, y: camera.maxY))
+        path.addLine(to: CGPoint(x: camera.maxX, y: camera.maxY))
+        path.addLine(to: CGPoint(x: nearRight, y: join))
+        path.addQuadCurve(to: CGPoint(x: body.maxX, y: join - shoulder), control: CGPoint(x: body.maxX, y: join))
+        path.addLine(to: CGPoint(x: body.maxX, y: body.minY + radius))
+        path.addQuadCurve(to: CGPoint(x: body.maxX - radius, y: body.minY), control: CGPoint(x: body.maxX, y: body.minY))
+        path.addLine(to: CGPoint(x: body.minX + radius, y: body.minY))
+        path.addQuadCurve(to: CGPoint(x: body.minX, y: body.minY + radius), control: CGPoint(x: body.minX, y: body.minY))
+        path.addLine(to: CGPoint(x: body.minX, y: join - shoulder))
+        path.addQuadCurve(to: CGPoint(x: nearLeft, y: join), control: CGPoint(x: body.minX, y: join))
+        path.addLine(to: CGPoint(x: camera.minX, y: camera.maxY))
+        path.closeSubpath()
+        return path
+    }
+
     static func makePath(for rect: CGRect, style: VisualStyle, expanded: Bool) -> CGPath {
         switch style {
         case .bottomBar:
@@ -1062,8 +997,11 @@ final class StudioSimulator: NSPanel {
     func refreshPalette() {
         guard isNotchMode else { return }
         if isShowingPieces { pieces.refreshColors() }
-        surface.setShapeRect(surface.currentShapeRect, style: surface.visualStyle,
-                             expanded: surface.isNotchExpanded, animated: false)
+        if classicLayout != nil, !isShowingPieces { showClassic() }
+        else {
+            surface.setShapeRect(surface.currentShapeRect, style: surface.visualStyle,
+                                 expanded: surface.isNotchExpanded)
+        }
         for case let pin as NotchPinBarItem in leftWingItems + rightWingItems { pin.refreshTint() }
         func invalidate(_ view: NSView) {
             view.needsDisplay = true
@@ -2486,7 +2424,7 @@ final class StudioSimulator: NSPanel {
                 if frame != canvas { positionPanel() }
             } else if frame != canvas {
                 setFrame(canvas, display: false)
-                surface.setShapeRect(collapsedLocal, style: style, expanded: false, animated: false)
+                surface.setShapeRect(collapsedLocal, style: style, expanded: false)
             }
             surface.setDwellAccentVisible(true, in: collapsedLocal)
 
@@ -2787,7 +2725,7 @@ final class StudioSimulator: NSPanel {
 
         surface.setDwellAccentVisible(false, in: collapsedLocal)
         if surface.currentShapeRect == .zero {
-            surface.setShapeRect(collapsedLocal, style: style, expanded: false, animated: false)
+            surface.setShapeRect(collapsedLocal, style: style, expanded: false)
         }
 
         ignoresMouseEvents = false
@@ -2803,47 +2741,8 @@ final class StudioSimulator: NSPanel {
 
         NotificationCenter.default.post(name: Notification.Name("StudioSimulatorDidOpen"), object: self)
 
-        if animated && Self.reducesMotion {
-            fadeWithoutMovement()
-        }
-        surface.setShapeRect(expandedLocal, style: style, expanded: true, animated: animated && !Self.reducesMotion)
-
-        if animated, !Self.reducesMotion, let layer = contentContainer.layer {
-            layer.removeAllAnimations()
-            layer.opacity = 1.0
-            animateContentBlur(layer, from: 6, to: 0, duration: 0.24) { [weak self] in
-                guard let self, self.isNotchOpen else { return }
-                self.contentContainer.layer?.filters = nil
-            }
-
-            let opacityAnim = CABasicAnimation(keyPath: "opacity")
-            opacityAnim.fromValue = 0.0
-            opacityAnim.toValue = 1.0
-            opacityAnim.duration = 0.16
-            opacityAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            layer.add(opacityAnim, forKey: "contentFadeIn")
-
-            // Scale symmetrically from top-center of contentContainer (not bottom-left 0,0)
-            let cx = expandedLocal.width / 2
-            let cy = expandedLocal.height
-            var startTransform = CATransform3DIdentity
-            startTransform = CATransform3DTranslate(startTransform, cx, cy, 0)
-            startTransform = CATransform3DScale(startTransform, 0.92, 0.84, 1.0)
-            startTransform = CATransform3DTranslate(startTransform, -cx, -cy + 12, 0)
-
-            let transformAnim = CASpringAnimation(keyPath: "transform")
-            transformAnim.fromValue = NSValue(caTransform3D: startTransform)
-            transformAnim.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-            transformAnim.stiffness = 340
-            transformAnim.damping = 24
-            transformAnim.mass = 0.85
-            transformAnim.duration = transformAnim.settlingDuration
-            layer.add(transformAnim, forKey: "contentSpringIn")
-        } else {
-            contentContainer.layer?.removeAllAnimations()
-            contentContainer.layer?.opacity = 1.0
-            contentContainer.alphaValue = 1.0
-        }
+        moveClassic(from: collapsedLocal, to: expandedLocal, style: style, geometry: geometry, animated: animated)
+        updatePassThrough(at: pointerLocation())
 
         if byHotkey {
             reevaluateAutoCollapse(for: NSEvent.mouseLocation)
@@ -2891,102 +2790,126 @@ final class StudioSimulator: NSPanel {
         let expandedLocal = localRect(fromScreenRect: Self.notchExpandedFrame(for: geometry, preferred: preferredWidth, style: style), in: canvas)
         surface.setDwellAccentVisible(false, in: collapsedLocal)
 
-        if animated && Self.reducesMotion {
-            fadeWithoutMovement()
+        moveClassic(from: collapsedLocal, to: expandedLocal, style: style, geometry: geometry, animated: animated)
+    }
+
+    private struct ClassicLayout {
+        var camera: NSRect
+        var open: NSRect
+        var style: NotchBackdropView.VisualStyle
+        var ceiling: CGFloat
+    }
+
+    private var classicLayout: ClassicLayout?
+    private var classicSpring = NotchRowSpring()
+    private lazy var classicTicker = NotchTicker { [weak self] in self?.continueClassic($0) }
+    private var classicDeadline: Timer?
+    private let classicReveal = CALayer()
+    private var classicFade = false
+
+    private func moveClassic(from camera: NSRect, to open: NSRect, style: NotchBackdropView.VisualStyle,
+                             geometry: NotchGeometry, animated: Bool) {
+        var camera = camera
+        if style == .attachedNotch {
+            camera.origin.x = camera.midX - geometry.notchWidth / 2
+            camera.size.width = geometry.notchWidth
         }
-        if animated, !Self.reducesMotion, let layer = contentContainer.layer {
-            // Content softly defocuses, fades and is drawn up into the camera housing while the
-            // black glass retracts around it, so nothing is ever left floating outside the shape.
-            let cx = expandedLocal.width / 2
-            let cy = expandedLocal.height
-            var endTransform = CATransform3DIdentity
-            endTransform = CATransform3DTranslate(endTransform, cx, cy, 0)
-            endTransform = CATransform3DScale(endTransform, 0.62, 0.5, 1.0)
-            endTransform = CATransform3DTranslate(endTransform, -cx, -cy, 0)
-            let startTransform = layer.presentation()?.transform ?? CATransform3DIdentity
+        classicLayout = ClassicLayout(camera: camera, open: open, style: style,
+                                      ceiling: surface.bounds.height - geometry.notchHeight)
+        pieces.metrics = .init(cameraWidth: geometry.notchWidth, menuHeight: geometry.notchHeight,
+                               hasCamera: style == .attachedNotch)
+        let target: CGFloat = isNotchOpen ? 1 : 0
+        classicFade = animated && NotchMotion.reduces
+        if animated {
+            classicSpring.aim(at: target, spring: isNotchOpen ? NotchMotion.open : NotchMotion.close,
+                              duration: classicFade ? NotchMotion.fade : isNotchOpen ? 0.42 : 0.34)
+        }
+        guard animated, classicSpring.isMoving else { return finishClassic() }
+        showClassic()
+        classicTicker.start(for: surface)
+        classicDeadline?.invalidate()
+        let deadline = (classicSpring.remaining + 0.05) * NotchMotion.slowness
+        let timer = Timer(timeInterval: deadline, repeats: false) { [weak self] _ in self?.finishClassic() }
+        classicDeadline = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
 
-            layer.removeAnimation(forKey: "contentSpringIn")
-            layer.removeAnimation(forKey: "contentFadeIn")
+    private func continueClassic(_ time: CFTimeInterval) {
+        classicSpring.step(time)
+        if classicSpring.isMoving { showClassic() } else { finishClassic() }
+    }
 
-            CATransaction.begin()
-            CATransaction.setCompletionBlock { [weak self] in
-                guard let self, !self.isNotchOpen else { return }
-                self.contentContainer.isHidden = true
-                self.contentContainer.layer?.removeAllAnimations()
-                self.contentContainer.layer?.transform = CATransform3DIdentity
-                self.contentContainer.layer?.filters = nil
-            }
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = layer.presentation()?.opacity ?? layer.opacity
-            fade.toValue = 0.0
-            fade.duration = 0.2
-            fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0.0, 0.8, 0.6)
-            layer.opacity = 0.0
-            layer.add(fade, forKey: "contentFadeOut")
+    private func stopClassic() {
+        classicTicker.stop()
+        classicDeadline?.invalidate()
+        classicDeadline = nil
+        contentContainer.layer?.mask = nil
+    }
 
-            let pull = CABasicAnimation(keyPath: "transform")
-            pull.fromValue = NSValue(caTransform3D: startTransform)
-            pull.toValue = NSValue(caTransform3D: endTransform)
-            pull.duration = 0.26
-            pull.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.0, 0.2, 1.0)
-            pull.fillMode = .forwards
-            pull.isRemovedOnCompletion = false
-            layer.add(pull, forKey: "contentPullOut")
+    private func clearClassic() {
+        stopClassic()
+        classicLayout = nil
+        classicSpring.finish(at: 0)
+        surface.setClassicOpacity(1)
+    }
 
-            animateContentBlur(layer, from: 0, to: 8, duration: 0.2, completion: nil)
-            CATransaction.commit()
+    private func finishClassic() {
+        stopClassic()
+        classicFade = false
+        classicSpring.finish(at: isNotchOpen ? 1 : 0)
+        showClassic()
+        contentContainer.isHidden = !isNotchOpen
+    }
 
-            surface.setShapeRect(collapsedLocal, style: style, expanded: false, animated: true)
+    private func classicBody(_ layout: ClassicLayout) -> NSRect {
+        let attached = layout.style == .attachedNotch
+        let final = NSRect(x: layout.open.minX, y: layout.open.minY, width: layout.open.width,
+                           height: (attached ? layout.ceiling : layout.open.maxY) - layout.open.minY)
+        if classicFade { return final }
+        let p = classicSpring.value
+        let start = attached
+            ? NSRect(x: layout.camera.minX, y: layout.ceiling, width: layout.camera.width, height: 0)
+            : layout.camera
+        let drop = NotchRowPath.phase(p, from: 0, to: 0.35)
+        let down = NSRect(x: start.minX, y: NotchSpring.mix(start.minY, final.minY, drop), width: start.width,
+                          height: NotchSpring.mix(start.height, final.height, drop))
+        var body = NotchRowPath.mix(down, final, NotchRowPath.spread(p, end: true))
+        if !attached, body.width > start.width { body.size.height = max(0, min(body.maxY, layout.ceiling) - body.minY) }
+        return body
+    }
+
+    private func showClassic() {
+        guard let layout = classicLayout else { return }
+        let p = classicSpring.value
+        let body = classicBody(layout)
+        let hasBody = (p > 0 || classicFade) && body.height > 1
+        let model = isNotchOpen ? layout.open : layout.camera
+        let path: CGPath
+        if hasBody, layout.style == .attachedNotch {
+            path = NotchBackdropView.classicPath(camera: layout.camera, body: body, menuBottom: layout.ceiling)
         } else {
-            surface.setShapeRect(collapsedLocal, style: style, expanded: false, animated: false)
-            contentContainer.layer?.removeAllAnimations()
-            contentContainer.layer?.filters = nil
-            contentContainer.layer?.transform = CATransform3DIdentity
-            contentContainer.layer?.opacity = 0.0
-            contentContainer.isHidden = true
+            path = NotchBackdropView.makePath(for: hasBody ? body : layout.camera, style: layout.style, expanded: hasBody)
         }
-    }
-
-    private static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-
-    /// Reduce Motion: the notch cross-fades between open and closed in place of
-    /// the spring, scale and blur.
-    private func fadeWithoutMovement() {
-        let fade = CATransition()
-        fade.type = .fade
-        fade.duration = 0.15
-        surface.layer?.add(fade, forKey: "reducedMotionFade")
-    }
-
-    /// Animates a transient Gaussian blur on the content layer. The filter only exists for the
-    /// duration of a transition; callers remove it afterwards so the idle notch composites nothing extra.
-    private func animateContentBlur(
-        _ layer: CALayer,
-        from: CGFloat,
-        to: CGFloat,
-        duration: CFTimeInterval,
-        completion: (() -> Void)?
-    ) {
-        guard let blur = CIFilter(name: "CIGaussianBlur") else {
-            completion?()
-            return
-        }
-        blur.setDefaults()
-        blur.setValue(to, forKey: kCIInputRadiusKey)
-        CATransaction.begin()
-        CATransaction.setCompletionBlock(completion)
+        let ink = classicFade ? NotchRowPath.phase(p, from: 0, to: 0.88) : NotchRowPath.content(p)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.filters = [blur]
-        CATransaction.commit()
-        let anim = CABasicAnimation(keyPath: "filters.CIGaussianBlur.inputRadius")
-        anim.fromValue = from
-        anim.toValue = to
-        anim.duration = duration
-        anim.timingFunction = CAMediaTimingFunction(name: to > from ? .easeIn : .easeOut)
-        layer.add(anim, forKey: "contentBlur")
+        surface.setShapeRect(model, style: layout.style, expanded: hasBody, path: path, detail: ink)
+        // Content holds its layout and its hit areas as the body uncovers it.
+        if classicSpring.isMoving, !classicFade, ink > 0 {
+            classicReveal.backgroundColor = NSColor.black.cgColor
+            classicReveal.frame = body.offsetBy(dx: -layout.open.minX, dy: -layout.open.minY)
+            contentContainer.layer?.mask = classicReveal
+        } else { contentContainer.layer?.mask = nil }
+        contentContainer.layer?.opacity = Float(ink)
+        surface.setClassicOpacity(classicFade ? ink : 1)
         CATransaction.commit()
     }
+
+#if STUDIO_SELF_TEST
+    var classicMotionBody: NSRect? { classicLayout.map(classicBody) }
+    var isMovingClassic: Bool { classicTicker.isRunning || classicDeadline != nil }
+    func tickClassic(_ time: CFTimeInterval) { continueClassic(time) }
+#endif
 
     private func resetHoveredButtons(in root: NSView) {
         if let btn = root as? CustomHeightButton {
@@ -3012,13 +2935,14 @@ final class StudioSimulator: NSPanel {
     @objc private func positionPanel() {
         if !isNotchMode {
             guard let screen = NSScreen.screens.first else { return }
+            if classicLayout != nil { clearClassic() }
             leavePieces()
             level = .floating
             ignoresMouseEvents = false
             let frame = Self.panelFrame(in: screen.visibleFrame, preferred: preferredWidth)
             setFrame(frame, display: true)
             let local = CGRect(origin: .zero, size: frame.size)
-            surface.setShapeRect(local, style: .bottomBar, expanded: true, animated: false)
+            surface.setShapeRect(local, style: .bottomBar, expanded: true)
             contentContainer.isHidden = false
             contentContainer.layer?.opacity = 1.0
             contentContainer.alphaValue = 1
@@ -3044,17 +2968,11 @@ final class StudioSimulator: NSPanel {
         leavePieces()
         let canvas = notchCanvasFrame(for: geometry, style: style)
         setFrame(canvas, display: true)
-        let targetScreen = isNotchOpen
-            ? Self.notchExpandedFrame(for: geometry, preferred: preferredWidth, style: style)
-            : Self.notchCollapsedFrame(for: geometry, style: style)
-        let targetLocal = localRect(fromScreenRect: targetScreen, in: canvas)
+        let camera = localRect(fromScreenRect: Self.notchCollapsedFrame(for: geometry, style: style), in: canvas)
+        let target = localRect(fromScreenRect: Self.notchExpandedFrame(for: geometry, preferred: preferredWidth, style: style), in: canvas)
         ignoresMouseEvents = !isNotchOpen
-        surface.setShapeRect(targetLocal, style: style, expanded: isNotchOpen, animated: false)
-        contentContainer.isHidden = !isNotchOpen
-        contentContainer.layer?.opacity = isNotchOpen ? 1.0 : 0.0
-        if isNotchOpen {
-            layoutContents(in: targetLocal, style: style)
-        }
+        if isNotchOpen { layoutContents(in: target, style: style) }
+        moveClassic(from: camera, to: target, style: style, geometry: geometry, animated: false)
     }
 
     func layoutContents(forPanelWidth panelWidth: CGFloat) {
@@ -3067,36 +2985,33 @@ final class StudioSimulator: NSPanel {
         let bottomInset: CGFloat = (style == .bottomBar) ? 8 : 12
         contentContainer.frame = targetRect
 
-        let showWings = (style == .attachedNotch) && (!leftWingItems.isEmpty || !rightWingItems.isEmpty)
+        let showWings = style == .attachedNotch && (!leftWingItems.isEmpty || !rightWingItems.isEmpty)
         leftWingContainer.isHidden = !showWings
         rightWingContainer.isHidden = !showWings
-        deck.isHidden = style == .bottomBar
-        deck.frame = contentContainer.bounds
-        deck.cameraWidth = style == .attachedNotch ? (validActiveScreen().map { NotchGeometry.current(for: $0).notchWidth } ?? 204) : 0
-        if !showWings {
-            deck.leftSpace = targetRect.width / 2 - deck.cameraWidth / 2 - 38
-            deck.rightSpace = deck.leftSpace
+        deck.isHidden = true
+        let available = max(1, targetRect.width - horizontalInset * 2)
+        let gap = NotchPopoverStyle.controlSpacing
+        func room(for items: [NSTouchBarItem]) -> CGFloat {
+            guard showWings, !items.isEmpty else { return 0 }
+            let views = items.compactMap(\.view)
+            let natural = views.map { Self.widthSpec(for: $0).naturalWidth }.reduce(0, +)
+            return min(floor(available * 0.28), natural + gap * CGFloat(views.count))
         }
+        let left = room(for: leftWingItems)
+        let right = room(for: rightWingItems)
         if showWings {
-            let notchWidth = deck.cameraWidth
-            let topCameraHeight = max(24, targetRect.height - 54)
-            let wingHeight: CGFloat = NotchPopoverStyle.wingHeight
-            let wingY = targetRect.height - topCameraHeight + (topCameraHeight - wingHeight) / 2
-            let leftMinX: CGFloat = 26
-            let leftMaxX = max(leftMinX, targetRect.width / 2 - notchWidth / 2 - 12)
-            let rightMinX = min(targetRect.width - 26, targetRect.width / 2 + notchWidth / 2 + 12)
-            let rightMaxX = max(rightMinX, targetRect.width - 26)
-
-            leftWingContainer.frame = NSRect(x: leftMinX, y: wingY, width: max(0, leftMaxX - leftMinX), height: wingHeight)
-            rightWingContainer.frame = NSRect(x: rightMinX, y: wingY, width: max(0, rightMaxX - rightMinX), height: wingHeight)
-
-            layoutWingContainer(leftWingContainer, items: leftWingItems, alignRight: false, height: wingHeight)
-            layoutWingContainer(rightWingContainer, items: rightWingItems, alignRight: true, height: wingHeight)
+            let height = NotchPopoverStyle.wingHeight
+            let y = bottomInset + (NotchPopoverStyle.mainControlHeight - height) / 2
+            leftWingContainer.frame = NSRect(x: horizontalInset, y: y, width: max(0, left - gap), height: height)
+            rightWingContainer.frame = NSRect(x: targetRect.width - horizontalInset - max(0, right - gap),
+                                             y: y, width: max(0, right - gap), height: height)
+            layoutWingContainer(leftWingContainer, items: leftWingItems, alignRight: false, height: height)
+            layoutWingContainer(rightWingContainer, items: rightWingItems, alignRight: true, height: height)
         }
 
-        let width = max(1, targetRect.width - horizontalInset * 2)
+        let width = max(1, available - left - right)
         let compactStripAllowance = compact ? min(CGFloat(176), max(0, width - 1)) : 0
-        let face = NSRect(x: horizontalInset, y: bottomInset, width: max(1, width - compactStripAllowance), height: NotchPopoverStyle.mainControlHeight)
+        let face = NSRect(x: horizontalInset + left, y: bottomInset, width: max(1, width - compactStripAllowance), height: NotchPopoverStyle.mainControlHeight)
         (host ?? row)?.isHidden = expanded
         if let host {
             faceWidth?.constant = face.width
@@ -3113,7 +3028,7 @@ final class StudioSimulator: NSPanel {
         }
         if let strip {
             if expanded {
-                strip.frame = NSRect(x: horizontalInset, y: bottomInset, width: width, height: NotchPopoverStyle.mainControlHeight)
+                strip.frame = NSRect(x: horizontalInset + left, y: bottomInset, width: width, height: NotchPopoverStyle.mainControlHeight)
             } else {
                 let gapBeforeStrip: CGFloat = compactStripAllowance > 4 ? NotchPopoverStyle.controlSpacing : 0
                 let stripWidth = max(1, compactStripAllowance - gapBeforeStrip)
@@ -3170,6 +3085,7 @@ final class StudioSimulator: NSPanel {
     }
 
     private func preparePieces(for geometry: NotchGeometry, style: NotchBackdropView.VisualStyle) {
+        if classicLayout != nil { clearClassic() }
         let canvas = Self.piecesCanvasFrame(for: geometry, preferred: preferredWidth, attached: style == .attachedNotch)
         if frame != canvas { setFrame(canvas, display: false) }
         isShowingPieces = true
@@ -3185,7 +3101,7 @@ final class StudioSimulator: NSPanel {
         // Open or closed, all there is above the pieces is the camera.
         let camera = localRect(fromScreenRect: Self.notchCollapsedFrame(for: geometry, style: style), in: canvas)
         if surface.currentShapeRect != camera || surface.visualStyle != style || surface.isNotchExpanded {
-            surface.setShapeRect(camera, style: style, expanded: false, animated: false)
+            surface.setShapeRect(camera, style: style, expanded: false)
         }
     }
 
@@ -3246,7 +3162,7 @@ final class StudioSimulator: NSPanel {
 
     func tileHoverChanged(_ item: CustomButtonTouchBarItem?, on button: NSView) {
         guard isShowingPieces else { return }
-        guard let item else { return pieces.hideLabel() }
+        guard let item else { return pieces.hideLabel(for: button) }
         var readout = item.notchReadout
         if let control = (button as? CustomHeightButton)?.litControl, case let .media(_, _, _, _, playing) = readout.kind {
             (readout.name, readout.detail) = (control.name(playing: playing), nil)
@@ -3268,10 +3184,14 @@ final class StudioSimulator: NSPanel {
     /// The window covers more than the notch. Clicks that miss the notch belong
     /// to whatever is behind it.
     private func updatePassThrough(at mouse: NSPoint) {
-        guard isShowingPieces else { return }
+        guard isShowingPieces || classicLayout != nil else { return }
         let takesMouse: Bool
         if trackingButton != nil || directDrag != nil || isCarrying || (isNotchOpen && activeFileDragChangeCount != nil) {
             takesMouse = true
+        } else if let classicLayout, !isShowingPieces {
+            let point = surface.convert(convertPoint(fromScreen: mouse), from: nil)
+            let belowMenu = classicLayout.open.contains(point) && point.y < classicLayout.ceiling
+            takesMouse = isNotchOpen && (belowMenu || classicLayout.camera.contains(point))
         } else {
             takesMouse = isNotchOpen && pieces.contains(piecesPoint(mouse))
         }
@@ -3558,6 +3478,7 @@ final class StudioSimulator: NSPanel {
         removeAllMonitors()
         hotKeyManager?.unregister()
         isNotchOpen = false
+        if classicLayout != nil { clearClassic() }
         heldOpenForStudio = false
         previewOnlyUntil = nil
         directDrag = nil

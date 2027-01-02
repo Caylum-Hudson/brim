@@ -308,7 +308,7 @@ final class NotchRecentTrayBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
                 let vc = NotchRecentTrayPopoverViewController(files: combined) { [weak self] in
                     self?.popover?.performClose(nil)
                 }
-                let pop = NSPopover()
+                let pop = NotchPopover()
                 NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
                 pop.delegate = self
@@ -2981,7 +2981,7 @@ final class NotchAppVolumeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                     self.popover = nil
                 }
                 let vc = NotchAppVolumePopoverViewController(master: master, apps: apps, initialNote: initialError)
-                let pop = NSPopover()
+                let pop = NotchPopover()
                 NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
                 pop.delegate = self
@@ -4142,7 +4142,7 @@ final class NotchKeepAwakeBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                 self?.session.watchedAppBundleID = bundleID
             }
         )
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self
@@ -5101,7 +5101,7 @@ final class NotchRunawayAlertBarItem: CustomButtonTouchBarItem, NSPopoverDelegat
                 self.updateButtonSummary()
             }
         )
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self

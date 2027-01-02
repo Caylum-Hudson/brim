@@ -158,7 +158,7 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
                         self?.popover?.performClose(nil)
                     }
                 )
-                let pop = NSPopover()
+                let pop = NotchPopover()
                 NotchPopoverStyle.dress(pop)
                 pop.behavior = .transient
                 pop.delegate = self

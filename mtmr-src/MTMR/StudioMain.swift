@@ -71,7 +71,7 @@ private extension NSWindow {
 enum StudioMain {
     static func main() {
 #if STUDIO_SELF_TEST
-        if CommandLine.arguments.contains(where: { $0.hasSuffix("self-test") || $0.hasPrefix("--render-") || $0 == "--film-carry" }) { HiddenTestWindows.start() }
+        if CommandLine.arguments.contains(where: { $0.hasSuffix("self-test") || $0.hasPrefix("--render-") || $0 == "--film-carry" || $0 == "--film-motion" }) { HiddenTestWindows.start() }
         if CommandLine.arguments.contains("--metrics-diagnostic") {
             SystemMetrics.startMonitoring(.ram)
             SystemMetrics.startMonitoring(.gpu)
@@ -128,6 +128,10 @@ enum StudioMain {
         }
         if let index = CommandLine.arguments.firstIndex(of: "--film-carry"), CommandLine.arguments.count > index + 1 {
             NotchPieceChecks.film(to: CommandLine.arguments[index + 1])
+            return
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--film-motion"), CommandLine.arguments.count > index + 3 {
+            NotchMotionFilm.run(to: CommandLine.arguments[index + 1], scenes: CommandLine.arguments[index + 2], look: CommandLine.arguments[index + 3])
             return
         }
         if CommandLine.arguments.contains("--self-test") {

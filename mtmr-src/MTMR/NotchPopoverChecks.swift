@@ -100,6 +100,7 @@ enum NotchPopoverChecks {
         checkWidths()
         checkLongNames()
         checkSameNamedApps()
+        checkPopoverMotion()
         writeSheet(rendered, to: folder.appendingPathComponent("sheet.png"))
         precondition(problems.isEmpty, "Pop-up layout: " + problems.joined(separator: "\n"))
         print("PASS: \(rendered.count) pop-up states fit 1280×800, 1440×900 and 1512×982 from either end of the notch, clip nothing, and keep every control behind Show More.")
@@ -624,6 +625,107 @@ enum NotchPopoverChecks {
         add("weather-empty") { weather("", access: .notAsked) }
         add("weather-error") { weather("Couldn’t find “\(long)”. Check the spelling.", access: .denied) }
         return list
+    }
+
+    // MARK: - Motion checks
+
+    /// Pop-ups leave nothing running after closing, clicks count immediately without waiting on
+    /// press springs, and Reduce Motion keeps pop-ups and buttons from moving or scaling.
+    private static func checkPopoverMotion() {
+        let savedLook = AppSettings.notchLook
+        let savedReduced = NotchMotion.forcesReduced
+        defer {
+            AppSettings.notchLook = savedLook
+            NotchMotion.forcesReduced = savedReduced
+        }
+
+        func pump(until done: () -> Bool, limit: TimeInterval = 1.2) {
+            let deadline = Date().addingTimeInterval(limit)
+            while !done(), Date() < deadline {
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
+            }
+        }
+
+        // Hidden anchor window (HiddenTestWindows keeps alpha at 0 and focus away).
+        let host = NSWindow(contentRect: NSRect(x: 200, y: 500, width: 120, height: 44), styleMask: [.borderless], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.ignoresMouseEvents = true
+        host.hasShadow = false
+        let anchor = NSView(frame: NSRect(x: 20, y: 6, width: 80, height: 32))
+        host.contentView?.addSubview(anchor)
+        host.orderFront(nil)
+        defer { host.orderOut(nil) }
+
+        for look in [NotchLook.glass, .dials] {
+            AppSettings.notchLook = look.rawValue
+            NotchMotion.forcesReduced = false
+
+            let popover = NotchPopover()
+            NotchPopoverStyle.dress(popover)
+            popover.behavior = .applicationDefined
+            popover.contentViewController = samples().first { $0.name == "keep-awake-active" }!.make()
+            popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+            precondition(popover.isShown, "\(look): pop-up should be shown right after show()")
+            pump(until: { !popover.isMoving })
+            precondition(!popover.isMoving, "\(look): pop-up should settle after opening")
+
+            let popWindow = popover.contentViewController?.view.window
+            popover.close()
+            precondition(!popover.isShown, "\(look): closing must count at once")
+            precondition(popWindow?.ignoresMouseEvents == true, "\(look): leaving pop-up must ignore clicks at once")
+            pump(until: { !popover.isMoving && !NotchPopover.anyMoving })
+            precondition(!popover.isMoving && !NotchPopover.anyMoving, "\(look): nothing may keep animating after a pop-up closes")
+
+            // Reduce Motion: fades in place without moving the window, glass insets, or content transform.
+            NotchMotion.forcesReduced = true
+            let reduced = NotchPopover()
+            NotchPopoverStyle.dress(reduced)
+            reduced.behavior = .applicationDefined
+            reduced.contentViewController = samples().first { $0.name == "keep-awake-active" }!.make()
+            reduced.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+            guard let rWin = reduced.contentViewController?.view.window, let rRoot = reduced.contentViewController?.view else {
+                preconditionFailure("\(look): reduced pop-up has no window")
+            }
+            let startOrigin = rWin.frame.origin
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.04))
+            precondition(rWin.frame.origin == startOrigin, "\(look): Reduce Motion moved the pop-up window")
+            if let glass = rRoot.subviews.compactMap({ $0 as? NotchGlassView }).first {
+                let nonzero = rRoot.constraints.filter { $0.firstItem === glass && $0.constant != 0 }
+                precondition(nonzero.isEmpty, "\(look): Reduce Motion inset the pop-up glass")
+            }
+            if let transform = rWin.contentView?.layer?.transform {
+                precondition(CATransform3DIsIdentity(transform), "\(look): Reduce Motion scaled the pop-up")
+            }
+            reduced.close()
+            pump(until: { !reduced.isMoving && !NotchPopover.anyMoving })
+            precondition(!reduced.isMoving && !NotchPopover.anyMoving, "\(look): reduced pop-up left animations running")
+        }
+
+        // Clicks count immediately without waiting on a press/release spring, and Reduce Motion never scales.
+        var clicks = 0
+        final class ClickBox: NSObject {
+            let fire: () -> Void
+            init(_ fire: @escaping () -> Void) { self.fire = fire }
+            @objc func go() { fire() }
+        }
+        let target = ClickBox { clicks += 1 }
+        let button = FirstMouseButton(frame: NSRect(x: 10, y: 6, width: 80, height: 28))
+        button.title = "Go"
+        button.target = target
+        button.action = #selector(ClickBox.go)
+        host.contentView?.addSubview(button)
+        NotchMotion.forcesReduced = false
+        NotchPopoverMotion.press(button, true)
+        button.performClick(nil)
+        precondition(clicks == 1, "A pop-up button click must count at once")
+        NotchPopoverMotion.press(button, false)
+
+        NotchMotion.forcesReduced = true
+        let reducedButton = FirstMouseButton(frame: NSRect(x: 10, y: 6, width: 80, height: 28))
+        reducedButton.wantsLayer = true
+        host.contentView?.addSubview(reducedButton)
+        NotchPopoverMotion.press(reducedButton, true)
+        precondition(reducedButton.layer.map { CATransform3DIsIdentity($0.transform) } ?? true, "Reduce Motion must not scale pressed buttons")
     }
 
     // MARK: - Helpers

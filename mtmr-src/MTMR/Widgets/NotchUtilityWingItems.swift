@@ -89,7 +89,7 @@ final class NotchMirrorBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
         guard view.window != nil else { return }
 
         let vc = NotchMirrorPopoverViewController()
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self
@@ -589,7 +589,7 @@ final class NotchScratchpadBarItem: CustomButtonTouchBarItem, NSPopoverDelegate 
         guard view.window != nil else { return }
 
         let vc = NotchScratchpadPopoverViewController(defaultsKey: Self.defaultsKey)
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self
@@ -1114,6 +1114,15 @@ final class NotchScratchpadPopoverViewController: NSViewController, NSTextViewDe
 
     private func rebuildChecklistView() {
         defer { fitChecklist() }
+        // A line is known by its words, so that those under a new one move down and are not new.
+        NotchPopoverMotion.rebuild(checklistStack, rows: {
+            checklistStack.arrangedSubviews.compactMap { view in
+                ((view as? NSButton)?.title ?? (view as? NSTextField)?.stringValue).map { ($0, view) }
+            }
+        }) { makeChecklistRows() }
+    }
+
+    private func makeChecklistRows() {
         checklistStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         checklistLineMapping.removeAll()
 
@@ -2186,7 +2195,7 @@ final class NotchClipboardBarItem: CustomButtonTouchBarItem, NSPopoverDelegate {
             }
         )
 
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self
@@ -2271,7 +2280,17 @@ private final class NotchClipRowView: NSView {
     var isHovered: Bool = false { didSet { updateAppearance(); updatePin() } }
     weak var pin: NSButton?
     var keepsPin = false
-    private func updatePin() { pin?.alphaValue = keepsPin || isSelected || isHovered ? 1 : 0 }
+    private func updatePin() {
+        guard let pin else { return }
+        let alpha: CGFloat = keepsPin || isSelected || isHovered ? 1 : 0
+        guard pin.alphaValue != alpha else { return }
+        let from = pin.layer?.presentation()?.opacity ?? Float(pin.alphaValue)
+        pin.alphaValue = alpha
+        guard window?.isVisible == true else { return }
+        let fade = NotchMotion.hover.animation("opacity")
+        fade.fromValue = from
+        pin.layer?.add(fade, forKey: "pin")
+    }
     var onHoverChanged: ((Int, Bool) -> Void)?
     var menuProvider: (() -> NSMenu)?
 
@@ -2321,17 +2340,21 @@ private final class NotchClipRowView: NSView {
         menuProvider?()
     }
 
+    private func light(_ color: NSColor) {
+        NotchPopoverMotion.ease(self, "backgroundColor", to: color.cgColor, NotchMotion.hover)
+    }
+
     private func updateAppearance() {
         if isSelected {
-            layer?.backgroundColor = NotchPopoverStyle.accent.withAlphaComponent(0.18).cgColor
+            light(NotchPopoverStyle.accent.withAlphaComponent(0.18))
             layer?.borderWidth = 1
             layer?.borderColor = NotchPopoverStyle.outline(NotchPopoverStyle.accent.withAlphaComponent(0.55)).cgColor
         } else if isHovered {
-            layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.08).cgColor
+            light(NSColor(white: 1.0, alpha: 0.08))
             layer?.borderWidth = 0
             layer?.borderColor = NSColor.clear.cgColor
         } else {
-            layer?.backgroundColor = NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0 : 0.03).cgColor
+            light(NSColor(white: 1.0, alpha: NotchGlass.isOn ? 0 : 0.03))
             layer?.borderWidth = 0
             layer?.borderColor = NSColor.clear.cgColor
         }
@@ -2753,6 +2776,10 @@ final class NotchClipboardPopoverViewController: NSViewController, NSSearchField
     }
 
     private func rebuildRows() {
+        NotchPopoverMotion.rebuild(listStack, rows: { rowViews.map { ($0.entryID, $0 as NSView) } }) { makeRows() }
+    }
+
+    private func makeRows() {
         listStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         rowViews.removeAll()
 
@@ -4207,7 +4234,7 @@ final class NotchMiniMediaBarItem: NSCustomTouchBarItem, NSPopoverDelegate {
         }
         guard view.window != nil else { return }
         let vc = NotchNowPlayingPopoverViewController()
-        let pop = NSPopover()
+        let pop = NotchPopover()
         NotchPopoverStyle.dress(pop)
         pop.behavior = .transient
         pop.delegate = self
