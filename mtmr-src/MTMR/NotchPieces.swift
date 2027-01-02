@@ -64,7 +64,32 @@ struct NotchRowSpring {
     }
 }
 
-/// The same road in both directions. No width is added while the body is still in the menu bar.
+/// The whole row, smaller, hanging from the camera. Everything in it keeps its place among the
+/// others, so the widgets spread down and out together and never cross.
+struct NotchRowZoom {
+    var scale: CGFloat
+    /// The middle of the camera's lower edge.
+    var center: NSPoint
+
+    /// At 0 the row is as wide as the camera, and at 1 it is its own size.
+    init(_ progress: CGFloat, width: CGFloat, camera: CGFloat, center: NSPoint) {
+        let start = min(0.6, max(0.12, camera / max(1, width)))
+        scale = max(start * 0.9, NotchSpring.mix(start, 1, progress))
+        self.center = center
+    }
+
+    func callAsFunction(_ rect: NSRect) -> NSRect {
+        NSRect(x: center.x + (rect.minX - center.x) * scale, y: center.y + (rect.minY - center.y) * scale,
+               width: rect.width * scale, height: rect.height * scale)
+    }
+
+    /// For a layer with this frame whose anchor is its corner, as a view's is.
+    func transform(of frame: NSRect) -> CATransform3D {
+        let to = self(frame)
+        return CATransform3DScale(CATransform3DMakeTranslation(to.minX - frame.minX, to.minY - frame.minY, 0), scale, scale, 1)
+    }
+}
+
 enum NotchRowPath {
     static func phase(_ value: CGFloat, from start: CGFloat, to end: CGFloat) -> CGFloat {
         let t = min(1, max(0, (value - start) / (end - start)))
@@ -76,12 +101,9 @@ enum NotchRowPath {
                width: NotchSpring.mix(from.width, to.width, amount), height: NotchSpring.mix(from.height, to.height, amount))
     }
 
-    static func spread(_ value: CGFloat, end: Bool = false) -> CGFloat {
-        let lag: CGFloat = end ? 0.08 : 0
-        return phase(value, from: 0.34 + lag, to: 1) + max(0, value - 1) * 0.55
-    }
-
-    static func content(_ value: CGFloat) -> CGFloat { phase(value, from: 0.70, to: 0.99) }
+    /// The widgets are there almost from the start, and what is written on them soon after.
+    static func material(_ value: CGFloat) -> CGFloat { phase(value, from: 0, to: 0.2) }
+    static func content(_ value: CGFloat) -> CGFloat { phase(value, from: 0.1, to: 0.55) }
 }
 
 final class NotchPieceView: NSView {
@@ -250,13 +272,18 @@ final class NotchPieceView: NSView {
     }
 
     private let revealMask = CALayer()
+    private var zoom: NotchRowZoom?
 #if STUDIO_SELF_TEST
-    var motionBody: NSRect { fillLayer.frame.offsetBy(dx: frame.minX, dy: frame.minY) }
+    var motionBody: NSRect {
+        let body = fillLayer.frame.offsetBy(dx: frame.minX, dy: frame.minY)
+        return zoom?(body) ?? body
+    }
 #endif
 
     /// Only the decoration and the reveal move. The scroll position, tile layouts and hit areas
     /// stay where they were planned.
-    func showBody(_ body: NSRect?, material: CGFloat = 1, ink: CGFloat = 1) {
+    func showBody(_ body: NSRect?, material: CGFloat = 1, ink: CGFloat = 1, zoom: NotchRowZoom? = nil) {
+        self.zoom = zoom
         let frame = body?.offsetBy(dx: -self.frame.minX, dy: -self.frame.minY) ?? bounds
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -268,6 +295,8 @@ final class NotchPieceView: NSView {
         fillLayer.cornerRadius = isGlass && body == nil ? NotchPieceLayout.height / 2 : corner
         fillLayer.opacity = Float(material)
         shadowLayer.opacity = Float(material)
+        // Glass may not be under a transform. Each of its modules is given its smaller size itself.
+        layer?.transform = isGlass ? CATransform3DIdentity : zoom?.transform(of: self.frame) ?? CATransform3DIdentity
         if !isGlass { clip.layer?.opacity = Float(ink) }
         else if NotchGlass.glass(in: self) != nil {
             // The tray draws its controls in a separate view over the panel.
@@ -302,10 +331,28 @@ final class NotchPieceView: NSView {
             let coverage = NotchRowPath.phase(room, from: 0.68, to: 0.96)
             let readable = NotchRowPath.phase(room, from: 0.89, to: 1)
             glass.revealOnRow(material: material * coverage, ink: ink * readable)
+            glass.zoomed = zoom.map { glass.convert($0(final).offsetBy(dx: -frame.minX, dy: -frame.minY), from: self) }
+            zoomBeside(glass, ink: ink * readable)
         } else {
             for child in view.subviews { revealGlass(in: child, body: body, material: material, ink: ink) }
         }
     }
+
+    /// A widget's own icons and buttons lie beside its glass, and go with it.
+    private func zoomBeside(_ glass: NotchGlassView, ink: CGFloat) {
+        guard let host = glass.superview else { return }
+        for view in host.subviews where view !== glass && !Self.holdsGlass(view) {
+            view.wantsLayer = true
+            guard let layer = view.layer else { continue }
+            if let zoom {
+                let final = host.convert(view.frame, to: self).offsetBy(dx: frame.minX, dy: frame.minY)
+                let to = host.convert(zoom(final).offsetBy(dx: -frame.minX, dy: -frame.minY), from: self)
+                layer.transform = CATransform3DScale(CATransform3DMakeTranslation(to.minX - view.frame.minX, to.minY - view.frame.minY, 0), zoom.scale, zoom.scale, 1)
+            } else { layer.transform = CATransform3DIdentity }
+            if view !== clip { layer.opacity = Float(ink * view.alphaValue) }
+        }
+    }
+    private static func holdsGlass(_ view: NSView) -> Bool { view is NotchGlassView || view.subviews.contains(where: holdsGlass) }
 
     private func scroll(to target: CGFloat) {
         travel = min(max(0, target), room)
@@ -1036,7 +1083,7 @@ final class NotchPiecesView: NSView {
         if !isMovingMode { showBlur(over: coveredFrames) }
     }
 
-    private func showBlur(over frames: [NSRect], trayness: CGFloat? = nil) {
+    private func showBlur(over frames: [NSRect], trayness: CGFloat? = nil, zoom: NotchRowZoom? = nil) {
         guard NotchGlass.isOn, let first = frames.first else { return hideBlur() }
         if blur == nil, let made = NotchGlassBlur() {
             addSubview(made, positioned: .below, relativeTo: nil)
@@ -1049,7 +1096,7 @@ final class NotchPiecesView: NSView {
         blur.margin = NotchSpring.mix(12, 6, tray)
         let inset = NotchPieceLayout.padding * (1 - tray)
         blur.cover(union.insetBy(dx: min(inset, union.width / 3), dy: min(inset, union.height / 3)),
-                   below: bounds.height - metrics.menuHeight)
+                   below: bounds.height - metrics.menuHeight, zoom: zoom, isChanging: trayness.map { $0 > 0 && $0 < 1 } ?? false)
     }
 
     private func hideBlur() {
@@ -1318,7 +1365,6 @@ final class NotchPiecesView: NSView {
     private var trayness = NotchRowSpring()
     private var fadesMode = false
     private var modeDeadline: Timer?
-    private var bridge: CALayer?
     private lazy var modeTicker = NotchTicker { [weak self] in self?.continueMode($0) }
     private var isMovingMode: Bool { opening.isMoving || trayness.isMoving }
 
@@ -1346,7 +1392,7 @@ final class NotchPiecesView: NSView {
         if moves {
             let closing = next == .closed
             opening.aim(at: closing ? 0 : 1, spring: closing ? NotchMotion.close : NotchMotion.open,
-                        duration: fadesMode ? NotchMotion.fade : closing ? 0.34 : 0.42)
+                        duration: fadesMode ? NotchMotion.fade : (closing ? NotchMotion.close : NotchMotion.open).settled)
             if !closing {
                 let tray: CGFloat = next == .tray ? 1 : 0
                 if previous == .closed && opening.value == 0 { trayness.finish(at: tray) }
@@ -1378,8 +1424,6 @@ final class NotchPiecesView: NSView {
         modeDeadline = nil
         opening.finish(at: mode == .closed ? 0 : 1)
         trayness.finish(at: mode == .tray ? 1 : 0)
-        bridge?.removeFromSuperlayer()
-        bridge = nil
         let visible = shown(in: mode)
         for piece in pieces {
             piece.isHidden = !visible.contains(piece)
@@ -1406,17 +1450,12 @@ final class NotchPiecesView: NSView {
         let blend = min(1, max(0, trayness.value))
         let whole = r.isNull ? t : NotchRowPath.mix(r, t, blend)
         let aperture = opening.value
-        let drop = NotchRowPath.phase(aperture, from: 0, to: 0.35)
-        let width = metrics.cameraWidth > 0 ? metrics.cameraWidth : 148
-        let ceiling = bounds.height - metrics.menuHeight
-        let bottom = NotchSpring.mix(ceiling, whole.minY, drop)
-        let roof = NotchRowPath.phase(aperture, from: 0.14, to: 0.38)
-        let top = NotchSpring.mix(ceiling + (metrics.hasCamera ? 12 : 0), whole.maxY, roof)
-        let source = NSRect(x: bounds.midX - width / 2, y: bottom, width: width, height: max(0, top - bottom))
+        let zoom = fadesMode || opening.value == 1 ? nil
+            : NotchRowZoom(aperture, width: whole.width, camera: metrics.cameraWidth > 0 ? metrics.cameraWidth : 148,
+                           center: NSPoint(x: bounds.midX, y: bounds.height - metrics.menuHeight))
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        drawBridge(from: source, to: whole, aperture: aperture)
         var bodies: [NSRect] = []
         for (index, piece) in pieces.enumerated() {
             let isTray = index >= 3
@@ -1429,50 +1468,27 @@ final class NotchPiecesView: NSView {
             guard available, !group.isNull, final.width > 0 else { continue }
 
             var body = final
-            if !fadesMode {
+            if !fadesMode, blend > 0, blend < 1 {
                 let left = (final.minX - group.minX) / group.width
                 let part = final.width / group.width
-                let section = NSRect(x: source.minX + source.width * left, y: source.minY,
-                                     width: source.width * part, height: source.height)
-                let target = NSRect(x: whole.minX + whole.width * left, y: whole.minY,
-                                    width: whole.width * part, height: whole.height)
-                body = NotchRowPath.mix(section, target, NotchRowPath.spread(aperture, end: index != 1 && index != 3))
+                body = NSRect(x: whole.minX + whole.width * left, y: whole.minY, width: whole.width * part, height: whole.height)
             }
-            let fade = share * NotchRowPath.phase(aperture, from: 0, to: 0.88)
-            let material = share * NotchRowPath.phase(aperture, from: 0.37, to: 0.76)
             let content = NotchRowPath.content(aperture) * NotchRowPath.phase(share, from: 0.35, to: 0.95)
             let padding = NotchPieceLayout.padding
             let clipped = max(0, body.minX - final.minX - padding, final.maxX - body.maxX - padding)
             let room = 1 - NotchRowPath.phase(clipped, from: 1, to: 12)
             if fadesMode {
                 piece.showBody(nil)
-                piece.layer?.opacity = Float(fade)
+                piece.layer?.opacity = Float(share * NotchRowPath.phase(aperture, from: 0, to: 0.88))
             } else {
-                piece.showBody(body, material: material, ink: piece.isGlass ? content : content * room)
+                piece.showBody(body, material: share * NotchRowPath.material(aperture), ink: piece.isGlass ? content : content * room, zoom: zoom)
                 piece.layer?.opacity = 1
             }
             if share > 0 { bodies.append(body) }
         }
-        if let bridge, bridge.opacity > 0 { bodies.append(bridge.frame) }
-        showBlur(over: bodies, trayness: blend)
-        blur?.layer?.opacity = fadesMode ? Float(aperture) : 1
+        showBlur(over: bodies, trayness: blend, zoom: zoom)
+        blur?.layer?.opacity = Float(fadesMode ? aperture : NotchRowPath.material(aperture))
         CATransaction.commit()
-    }
-
-    private func drawBridge(from source: NSRect, to whole: NSRect, aperture: CGFloat) {
-        let alpha = fadesMode ? 0 : 1 - NotchRowPath.phase(aperture, from: 0.46, to: 0.76)
-        if bridge == nil, alpha > 0 {
-            let body = CALayer()
-            body.cornerCurve = .continuous
-            body.backgroundColor = NSColor.black.cgColor
-            layer?.insertSublayer(body, at: 0)
-            bridge = body
-        }
-        guard let bridge else { return }
-        let frame = NotchRowPath.mix(source, whole, NotchRowPath.spread(aperture, end: true))
-        bridge.frame = frame
-        bridge.cornerRadius = min(16, frame.width / 2, frame.height / 2)
-        bridge.opacity = Float(alpha)
     }
 
 #if STUDIO_SELF_TEST
@@ -1480,7 +1496,7 @@ final class NotchPiecesView: NSView {
     var tileLabelFrame: NSRect? { label.isHidden ? nil : label.frame }
     var isLabelPutAway: Bool { label.isHidden && label.subviews.isEmpty && labelBlur == nil && !labelTicker.isRunning }
     var isMovingRow: Bool { isMovingMode || modeTicker.isRunning || modeDeadline != nil }
-    var motionBodies: [NSRect] { pieces.filter { !$0.isHidden }.map(\.motionBody) + (bridge.map { [$0.frame] } ?? []) }
+    var motionBodies: [NSRect] { pieces.filter { !$0.isHidden }.map(\.motionBody) }
     var plannedRowFrames: [NSRect] { plan.pieces.filter { $0.width > 0 } }
 
     /// As a display that stops refreshing just after the opening began.
@@ -1493,7 +1509,7 @@ final class NotchPiecesView: NSView {
         modeDeadline = nil
         guard let time else { return finishMode() }
         opening.finish(at: 0)
-        opening.aim(at: 1, spring: NotchMotion.open, duration: 0.42)
+        opening.aim(at: 1, spring: NotchMotion.open, duration: NotchMotion.open.settled)
         continueMode(time)
     }
 

@@ -413,6 +413,9 @@ final class NotchGlassBlur: NSView {
     private var backdrop: CALayer?
     private var panel: NotchStandInPanel?
     private var core = NSRect.zero
+    /// Its frame for a row of full size, and how many points of the mask lie on one of the screen.
+    private var planned = NSRect.zero
+    private var detail: CGFloat = 0
     /// How far the stand-in's panel reaches past the modules.
     var margin: CGFloat = 12
     var isPanel: Bool { panel != nil }
@@ -465,8 +468,11 @@ final class NotchGlassBlur: NSView {
     }
 
     /// Full over `rect`, gone `reach` below it and `side` beside it, and nothing above `ceiling`.
-    func cover(_ rect: NSRect, below ceiling: CGFloat) {
+    /// Working the mask out is slow. A row that only grows or shrinks keeps the one of its full
+    /// size, and one on its way to another shape has a coarse one, which nobody can see in so soft an edge.
+    func cover(_ rect: NSRect, below ceiling: CGFloat, zoom: NotchRowZoom? = nil, isChanging: Bool = false) {
         if let panel {
+            let rect = zoom?(rect) ?? rect
             var body = rect.insetBy(dx: -margin, dy: -margin)
             body.size.height = max(1, min(body.maxY, ceiling) - body.minY)
             var outer = body.insetBy(dx: -NotchStandInPanel.shadowRoom, dy: -NotchStandInPanel.shadowRoom)
@@ -479,16 +485,22 @@ final class NotchGlassBlur: NSView {
         var outer = rect.insetBy(dx: -side, dy: -reach)
         outer.size.height = max(1, min(outer.maxY, ceiling) - outer.minY)
         let inner = rect.offsetBy(dx: -outer.minX, dy: -outer.minY)
-        guard outer != frame || inner != core else { return }
-        frame = outer
-        core = inner
+        let place = zoom?(outer) ?? outer
+        let detail: CGFloat = isChanging ? 0.5 : 2
+        let isSame = outer.size == planned.size && inner == core && detail == self.detail
+        guard place != frame || !isSame else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        frame = place
         backdrop?.frame = bounds
+        guard !isSame else { return }
+        planned = outer
+        core = inner
+        self.detail = detail
         // Only the radius falls. A fading blur would leave sharp letters lying over their own
         // blurred copy, which reads as a doubled line.
         if let mask = mask(), let backdrop, let blur = Self.filter(radius, mask: mask) { backdrop.filters = [blur] }
-        CATransaction.commit()
     }
 
     private static var masks: [String: CGImage] = [:]
@@ -497,8 +509,8 @@ final class NotchGlassBlur: NSView {
     /// that nobody can point to where it ends. The menu bar is close above, so at the top it
     /// starts to fall inside the row.
     private func mask() -> CGImage? {
-        let scale: CGFloat = 2, low: CGFloat = 10, above: CGFloat = 16
-        let width = Int(ceil(bounds.width * scale)), height = Int(ceil(bounds.height * scale))
+        let scale = detail, low: CGFloat = 10, above: CGFloat = 16
+        let width = Int(ceil(planned.width * scale)), height = Int(ceil(planned.height * scale))
         let corner = min(rounding, core.width / 2, core.height / 2)
         let key = "\(width) \(height) \(core) \(reach) \(side) \(rounding)"
         if let made = Self.masks[key] { return made }
@@ -507,7 +519,7 @@ final class NotchGlassBlur: NSView {
         let left = min(width, max(0, Int(ceil((core.minX + corner) * scale))))
         let right = max(left, min(width, Int((core.maxX - corner) * scale)))
         for row in 0..<height {
-            let y = bounds.height - (CGFloat(row) + 0.5) / scale
+            let y = planned.height - (CGFloat(row) + 0.5) / scale
             let dy = max(core.minY + corner - y, 0, y - (core.maxY - corner))
             let over = max(0, y - (core.maxY - low)) / above
             func share(_ dx: CGFloat) -> UInt8 {
@@ -640,7 +652,15 @@ final class NotchGlassView: NSView {
     var growth: CGFloat = 1 { didSet { if growth != oldValue { arrange() } } }
 #if STUDIO_SELF_TEST
     var isFullSize: Bool { growth == 1 && backing.frame == bounds }
+    /// Anywhere else the system's glass turns white.
+    var isOnWholePoints: Bool {
+        let frame = convert(backing.frame, to: nil)
+        return [frame.minX, frame.minY, frame.maxX, frame.maxY].allSatisfy { abs($0 - $0.rounded()) < 0.01 }
+    }
 #endif
+    /// Where the whole module is while the notch opens and closes, in this view. The view itself,
+    /// which takes the clicks, stays where it belongs.
+    var zoomed: NSRect? { didSet { if zoomed != oldValue { arrange() } } }
     /// What is on the glass, which arrives a little after it.
     var contentViews: [NSView] { [primary, vibrant] }
 
@@ -936,24 +956,33 @@ final class NotchGlassView: NSView {
         arrange()
     }
 
+    /// The system's glass turns white for as long as its size or place is not in whole points.
+    private func wholePoints(_ rect: NSRect) -> NSRect {
+        let inWindow = convert(rect, to: nil)
+        let left = inWindow.minX.rounded(), foot = inWindow.minY.rounded()
+        return convert(NSRect(x: left, y: foot, width: max(1, inWindow.maxX.rounded() - left), height: max(1, inWindow.maxY.rounded() - foot)), from: nil)
+    }
+
     private func arrange() {
         guard bounds.width > 0, bounds.height > 0 else { return }
         popoverBlur?.cover(bounds, below: bounds.maxY)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // On whole pixels, or the shade behind the words drops out.
+        let whole = zoomed.map(wholePoints) ?? bounds
+        let scale = whole.width / bounds.width
         let shrink = 1 - growth * press.value
-        let inset = NSSize(width: NotchGlass.aligned(bounds.width * shrink / 2, in: self),
-                           height: NotchGlass.aligned(bounds.height * shrink / 2, in: self))
-        let body = bounds.insetBy(dx: inset.width, dy: inset.height)
-        let radius = min(self.radius, body.height / 2, body.width / 2)
+        let inset = NSSize(width: NotchGlass.aligned(whole.width * shrink / 2, in: self),
+                           height: NotchGlass.aligned(whole.height * shrink / 2, in: self))
+        let body = whole.insetBy(dx: inset.width, dy: inset.height)
+        let radius = min(self.radius * scale, body.height / 2, body.width / 2)
         let own = NSRect(origin: .zero, size: body.size)
         // Keep the native filter at its established size. Resizing it under the pointer can
         // briefly replace the material with white. The reveal gives the module its smaller edge.
-        let material = isFallback ? body : bounds
+        let material = isFallback ? body : whole
         let materialBounds = NSRect(origin: .zero, size: material.size)
         backing.frame = material
-        if !isFallback, body != bounds {
+        if !isFallback, body != whole {
             reveal.backgroundColor = NSColor.black.cgColor
             reveal.cornerCurve = .continuous
             reveal.cornerRadius = radius
@@ -962,10 +991,13 @@ final class NotchGlassView: NSView {
         } else { backing.layer?.mask = nil }
         // Real glass keeps its holder inside itself; the fallback has it beside.
         holder.frame = holder.superview === self ? material : materialBounds
-        primary.frame = NSRect(x: bounds.minX - material.minX, y: bounds.minY - material.minY, width: bounds.width, height: bounds.height)
-        vibrant.frame = primary.frame
+        // What is written on it is drawn once, at its own size, and only shown smaller.
+        for pass in [primary, vibrant] {
+            pass.frame = NSRect(x: whole.minX - material.minX, y: whole.minY - material.minY, width: bounds.width, height: bounds.height)
+            pass.layer?.transform = zoomed == nil ? CATransform3DIdentity : CATransform3DMakeScale(scale, whole.height / bounds.height, 1)
+        }
         // Just inside the rim, which keeps its light.
-        let materialRadius = min(self.radius, material.height / 2, material.width / 2)
+        let materialRadius = min(self.radius * scale, material.height / 2, material.width / 2)
         shade?.frame = materialBounds.insetBy(dx: 1, dy: 1)
         shade?.cornerRadius = max(0, materialRadius - 1)
         rimShade?.frame = materialBounds
@@ -1025,6 +1057,7 @@ final class NotchGlassView: NSView {
             effect.maskImage = Self.mask(radius: radius)
         }
         CATransaction.commit()
+        guard zoomed == nil else { return }
         primary.needsDisplay = true
         vibrant.needsDisplay = true
         face.needsDisplay = true

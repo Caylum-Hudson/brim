@@ -184,7 +184,7 @@ final class NotchPopover: NSPopover {
         }
         if abs(contentSize.width - size.width) > 0.5 { set(NSSize(width: size.width, height: contentSize.height), of: controller) }
         var spring = height ?? NotchRowSpring(value: seen)
-        spring.aim(at: size.height, spring: NotchMotion.close, duration: NotchMotion.close.settled)
+        spring.aim(at: size.height, spring: NotchMotion.resize, duration: NotchMotion.resize.settled)
         height = spring
         if !ticker.isRunning { (home, placed) = (window.frame.origin, nil) }
         prepare()

@@ -42,13 +42,15 @@ enum NotchMotion {
         }
     }
 
-    /// The notch drops out of the camera and spreads, with a little life at the end.
-    static let open = Spring(response: 0.42, damping: 0.8)
+    /// The widgets grow out of the camera together, and come to rest without a bounce.
+    static let open = Spring(response: 0.46, damping: 0.92)
     /// The way back is the same road, quicker, and never goes past the camera.
-    static let close = Spring(response: 0.3, damping: 1)
+    static let close = Spring(response: 0.42, damping: 1)
     /// A pop-up grows out of the widget it belongs to, and goes back into it.
     static let popUp = Spring(response: 0.34, damping: 0.82)
     static let popDown = Spring(response: 0.22, damping: 1)
+    /// A pop-up that changes its height while it is open.
+    static let resize = Spring(response: 0.3, damping: 1)
     /// The light under the pointer.
     static let hover = Spring(response: 0.26, damping: 1)
     /// Down at once under the finger, and up with a small bounce.

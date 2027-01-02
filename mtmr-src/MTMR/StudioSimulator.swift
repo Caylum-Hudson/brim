@@ -2804,7 +2804,6 @@ final class StudioSimulator: NSPanel {
     private var classicSpring = NotchRowSpring()
     private lazy var classicTicker = NotchTicker { [weak self] in self?.continueClassic($0) }
     private var classicDeadline: Timer?
-    private let classicReveal = CALayer()
     private var classicFade = false
 
     private func moveClassic(from camera: NSRect, to open: NSRect, style: NotchBackdropView.VisualStyle,
@@ -2822,7 +2821,7 @@ final class StudioSimulator: NSPanel {
         classicFade = animated && NotchMotion.reduces
         if animated {
             classicSpring.aim(at: target, spring: isNotchOpen ? NotchMotion.open : NotchMotion.close,
-                              duration: classicFade ? NotchMotion.fade : isNotchOpen ? 0.42 : 0.34)
+                              duration: classicFade ? NotchMotion.fade : (isNotchOpen ? NotchMotion.open : NotchMotion.close).settled)
         }
         guard animated, classicSpring.isMoving else { return finishClassic() }
         showClassic()
@@ -2843,7 +2842,7 @@ final class StudioSimulator: NSPanel {
         classicTicker.stop()
         classicDeadline?.invalidate()
         classicDeadline = nil
-        contentContainer.layer?.mask = nil
+        contentContainer.layer?.transform = CATransform3DIdentity
     }
 
     private func clearClassic() {
@@ -2865,17 +2864,18 @@ final class StudioSimulator: NSPanel {
         let attached = layout.style == .attachedNotch
         let final = NSRect(x: layout.open.minX, y: layout.open.minY, width: layout.open.width,
                            height: (attached ? layout.ceiling : layout.open.maxY) - layout.open.minY)
-        if classicFade { return final }
-        let p = classicSpring.value
-        let start = attached
-            ? NSRect(x: layout.camera.minX, y: layout.ceiling, width: layout.camera.width, height: 0)
-            : layout.camera
-        let drop = NotchRowPath.phase(p, from: 0, to: 0.35)
-        let down = NSRect(x: start.minX, y: NotchSpring.mix(start.minY, final.minY, drop), width: start.width,
-                          height: NotchSpring.mix(start.height, final.height, drop))
-        var body = NotchRowPath.mix(down, final, NotchRowPath.spread(p, end: true))
-        if !attached, body.width > start.width { body.size.height = max(0, min(body.maxY, layout.ceiling) - body.minY) }
+        guard !classicFade, let zoom = classicZoom(layout) else { return final }
+        if classicSpring.value == 0 { return .zero }
+        var body = zoom(final)
+        if !attached, body.width > layout.camera.width { body.size.height = max(0, min(body.maxY, layout.ceiling) - body.minY) }
         return body
+    }
+
+    /// The bar and everything on it grow out of the camera as one.
+    private func classicZoom(_ layout: ClassicLayout) -> NotchRowZoom? {
+        guard !classicFade, classicSpring.value != 1 else { return nil }
+        let top = layout.style == .attachedNotch ? layout.ceiling : layout.open.maxY
+        return NotchRowZoom(classicSpring.value, width: layout.open.width, camera: layout.camera.width, center: NSPoint(x: layout.camera.midX, y: top))
     }
 
     private func showClassic() {
@@ -2894,12 +2894,8 @@ final class StudioSimulator: NSPanel {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         surface.setShapeRect(model, style: layout.style, expanded: hasBody, path: path, detail: ink)
-        // Content holds its layout and its hit areas as the body uncovers it.
-        if classicSpring.isMoving, !classicFade, ink > 0 {
-            classicReveal.backgroundColor = NSColor.black.cgColor
-            classicReveal.frame = body.offsetBy(dx: -layout.open.minX, dy: -layout.open.minY)
-            contentContainer.layer?.mask = classicReveal
-        } else { contentContainer.layer?.mask = nil }
+        // Its layout and its hit areas are the final ones from the start.
+        contentContainer.layer?.transform = classicZoom(layout)?.transform(of: layout.open) ?? CATransform3DIdentity
         contentContainer.layer?.opacity = Float(ink)
         surface.setClassicOpacity(classicFade ? ink : 1)
         CATransaction.commit()

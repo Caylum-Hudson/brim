@@ -468,7 +468,19 @@ enum NotchPieceChecks {
                 panel.collapseNotch(animated: false)
                 let closed = layerCount(panel.contentView!.layer!)
                 panel.expandNotch(animated: true)
-                for _ in 0..<16 { tick(0.01); checkCeiling() }
+                func modules(in view: NSView) -> [NotchGlassView] {
+                    (view as? NotchGlassView).map { [$0] } ?? view.subviews.flatMap(modules)
+                }
+                for _ in 0..<16 {
+                    tick(0.01)
+                    checkCeiling()
+                    if look == .glass {
+                        let glass = modules(in: pieces)
+                        precondition(!glass.isEmpty && glass.allSatisfy { $0.zoomed != nil && $0.isOnWholePoints }, "Glass off whole points turns white while it opens")
+                    }
+                    // The widgets are all there from the start: nothing else is drawn in their place.
+                    if look.isPieces { precondition(frames().count == final.count) }
+                }
                 let turning = frames()
                 panel.collapseNotch(animated: true)
                 precondition(frames() == turning, "\(look): closing jumped at the turn")
@@ -480,8 +492,9 @@ enum NotchPieceChecks {
                 let reopening = frames()
                 panel.expandNotch(animated: true)
                 precondition(frames() == reopening, "\(look): opening jumped at the turn")
-                for _ in 0..<45 { tick(0.01); checkCeiling() }
+                for _ in 0..<80 { tick(0.01); checkCeiling() }
                 precondition(frames() == final && !pieces.isMovingRow && !panel.isMovingClassic, "\(look): the pieces missed their destinations")
+                precondition(modules(in: pieces).allSatisfy { $0.zoomed == nil && $0.isFullSize }, "Glass is its own size once it is open")
                 if look.isPieces {
                     panel.openShelfTray()
                     tick(0.10)
@@ -492,7 +505,7 @@ enum NotchPieceChecks {
                     precondition(frames() == final, "\(look): returning from the tray missed the row")
                 }
                 panel.collapseNotch(animated: true)
-                for _ in 0..<40 { tick(0.01); checkCeiling() }
+                for _ in 0..<80 { tick(0.01); checkCeiling() }
                 precondition(!pieces.isMovingRow && !pieces.trayTicker.isRunning && !panel.isMovingClassic && frames().isEmpty)
                 precondition(layerCount(panel.contentView!.layer!) == closed, "\(look): closing left extra layers")
 
